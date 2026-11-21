@@ -7,7 +7,7 @@
 // AS TRÊS REGRAS QUE ELE OBEDECE, e todas vieram da mesma preocupação — celebração que atrapalha
 // vira obstáculo:
 //
-//   1. NÃO BLOQUEIA. Sai sozinho em ~6s, e um toque encurta. Nunca exige interação, nunca
+//   1. NÃO BLOQUEIA. Sai sozinho em ~5,2s, e um toque encurta. Nunca exige interação, nunca
 //      espera confirmação, e o `pointer-events` some junto com o elemento.
 //   2. APARECE UMA VEZ. Quem reconecta no meio da mão 10 não assiste de novo — a marca é por
 //      partida e por mão, guardada em ref, não em estado que remonta.
@@ -26,17 +26,18 @@ import { sfxUltimaMao } from "../audio/sounds.js";
  * quatro pessoas, e o anúncio precisa dar tempo de TODAS notarem, não só de quem já estava
  * olhando. Foram 3,3s de permanência mais 0,42s de saída (~3,7s).
  *
- * Agora são 5,58s + 0,42s = 6s de presença. A última mão é o clímax da partida e o anúncio
- * passou a ser tratado como cena, não como aviso: a frase gira, assenta e RESPIRA na tela tempo
- * suficiente para ser lida com calma num celular deitado, por quem estava olhando para outro
- * lado. Continua saindo sozinho, e o toque continua encurtando.
+ * Depois foram 5,58s + 0,42s = 6s, e o teste visual do dono pediu um pouco menos: agora são
+ * 4,78s + 0,42s = 5,2s de presença. A última mão é o clímax da partida e o anúncio é tratado como
+ * cena, não como aviso: a frase gira, assenta e RESPIRA na tela tempo suficiente para ser lida
+ * com calma num celular deitado, por quem estava olhando para outro lado. Continua saindo
+ * sozinho, e o toque continua encurtando.
  *
  * O SERVIDOR CONHECE ESTE NÚMERO (`aberturaDaUltimaMao` = DURACAO_MS + SAIDA_MS, travado por
  * teste): ele estende o prazo da primeira decisão da mão 10 por esse tempo e segura o bot durante
  * ele. Por isso o toque encurta só a CENA — online, um bot continua esperando o respiro
  * autoritativo acabar, e o relógio de quem decide não perdeu nada para a animação.
  */
-const DURACAO_MS = 5580;
+const DURACAO_MS = 4780;
 /** Fade de saída. Par do `.um.saindo` no theme.css. */
 const SAIDA_MS = 420;
 /** Quando cada onda de faíscas sai (s): a da chegada e a do meio da leitura. */
@@ -77,7 +78,7 @@ export function UltimaMao({ onFim }: { onFim: () => void }) {
       {/* As faíscas são seis por onda, saem da coroa e somem. Nenhuma depende de biblioteca: são
           `<i>` com uma animação CSS e um ângulo próprio, o mesmo princípio do burst do Placar
           Final. A segunda onda, menor no tempo e girada meio passo, acontece no meio da leitura —
-          com 6s de anúncio, uma onda só deixava a tela parada por quatro. Somem inteiras com
+          com mais de 5s de anúncio, uma onda só deixava a tela parada por quatro. Somem inteiras com
           movimento reduzido. */}
       {!reduzido && (
         <div className="um-faiscas" aria-hidden>

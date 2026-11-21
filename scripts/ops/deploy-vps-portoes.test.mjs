@@ -80,15 +80,18 @@ test("todo portão de tempo é exato (ancorado) e igual a TEMPOS_PADRAO", () => 
 test("os tempos da cinemática e do prazo estão todos sob portão", () => {
   const cobertos = new Set(DE_TEMPO.map((p) => p.tempo?.chave));
   for (const chave of TEMPOS_SOB_PORTAO) assert.ok(cobertos.has(chave), `${chave} sem portão em deploy-vps.sh`);
-  // Os valores aprovados para a cinemática longa, explícitos: mudar qualquer um exige mudar aqui.
-  assert.equal(TEMPOS_PADRAO.aberturaDaUltimaMao, 6000);
-  assert.equal(TEMPOS_PADRAO.leituraDaVazaKing, 6500);
-  assert.equal(TEMPOS_PADRAO.pisoDoPlacarDoRei, 11500);
+  // Os valores aprovados (ajuste moderado de 21/11 sobre a cinemática longa), explícitos: mudar
+  // qualquer um exige mudar aqui.
+  assert.equal(TEMPOS_PADRAO.aberturaDaUltimaMao, 5200);
+  assert.equal(TEMPOS_PADRAO.leituraDaVazaKing, 5700);
+  assert.equal(TEMPOS_PADRAO.pisoDoPlacarDoRei, 10700);
   assert.equal(TEMPOS_PADRAO.pisoDoPlacar, 8000);
 });
 
 test("cada portão de tempo reprova o valor antigo, o vizinho, o décuplo e o décimo", () => {
-  const ANTIGOS = { aberturaDaUltimaMao: [3720], leituraDaVazaKing: [3400], pisoDoPlacarDoRei: [8000] };
+  const ANTIGOS = {
+    aberturaDaUltimaMao: [3720, 6000], leituraDaVazaKing: [3400, 6500], pisoDoPlacarDoRei: [8000, 11500],
+  };
   const comSeparador = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "_");
   for (const p of DE_TEMPO) {
     const { chave, valor } = p.tempo;
@@ -163,9 +166,12 @@ test("bloco REAL do script: aprova este artefato e reprova o valor antigo", { sk
     const tempos = join(tmp, "apps/server/dist/match/tempos.js");
     const original = readFileSync(tempos, "utf8");
     for (const [de, para, rotulo] of [
-      [/aberturaDaUltimaMao: 6_?000,/, "aberturaDaUltimaMao: 3_720,", "constante"],
-      [/leituraDaVazaKing: 6_?500,/, "leituraDaVazaKing: 3_400,", "vaza-rei"],
-      [/pisoDoPlacarDoRei: 11_?500,/, "pisoDoPlacarDoRei: 8_000,", "piso-rei"],
+      [/aberturaDaUltimaMao: 5_?200,/, "aberturaDaUltimaMao: 3_720,", "constante"],
+      [/aberturaDaUltimaMao: 5_?200,/, "aberturaDaUltimaMao: 6_000,", "constante"],
+      [/leituraDaVazaKing: 5_?700,/, "leituraDaVazaKing: 3_400,", "vaza-rei"],
+      [/leituraDaVazaKing: 5_?700,/, "leituraDaVazaKing: 6_500,", "vaza-rei"],
+      [/pisoDoPlacarDoRei: 10_?700,/, "pisoDoPlacarDoRei: 8_000,", "piso-rei"],
+      [/pisoDoPlacarDoRei: 10_?700,/, "pisoDoPlacarDoRei: 11_500,", "piso-rei"],
     ]) {
       assert.match(original, de);
       writeFileSync(tempos, original.replace(de, para));

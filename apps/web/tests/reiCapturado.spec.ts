@@ -3,7 +3,7 @@
  * vaza com o K♥ — nada é injetado no DOM).
  *
  * O risco de uma cena no meio da partida não é ela ser feia: é ATRAPALHAR. Estes testes medem que
- * ela cabe na tela, diz quem pegou e quanto custou, fica tempo de ver (~5s), sai sozinha, que o
+ * ela cabe na tela, diz quem pegou e quanto custou, fica tempo de ver (~4,2s), sai sozinha, que o
  * toque encurta sem avançar a partida, que a mesa assume depois (selo + aura) dentro da pausa do
  * King, e que ela não volta.
  *
@@ -81,7 +81,7 @@ async function ateACena(page: Page): Promise<boolean> {
   return await page.locator(".rc").count() > 0;
 }
 
-test("a captura do K♥ abre a cena: inteira na tela, quem pegou e −160, ~5s, e depois a mesa assume", async ({ page }) => {
+test("a captura do K♥ abre a cena: inteira na tela, quem pegou e −160, ~4,2s, e depois a mesa assume", async ({ page }) => {
   test.setTimeout(120_000);
   await mesaNaMao5(page);
   test.skip(!(await ateACena(page)), "o K♥ não foi capturado dentro do orçamento");
@@ -130,16 +130,16 @@ test("a captura do K♥ abre a cena: inteira na tela, quem pegou e −160, ~5s, 
   const ateOSelo = m.seloEm! - m.rcEm!;
   const ateOPlacar = m.placarEm! - m.rcEm!;
   const linha = `cena ${Math.round(cenaMs)}ms · selo em ${Math.round(ateOSelo)}ms · Placar em ${Math.round(ateOPlacar)}ms`;
-  // FICA TEMPO DE VER: a cena passou de 2s para 5s. Mede-se o PISO (4,5s) e um teto com folga
-  // para a máquina de CI, não o valor exato.
-  expect(cenaMs, `a cena saiu cedo demais (${linha})`).toBeGreaterThanOrEqual(4_500);
-  expect(cenaMs, `a cena demorou demais (${linha})`).toBeLessThanOrEqual(6_000);
+  // FICA TEMPO DE VER: a cena passou de 2s para 5s e, no ajuste de 21/11, para 4,2s. Mede-se o
+  // PISO (3,7s) e um teto com folga para a máquina de CI, não o valor exato.
+  expect(cenaMs, `a cena saiu cedo demais (${linha})`).toBeGreaterThanOrEqual(3_700);
+  expect(cenaMs, `a cena demorou demais (${linha})`).toBeLessThanOrEqual(5_200);
   // EM SEQUÊNCIA: o selo só depois da cena; e o destaque (1,35s) cabe antes do Placar
   expect(ateOSelo, `o selo entrou por baixo da cena (${linha})`).toBeGreaterThanOrEqual(cenaMs - 50);
   expect(ateOPlacar - ateOSelo, `o destaque foi cortado pelo Placar (${linha})`).toBeGreaterThanOrEqual(1_300);
-  // A PAUSA DO KING é ~6,5s: nem encurtada, nem virou espera
-  expect(ateOPlacar, `o Placar entrou cedo (${linha})`).toBeGreaterThanOrEqual(6_300);
-  expect(ateOPlacar, `o Placar demorou (${linha})`).toBeLessThanOrEqual(8_000);
+  // A PAUSA DO KING é ~5,7s: nem encurtada, nem virou espera
+  expect(ateOPlacar, `o Placar entrou cedo (${linha})`).toBeGreaterThanOrEqual(5_500);
+  expect(ateOPlacar, `o Placar demorou (${linha})`).toBeLessThanOrEqual(7_200);
 
   // E a cena não volta
   await expect(page.locator(".rc")).toHaveCount(0);
@@ -185,7 +185,7 @@ test("com MOVIMENTO REDUZIDO a cena diz tudo sem faíscas nem luz", async ({ pag
  * O PLACAR DA MÃO DO REI FICA PARA SER LIDO (solo: quem segura é o cliente).
  *
  * Antes, "Próxima mão" respondia no instante em que o Placar entrava — e online o piso geral de 8s,
- * contado do fim da mão, deixava ~1,5s de Placar depois de 6,5s de cena. A meta é 4,6s REAIS de
+ * contado do fim da mão, deixava ~1,5s de Placar depois de 6,5s de cena (hoje 5,7s). A meta é 4,6s REAIS de
  * Placar depois da cena. Aqui se tenta pular (clique forçado no botão e Enter) e se mede, no
  * relógio da página, quanto o Placar ficou.
  */

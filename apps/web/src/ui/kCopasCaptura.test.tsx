@@ -355,12 +355,13 @@ describe("o CSS do destaque é só pintura", () => {
     expect(TEMPOS.kCopasCaptura).toBeGreaterThanOrEqual(1100);
     expect(TEMPOS.kCopasCaptura).toBeLessThanOrEqual(1500);
     expect(TEMPOS.kCopasCaptura).toBeLessThan(TEMPOS.leituraDaVazaKing);
-    // a cena vem ANTES e dura ~5s (era 2s); somadas, cabem na pausa do King, que cresceu junto
-    // (3400 → 6500). O contrato completo — folga, servidor, motor — está em `cinematica.test.ts`.
-    expect(TEMPOS.cenaDoRei).toBeGreaterThanOrEqual(4500);
-    expect(TEMPOS.cenaDoRei).toBeLessThanOrEqual(5500);
+    // a cena vem ANTES e dura ~4,2s (era 2s, depois 5s); somadas, cabem na pausa do King, que
+    // acompanhou (3400 → 6500 → 5700). O contrato completo — folga, servidor, motor — está em
+    // `cinematica.test.ts`.
+    expect(TEMPOS.cenaDoRei).toBeGreaterThanOrEqual(4000);
+    expect(TEMPOS.cenaDoRei).toBeLessThanOrEqual(4500);
     expect(TEMPOS.cenaDoRei + TEMPOS.kCopasCaptura).toBeLessThanOrEqual(TEMPOS.leituraDaVazaKing);
-    expect(TEMPOS.leituraDaVazaKing).toBe(6500);
+    expect(TEMPOS.leituraDaVazaKing).toBe(5700);
   });
 
   it("o selo do K♥ mantém as animações de sempre do castigo e ganha só o clarão vinho", () => {

@@ -2,7 +2,7 @@
 //
 // ══ O DEFEITO ══
 //
-// O piso do Placar (8s) conta do fim da mão. Na mão 5 a mesa fica 6,5s parada na cena "O REI FOI
+// O piso do Placar (8s) conta do fim da mão. Na mão 5 a mesa ficava 6,5s (hoje 5,7s) parada na cena "O REI FOI
 // CAPTURADO" antes de o Placar entrar: sobrava ~1,5s de Placar. Quem confirmava por reflexo
 // via a tela sumir antes de ler quem perdeu os 160.
 //
@@ -10,7 +10,7 @@
 //
 //   1. a mão 6 não começa antes do piso do Rei, mesmo com os quatro prontos no PRIMEIRO instante —
 //      e "os quatro" inclui um cliente ANTIGO: ele manda a mesma mensagem, o protocolo é o mesmo;
-//   2. as outras mãos continuam com o piso de sempre (nada de 11,5s nas mãos 1–4 e 6);
+//   2. as outras mãos continuam com o piso de sempre (nada de 10,7s nas mãos 1–4 e 6);
 //   3. o auto-ready não encurta o piso: quem não confirma vira pronto, mas não antes dele;
 //   4. numa mesa mista, os bots ficam prontos na hora e NÃO jogam a mão 6 por trás do Placar;
 //   5. uma reconexão no meio não reinicia o piso (nem trava a mesa) — e não reabre a cena;
@@ -186,7 +186,7 @@ describe("a mão do Rei segura o Placar; as outras não", () => {
 
     await ate(() => real(room).hand!.handNumber === MAO_DO_REI + 1, 20_000, "mão 6");
     const segurou = Date.now() - fim;
-    // A META: a cena (6,5s) e mais 4,6s de Placar, contados do fim da mão no servidor.
+    // A META: a cena (5,7s) e mais 4,6s de Placar, contados do fim da mão no servidor.
     expect(segurou, `Placar do Rei durou ${segurou - PAUSA_DO_KING}ms depois da cena`)
       .toBeGreaterThanOrEqual(PAUSA_DO_KING + META_DE_LEITURA);
     expect(segurou).toBeGreaterThanOrEqual(PISO_DO_REI - 50);
@@ -268,7 +268,7 @@ describe("reconexão e prazo da mão seguinte", () => {
     await ate(() => real(room).hand!.handNumber === MAO_DO_REI + 1, 25_000, "mão 6 depois da reconexão");
     const segurou = Date.now() - fim;
     expect(segurou).toBeGreaterThanOrEqual(PISO_DO_REI - 50);
-    // Se a reconexão reiniciasse a contagem, seriam ≥ 4s + 11,5s. A folga de 3s é a cadência da
+    // Se a reconexão reiniciasse a contagem, seriam ≥ 4s + 10,7s. A folga de 3s é a cadência da
     // vaza final (fila do cliente), que pode atrasar a entrada do K♥ na mesa.
     expect(segurou, "a reconexão reiniciou o piso do Rei").toBeLessThan(PISO_DO_REI + 3_000);
   }, 180_000);

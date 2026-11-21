@@ -208,7 +208,7 @@ describe("as transições que já estavam corretas continuam corretas", () => {
  *
  * ══ POR QUE O REI DE COPAS SAIU DESTA CONTA ══
  *
- * A pausa do King cresceu de 3400ms para 6500ms para caber a cena "O REI FOI CAPTURADO" (5s) e o
+ * A pausa do King cresceu de 3400ms para 6500ms (hoje 5700ms) para caber a cena "O REI FOI CAPTURADO" (4,2s) e o
  * destaque da mesa (1,35s). Se ela entrasse aqui, exigiria teto 9 e uma dívida de quase 5s — mas
  * contra jogadas que NÃO EXISTEM: capturar o K♥ encerra a mão 5, então depois desta pausa vem o
  * Placar, e o servidor não joga carta nenhuma durante ela. Isso não é suposição deste arquivo: o

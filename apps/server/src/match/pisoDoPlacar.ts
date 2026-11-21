@@ -7,11 +7,11 @@
 //
 // ══ A MÃO DO REI (mão 5, "Não pegar o Rei de Copas") ══
 //
-// A captura do K♥ ENCERRA a mão 5, e a mesa fica 6,5s parada na cena "O REI FOI CAPTURADO"
-// (`leituraDaVazaKing`) antes de o Placar entrar. Com o piso geral, sobrava ~1,5s de Placar — os
+// A captura do K♥ ENCERRA a mão 5, e a mesa fica 5,7s parada na cena "O REI FOI CAPTURADO"
+// (`leituraDaVazaKing`) antes de o Placar entrar. Com o piso geral, sobrava ~1,5s de Placar (com a pausa de 6,5s) — os
 // quatro confirmavam por reflexo e a tela sumia sem ninguém ler quem perdeu os 160.
 //
-// Nesta mão vale `pisoDoPlacarDoRei` (11,5s = 6,5s de cena + 4,6s de leitura + 0,4s de folga), e
+// Nesta mão vale `pisoDoPlacarDoRei` (10,7s = 5,7s de cena + 4,6s de leitura + 0,4s de folga; eram 11,5s com 6,5s de cena), e
 // ele conta de outro instante: quando a vaza do K♥ ENTRA na mesa do cliente, segundo o espelho da
 // fila (`publicarNoEspelho`). Se a carta que fechou a vaza esperou a cadência atrás de outras, a
 // cena começou depois — e o Placar também. Contar do servidor deixaria esse atraso sair da leitura.

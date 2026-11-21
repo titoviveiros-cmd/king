@@ -24,9 +24,10 @@ export const TEMPOS = {
    * O K de Copas é o castigo máximo: a pausa mais longa do jogo, porque é nela que mora a cena
    * "O REI FOI CAPTURADO" (`cenaDoRei`) seguida do destaque da mesa (`kCopasCaptura`).
    *
-   * Era 3400ms, com a cena de 2s. A cena cresceu para 5s e a pausa cresceu junto: as duas somadas
-   * cabem aqui com 150ms de folga (5000 + 1350 = 6350 ≤ 6500), para um `setTimeout` atrasado no
-   * celular não cortar o fim do destaque.
+   * Era 3400ms, com a cena de 2s. A cena cresceu para 5s (pausa de 6500) e, depois do teste visual
+   * do dono, foi ajustada para 4,2s: as duas somadas cabem aqui com 150ms de folga
+   * (4200 + 1350 = 5550 ≤ 5700), para um `setTimeout` atrasado no celular não cortar o fim do
+   * destaque.
    *
    * POR QUE ESTA PAUSA PODE SER LONGA SEM ROUBAR TEMPO DE NINGUÉM: capturar o K♥ ENCERRA a mão 5
    * (o motor fecha a mão quando a única carta penalizada sai). Depois desta pausa não vem a vez de
@@ -35,18 +36,18 @@ export const TEMPOS = {
    *
    * Par no servidor: `leituraDaVazaKing` em `apps/server/src/match/tempos.ts` (contrato por teste).
    */
-  leituraDaVazaKing: 6500,
+  leituraDaVazaKing: 5700,
   /**
    * O PLACAR DA MÃO DO REI FICA PARA SER LIDO — só na mão 5, contado do instante em que a vaza do
-   * K♥ entra na mesa. 11500 = pausa do King (6500) + 4600 de leitura REAL do Placar (meta do
-   * produto) + 400 de folga para timer atrasado no celular.
+   * K♥ entra na mesa. 10700 = pausa do King (5700) + 4600 de leitura REAL do Placar (meta do
+   * produto) + 400 de folga para timer atrasado no celular (era 11500, com a pausa de 6500).
    *
-   * O piso geral do Placar (8s, servidor) conta do fim da mão; depois de 6,5s de cena sobrava
-   * ~1,5s de Placar. Solo: "Próxima mão" só responde depois disto (`placarDoRei.ts`). Online:
+   * O piso geral do Placar (8s, servidor) conta do fim da mão; depois de 5,7s de cena sobrava
+   * ~2,3s de Placar. Solo: "Próxima mão" só responde depois disto (`placarDoRei.ts`). Online:
    * quem segura é o servidor, com o MESMO número (`pisoDoPlacarDoRei` em
    * `apps/server/src/match/tempos.ts`, contrato por teste). As outras nove mãos não mudam.
    */
-  pisoDoPlacarDoRei: 11500,
+  pisoDoPlacarDoRei: 10700,
   /**
    * Última vaza da mão. O Placar só entra DEPOIS desta pausa — antes ele cobria a mesa no
    * mesmo instante em que a vaza fechava, e o selo do castigo da última bucha nunca era visto.
@@ -72,17 +73,17 @@ export const TEMPOS = {
   /** POUSO NA VAZA: a carta chega, bate e assenta. Par no theme.css: `pousaNaVaza` (.26s). */
   pousoNaVaza: 260,
   /**
-   * O REI FOI CAPTURADO — a cena central da mão 5 (`ReiCapturado.tsx`): 5000ms de presença, já
+   * O REI FOI CAPTURADO — a cena central da mão 5 (`ReiCapturado.tsx`): 4200ms de presença, já
    * contadas a entrada e a saída; um toque encurta. Vem ANTES do destaque da mesa
    * (`kCopasCaptura`), nunca junto, e as duas somadas cabem na pausa do King:
-   * 5000 + 1350 = 6350 ≤ `leituraDaVazaKing` (6500).
+   * 4200 + 1350 = 5550 ≤ `leituraDaVazaKing` (5700).
    *
    * Eram 2000ms, e o momento mais dramático da partida passava rápido demais: quem não estava
-   * olhando para o aparelho naquele instante só via o selo. Cinco segundos dão tempo de a mesa
-   * inteira ver quem pegou e quanto custou sem virar espera — a mão já acabou, ninguém tem jogada
-   * a fazer (ver `leituraDaVazaKing`).
+   * olhando para o aparelho naquele instante só via o selo. Foram para 5s e, depois do teste visual
+   * do dono, para 4,2s: ainda dão tempo de a mesa inteira ver quem pegou e quanto custou sem virar
+   * espera — a mão já acabou, ninguém tem jogada a fazer (ver `leituraDaVazaKing`).
    */
-  cenaDoRei: 5000,
+  cenaDoRei: 4200,
   /**
    * K DE COPAS CAPTURADO: impacto, destaque e dissipação em 1350ms na mesa, DEPOIS da cena
    * (`cenaDoRei`), dentro da pausa do King (`leituraDaVazaKing`). Só existe enquanto o selo do castigo está na tela —

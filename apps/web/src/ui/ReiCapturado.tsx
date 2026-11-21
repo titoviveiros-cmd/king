@@ -7,8 +7,8 @@
 //
 // AS REGRAS QUE ELA OBEDECE:
 //
-//   1. CABE NA PAUSA DO KING. A captura do K♥ encerra a mão e a mesa para 6,5s para a leitura
-//      (`leituraDaVazaKing`). A cena dura 5s e depois a mesa assume com o selo e a aura vinho
+//   1. CABE NA PAUSA DO KING. A captura do K♥ encerra a mão e a mesa para 5,7s para a leitura
+//      (`leituraDaVazaKing`). A cena dura 4,2s e depois a mesa assume com o selo e a aura vinho
 //      (1,35s). Nada aqui pede `suspender`, nada prolonga a pausa, nada espera o servidor: quem
 //      sabe o tamanho da pausa é `timings.ts`, e o servidor tem o mesmo número (`tempos.ts`).
 //   2. NÃO BLOQUEIA. Sai sozinha, e um toque encurta. O toque só fecha a cena: não avança a
@@ -30,7 +30,7 @@ const PERMANENCIA_MS = TEMPOS.cenaDoRei - SAIDA_MS;
 
 /**
  * As faíscas saem em DUAS ondas: a do impacto, junto com a carta, e uma segunda no meio da cena.
- * Com 2s uma onda bastava; com 5s, a cena ficava parada metade do tempo. Oito por onda, só
+ * Com 2s uma onda bastava; com 4-5s, a cena ficava parada metade do tempo. Oito por onda, só
  * `transform`/`opacity` — o que o celular compõe sem redesenhar a tela.
  */
 const ONDAS_DE_FAISCAS = [0.18, 2.1] as const;
@@ -48,7 +48,7 @@ export function marcarCenaDoReiVista(nonce: number): void {
 /**
  * Quando a cena de cada captura começou, pelo `nonce` — fora do React, como `vistas`.
  *
- * POR QUE: a cena agora dura 5s dentro de uma pausa de 6,5s. Se a Mesa remontar no meio dela
+ * POR QUE: a cena agora dura 4,2s dentro de uma pausa de 5,7s. Se a Mesa remontar no meio dela
  * (girar o aparelho, por exemplo), uma cena que recomeçasse do zero terminaria DEPOIS da pausa e
  * seria cortada pelo Placar, levando junto o destaque da mesa. Retomando de onde parou, a soma
  * cena + destaque continua cabendo na pausa.

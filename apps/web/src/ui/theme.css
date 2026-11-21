@@ -367,11 +367,11 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    O único momento em que o KING para para dizer alguma coisa. Uma vez em dez mãos, então pode ser
    o gesto mais cheio do jogo sem cansar ninguém.
 
-   NÃO BLOQUEIA: `pointer-events` só no próprio elemento, que sai sozinho em 6s (5,58s + 0,42s de
+   NÃO BLOQUEIA: `pointer-events` só no próprio elemento, que sai sozinho em 5,2s (4,78s + 0,42s de
    saída, ver UltimaMao.tsx). Enquanto está na tela ele intercepta o toque de propósito (o toque
    encurta a saída), e some inteiro depois.
 
-   SEIS SEGUNDOS SEM FICAR PARADO: o giro e a chegada acontecem no primeiro segundo, como antes
+   CINCO SEGUNDOS SEM FICAR PARADO: o giro e a chegada acontecem no primeiro segundo, como antes
    (girar depois de a pessoa começar a ler seria bug, não floreio). O resto do tempo é de LEITURA:
    a frase fica imóvel e só a luz em volta dela respira — o brilho do texto, o halo atrás do selo,
    a coroa e uma segunda onda curta de faíscas. Nada em laço sem fim, nada que mova o texto. */
@@ -406,14 +406,14 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
      volta, que é o que faz o movimento parecer chegada e não tremor. O brilho continua respirando
      depois, já com o texto parado. */
   animation:umGira .9s cubic-bezier(.22,.9,.3,1) both,
-            umBrilho 1.5s ease-in-out .95s 3 both;}
+            umBrilho 1.25s ease-in-out .95s 3 both;}
 .um-coroa{display:block;animation:umCoroa 1.4s ease-in-out .5s 3 both;}
 /* O HALO atrás do selo: acende com a chegada da frase e respira durante a leitura. Só
    `opacity`/`scale`, atrás do texto (z-index 0 contra 1 do selo) e sem capturar toque. */
 .um-luz{position:absolute;left:50%;top:50%;z-index:0;pointer-events:none;
   width:min(92vw,150vh);height:min(60vw,95vh);border-radius:50%;translate:-50% -50%;
   background:radial-gradient(closest-side,rgba(244,197,66,.26),rgba(244,197,66,.08) 55%,transparent 100%);
-  animation:umLuz 5.3s ease-in-out .2s both;}
+  animation:umLuz 4.5s ease-in-out .2s both;}
 @keyframes umLuz{
   0%  {opacity:0;scale:.6;}
   18% {opacity:1;scale:1;}
@@ -483,14 +483,14 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 
 /* ══════════════════ O REI FOI CAPTURADO (mão 5) ══════════════════
    A cena da captura do K♥, no molde do anúncio da Última Mão: véu escuro, o K♥ em evidência, a
-   coroa, o título, quem pegou e o −160 do motor. Dura 5s (TEMPOS.cenaDoRei) e um toque encurta.
+   coroa, o título, quem pegou e o −160 do motor. Dura 4,2s (TEMPOS.cenaDoRei) e um toque encurta.
    Vem ANTES do destaque da mesa (`.kcaptura`), nunca junto: as duas nunca disputam o quadro.
 
-   A CENA EM TRÊS ATOS, para 5s não parecerem um quadro parado:
+   A CENA EM TRÊS ATOS, para 4,2s não parecerem um quadro parado:
      0–1s    impacto — véu, pulso vinho, a carta cai girando, coroa, título, faíscas;
-     1–3,5s  o peso — o −160 bate, a luz gira devagar atrás da carta, a coroa flutua, a carta
+     1–3s    o peso — o −160 bate, a luz gira devagar atrás da carta, a coroa flutua, a carta
              pulsa, uma segunda onda de faíscas;
-     3,5–5s  assentamento — tudo respira mais baixo, e a saída (.35s) entrega a mesa ao destaque.
+     3–4,2s  assentamento — tudo respira mais baixo, e a saída (.35s) entrega a mesa ao destaque.
    Só `transform`/`opacity` (e a sombra da carta, que já pulsava): nada pesado para celular, e
    toda animação tem número de repetições — a cena acaba, não fica rodando atrás do Placar.
 
@@ -506,7 +506,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .rc::before{content:"";position:absolute;left:50%;top:50%;pointer-events:none;
   width:min(120vw,170vh);height:min(120vw,170vh);border-radius:50%;translate:-50% -50%;
   background:radial-gradient(closest-side,rgba(216,31,87,.6),rgba(122,28,140,.3) 45%,transparent 70%);
-  animation:rcPulso 1.65s ease-out both,rcRespira 3.2s ease-in-out 1.7s 1 forwards;}
+  animation:rcPulso 1.65s ease-out both,rcRespira 2.5s ease-in-out 1.7s 1 forwards;}
 /* A LUZ: raios suaves girando devagar atrás da carta. A borda escura do próprio gradiente funde
    os raios no véu, sem `mask` (que o WebView antigo do Android não garante). Gira por `rotate`,
    que o compositor anima sem repintar. */
@@ -514,7 +514,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   width:min(110vw,160vh);height:min(110vw,160vh);border-radius:50%;translate:-50% -50%;
   background:radial-gradient(closest-side,transparent 0,transparent 28%,rgba(12,2,14,.55) 70%,rgba(12,2,14,.95) 100%),
     repeating-conic-gradient(from 0deg,rgba(255,150,180,.2) 0deg 5deg,transparent 5deg 30deg);
-  animation:rcLuz 4.7s ease-out .25s both;}
+  animation:rcLuz 3.95s ease-out .25s both;}
 .rc-cena{position:relative;z-index:1;max-width:92vw;
   display:flex;flex-direction:column;align-items:center;gap:calc(var(--ui) * .3);text-align:center;}
 .rc-coroa{display:block;line-height:0;animation:rcCoroa .7s cubic-bezier(.2,1.4,.4,1) .12s both,

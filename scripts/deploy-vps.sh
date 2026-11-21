@@ -159,15 +159,16 @@ conferir_artefato() {
 ART=""
 # ── OS VALORES DE TEMPO SAO CONFERIDOS EXATOS ──
 #
-# `6_000` no fonte sobrevive a compilacao com o separador; o padrao aceita as duas grafias. Cada
-# padrao e ANCORADO (inicio da linha + virgula no fim): `6_?000,` reprova 3720 (o valor anterior),
-# 60000 e 6001. Um padrao sem ancora aprovaria `turno: 25_0000` — um prazo dez vezes maior.
+# `5_200` no fonte sobrevive a compilacao com o separador; o padrao aceita as duas grafias. Cada
+# padrao e ANCORADO (inicio da linha + virgula no fim): `5_?200,` reprova 6000 e 3720 (os valores
+# anteriores), 52000 e 5201. Um padrao sem ancora aprovaria `turno: 25_0000` — um prazo dez vezes
+# maior.
 #
 # CONTRATO: cada numero abaixo e igual a `TEMPOS_PADRAO` em apps/server/src/match/tempos.ts.
 # `scripts/ops/deploy-vps-portoes.test.mjs` (job rapido da CI) compara os dois e reprova se um
 # lado mudar sem o outro — foi exatamente o que aconteceu com 3720 → 6000 na cinematica longa.
 conferir_artefato "apps/server/dist/match/tempos.js" \
-  "^[[:space:]]*aberturaDaUltimaMao: 6_?000,$" "constante aberturaDaUltimaMao = 6000" || ART="$ART constante"
+  "^[[:space:]]*aberturaDaUltimaMao: 5_?200,$" "constante aberturaDaUltimaMao = 5200" || ART="$ART constante"
 conferir_artefato "apps/server/dist/rooms/KingRoom.js" \
   "respiroDaAbertura" "respiro da abertura integrado a KingRoom" || ART="$ART integracao"
 conferir_artefato "apps/server/dist/rooms/KingRoom.js" \
@@ -177,13 +178,14 @@ conferir_artefato "apps/server/dist/protocol/index.js" \
 
 # ── A CINEMATICA LONGA (PR #18, 20/11) ──
 #
-# A cena do Rei (mao 5) segura a mesa 6,5s, e o Placar dessa mao tem piso proprio de 11,5s contado
-# da entrada da vaza do K♥ na mesa. Sem estas linhas, um binario que perdesse a cinematica (ou a
-# trouxesse com os tempos antigos: 3400 e piso geral de 8s) passaria pelo portao.
+# A cena do Rei (mao 5) segura a mesa 5,7s, e o Placar dessa mao tem piso proprio de 10,7s contado
+# da entrada da vaza do K♥ na mesa (ajuste de 21/11: eram 6,5s e 11,5s). Sem estas linhas, um
+# binario que perdesse a cinematica (ou a trouxesse com tempos antigos: 3400/6500 e piso geral de
+# 8s/11500) passaria pelo portao.
 conferir_artefato "apps/server/dist/match/tempos.js" \
-  "^[[:space:]]*leituraDaVazaKing: 6_?500,$" "pausa da vaza do Rei = 6500ms" || ART="$ART vaza-rei"
+  "^[[:space:]]*leituraDaVazaKing: 5_?700,$" "pausa da vaza do Rei = 5700ms" || ART="$ART vaza-rei"
 conferir_artefato "apps/server/dist/match/tempos.js" \
-  "^[[:space:]]*pisoDoPlacarDoRei: 11_?500,$" "piso do Placar da mao do Rei = 11500ms" || ART="$ART piso-rei"
+  "^[[:space:]]*pisoDoPlacarDoRei: 10_?700,$" "piso do Placar da mao do Rei = 10700ms" || ART="$ART piso-rei"
 conferir_artefato "apps/server/dist/match/tempos.js" \
   "^[[:space:]]*pisoDoPlacar: 8_?000,$" "piso geral do Placar = 8000ms" || ART="$ART piso-geral"
 conferir_artefato "apps/server/dist/match/pausaDaVaza.js" \

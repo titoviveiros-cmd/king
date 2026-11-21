@@ -147,25 +147,29 @@ deixar um bot agir por trás delas. Os números vivem em `apps/web/src/game/timi
 de contrato reprovam se os dois lados se separarem (`cinematica.test.ts`, `prazoIntegral.test.ts`,
 `ultimaMao.test.ts`).
 
-| Momento | Antes | Agora | O que o servidor faz com o número |
-|---|---|---|---|
-| Rei de Copas capturado — cena | 2000 ms | 5000 ms | nada (é do cliente) |
-| Rei de Copas — destaque na mesa | 1350 ms | 1350 ms | nada |
-| Rei de Copas — pausa (`leituraDaVazaKing`) | 3400 ms | 6500 ms | espelho da fila; a vaza do K♥ **encerra a mão 5**, então a decisão seguinte é o READY do Placar — nenhum prazo de jogada é estendido |
-| Última Mão — anúncio (`aberturaDaUltimaMao`) | 3720 ms | 6000 ms | soma ao prazo da 1ª decisão da mão 10 (decai desde o início da mão) e segura o bot pelo mesmo tempo |
-| Placar da mão do Rei (`pisoDoPlacarDoRei`) | 8000 ms do fim da mão (~1,5 s de Placar depois da cena) | 11500 ms da entrada da vaza do K♥ na mesa (≥ 4,6 s de Placar + 0,4 s de folga) | piso do avanço da mão 5→6: vale para o consenso dos quatro, para o auto-ready e para o prazo do READY |
+Ajuste de 21/11 (teste visual do dono, PR #16): a cena do Rei e o anúncio da Última Mão ficaram
+0,8 s mais curtos. Coluna "Antes" = valores anteriores à cinemática longa; "PR #18" = os da
+cinemática longa; "Agora" = os em vigor.
+
+| Momento | Antes | PR #18 | Agora | O que o servidor faz com o número |
+|---|---|---|---|---|
+| Rei de Copas capturado — cena | 2000 ms | 5000 ms | 4200 ms | nada (é do cliente) |
+| Rei de Copas — destaque na mesa | 1350 ms | 1350 ms | 1350 ms | nada |
+| Rei de Copas — pausa (`leituraDaVazaKing`) | 3400 ms | 6500 ms | 5700 ms | espelho da fila; a vaza do K♥ **encerra a mão 5**, então a decisão seguinte é o READY do Placar — nenhum prazo de jogada é estendido |
+| Última Mão — anúncio (`aberturaDaUltimaMao`) | 3720 ms | 6000 ms | 5200 ms (4780 + 420 de saída) | soma ao prazo da 1ª decisão da mão 10 (decai desde o início da mão) e segura o bot pelo mesmo tempo |
+| Placar da mão do Rei (`pisoDoPlacarDoRei`) | 8000 ms do fim da mão (~1,5 s de Placar depois da cena) | 11500 ms da entrada | 10700 ms da entrada da vaza do K♥ na mesa (≥ 4,6 s de Placar + 0,4 s de folga) | piso do avanço da mão 5→6: vale para o consenso dos quatro, para o auto-ready e para o prazo do READY |
 
 **Piso do Placar da mão do Rei.** O piso geral do Placar (`pisoDoPlacar`, 8000 ms) conta do fim da
 mão no servidor e vale nas outras nove mãos, sem mudança. Na mão 5 (`no-king`) o servidor usa
 `placarLiberadoEm` (`apps/server/src/match/pisoDoPlacar.ts`): `max(fim + 8000, entradaDaVazaDoK♥ +
-11500)`, em que a entrada vem do espelho da fila do cliente (`publicarNoEspelho`) — se a vaza do K♥
+10700)`, em que a entrada vem do espelho da fila do cliente (`publicarNoEspelho`) — se a vaza do K♥
 esperou a cadência, a cena e o Placar começam depois, e o piso anda junto. A latência de rede não
 entra: o Placar e o avanço chegam com o mesmo atraso. Confirmações antecipadas (inclusive de
 cliente antigo, que manda a mesma mensagem) e o auto-ready não encurtam o piso; a reconexão não o
 reinicia (o instante é gravado uma vez por mão) e, com os quatro prontos, uma queda/volta no meio
 rearma o avanço em vez de deixá-lo sem relógio. No SOLO quem segura é o cliente
 (`apps/web/src/game/placarDoRei.ts`): "Próxima mão" nasce desabilitado e o hook ignora pedido antes
-de `pausaAte() + (11500 − 6500)`. Testes: `match/pisoDoPlacar.test.ts`, `rooms/placarDoRei.test.ts`,
+de `pausaAte() + (10700 − 5700)`. Testes: `match/pisoDoPlacar.test.ts`, `rooms/placarDoRei.test.ts`,
 `cinematica.test.ts` (contrato web × servidor), `ui/placarDoRei.test.tsx`, `tests/reiCapturado.spec.ts`.
 
 **Compatibilidade.** `PROTOCOL_VERSION` (3) e as mensagens não mudam; mudam só durações.
@@ -180,6 +184,11 @@ de `pausaAte() + (11500 − 6500)`. Testes: `match/pisoDoPlacar.test.ts`, `rooms
   segura o bot por 3,72s: ele decide durante o anúncio de 6s. A Mesa não mostra nada por trás do
   véu (a fila represa e apresenta depois), mas quem tiver a vez aberta durante o anúncio perde até
   ~2,3s do próprio prazo. É o único caso ruim.
+- *Ajuste de 21/11 (5200/5700/10700) em transição.* Web nova + servidor antigo (6000/6500/11500):
+  só espera — na mão 10 o servidor segura o bot 0,8 s depois do anúncio; na mão 5 o Placar fica
+  5,8 s. Servidor novo + web antiga: na mão 10 o anúncio antigo (6 s) passa 0,8 s do respiro do
+  servidor, e quem tem a vez perde até 0,8 s do prazo; na mão 5 o Placar fica 4,2 s (abaixo da
+  meta de 4,6 s). Por isso a ordem segura é **web antes do servidor**.
 
 **Ordem de deploy:** servidor primeiro, web depois (o AAB pode ficar como está). Para reverter, a
 ordem inversa: web primeiro, servidor depois.

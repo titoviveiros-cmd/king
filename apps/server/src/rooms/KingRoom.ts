@@ -258,7 +258,7 @@ export class KingRoom extends Room<{
    * ══ A APRESENTAÇÃO DA VAZA QUE FECHOU ══
    *
    * Quando uma vaza fecha, a mesa PARA para todo mundo ler o que aconteceu — 1150ms numa vaza
-   * comum, 6500ms no Rei de Copas (que encerra a mão 5: depois dela vem o Placar, não uma vez).
+   * comum, 5700ms no Rei de Copas (que encerra a mão 5: depois dela vem o Placar, não uma vez).
    * O servidor não para junto, e é isso que estava certo: parar somaria espera sobre uma espera
    * que o jogador já vê.
    *
@@ -659,7 +659,7 @@ export class KingRoom extends Room<{
    * primeira decisão da última mão cai numa janela em que ninguém está olhando para a mesa.
    *
    * Sem isto, os dois lados perdem: quem escolhe o trunfo perderia do próprio prazo o tempo do
-   * anúncio, e um bot escolheria por trás dele (cortesia de 900ms contra ~6s de animação) — a
+   * anúncio, e um bot escolheria por trás dele (cortesia de 900ms contra ~5,2s de animação) — a
    * mesa reapareceria com a mão já em curso. Nenhum dos dois se conserta no cliente, porque o
    * prazo é autoritativo e o bot é o servidor.
    *
@@ -857,7 +857,7 @@ export class KingRoom extends Room<{
 
   /**
    * Quando a mão seguinte pode começar, no mais cedo: o piso geral do Placar (8s do fim da mão)
-   * ou, na mão do Rei, o piso dela (11,5s da entrada da vaza do K♥ na mesa). Vale para o consenso
+   * ou, na mão do Rei, o piso dela (10,7s da entrada da vaza do K♥ na mesa). Vale para o consenso
    * dos quatro, para o auto-ready e para o prazo anunciado no `TURN_CLOCK` do READY.
    */
   #placarLiberadoEm(): number {
