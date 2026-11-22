@@ -87,9 +87,9 @@ let armazemDeTorneios: ArmazemDeTorneios;
 try {
   const modo = resolverArmazemDeTorneios(process.env);
   if (modo.modo === "disco") {
-    verificarDiretorio(modo.dir);
+    const d = verificarDiretorio(modo.dir);
     armazemDeTorneios = armazemEmDisco(modo.dir);
-    console.log(`[king] torneio online: persistência em disco (${modo.dir}, origem ${modo.origem}, dono e 0700 conferidos)`);
+    console.log(`[king] torneio online: persistência em disco (${modo.dir}, origem ${modo.origem}, dono ${d.dono}, permissão ${d.permissao}, sonda ${d.sonda})`);
   } else {
     armazemDeTorneios = armazemEmMemoria();
     console.log(`[king] torneio online: memória — ${modo.motivo}; um reinício perde os torneios`);

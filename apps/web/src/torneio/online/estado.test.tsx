@@ -96,3 +96,22 @@ describe("interruptor de publicação", () => {
     expect(torneioOnlineLigado({ VITE_KING_TORNEIO_ONLINE: "1", VITE_KING_E2E_EMISSOR: "http://127.0.0.1:2570" }, false)).toBe(true);
   });
 });
+
+describe("conta de teste do aparelho", () => {
+  it("cria uma conta UUID v4 na primeira vez e a mantém", async () => {
+    const { contaDeTeste } = await import("./provedorDeTeste.js");
+    const mem = new Map<string, string>();
+    const antigo = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); } },
+    });
+    try {
+      const a = contaDeTeste();
+      expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(contaDeTeste()).toBe(a);
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: antigo });
+    }
+  });
+});

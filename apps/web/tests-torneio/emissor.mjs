@@ -2,11 +2,14 @@
 //
 // Faz o papel do Supabase Auth: publica um JWKS e assina tokens ES256 com `iss`, `aud` e `sub` como
 // os do Supabase. O servidor de jogo de teste (servidor.mjs) confere cada token contra este JWKS pelo
-// MESMO verificador da produção. Escuta só em 127.0.0.1. Nada daqui vai para o bundle publicado.
+// MESMO verificador da produção. Escuta em 127.0.0.1 — ou, para o teste no CELULAR, no endereço que
+// HOST_DO_EMISSOR disser (ex.: 0.0.0.0 na rede local). O `iss` dos tokens continua 127.0.0.1: é o servidor
+// de jogo, na mesma máquina, quem confere. Nada daqui vai para o bundle publicado.
 import { createServer } from "node:http";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 
 const PORTA = Number(process.env.PORTA_DO_EMISSOR ?? 2570);
+const HOST = process.env.HOST_DO_EMISSOR ?? "127.0.0.1";
 const ISSUER = `http://127.0.0.1:${PORTA}/auth/v1`;
 const par = await generateKeyPair("ES256");
 const publica = { ...(await exportJWK(par.publicKey)), kid: "e2e", alg: "ES256", use: "sig" };
@@ -31,4 +34,4 @@ createServer(async (req, res) => {
   if (url.pathname === "/") { res.writeHead(200, cors); return res.end("ok"); }
   res.writeHead(404, cors);
   res.end();
-}).listen(PORTA, "127.0.0.1", () => console.log(`[emissor-e2e] ${ISSUER}`));
+}).listen(PORTA, HOST, () => console.log(`[emissor-e2e] ${ISSUER} (escutando em ${HOST})`));
