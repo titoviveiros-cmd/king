@@ -13,7 +13,7 @@ import {
 const AGORA = 1_700_000_000_000;
 
 function novo(formato: "mini16" | "copa32", semente = 12345): TorneioOnline {
-  return criarTorneio({ id: "t-1", codigo: "123456", formato, agora: AGORA, semente });
+  return criarTorneio({ id: "00000000-0000-4000-8000-000000000001", codigo: "123456", formato, agora: AGORA, semente });
 }
 
 function comHumanos(formato: "mini16" | "copa32", humanos: number, semente = 12345): TorneioOnline {

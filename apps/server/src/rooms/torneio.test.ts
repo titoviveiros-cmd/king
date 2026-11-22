@@ -17,7 +17,8 @@ import { configurarProgresso, restaurarProgresso } from "../progresso/servico.js
 import { servidor } from "../app.js";
 import { PROTOCOL_VERSION } from "../protocol/index.js";
 import {
-  configurarCapacidade, configurarSementeDoProximoTorneio, recuperarTorneios, restaurarCapacidade, type TorneioRoom,
+  configurarCapacidade, configurarSementeDoProximoTorneio, marcarEncerramentoDoProcesso, recuperarTorneios, restaurarCapacidade,
+  type TorneioRoom,
 } from "./TorneioRoom.js";
 import type { KingRoom } from "./KingRoom.js";
 import { armazemEmDisco, configurarArmazem } from "../torneio/armazem.js";
@@ -377,8 +378,10 @@ describe("persistência e recuperação após reinício", () => {
       expect(readdirSync(dir).filter((f) => f.endsWith(".json"))).toEqual([`${antes.id}.json`]);
 
       // "REINÍCIO": o processo perde todas as salas — as do torneio e as das mesas.
+      marcarEncerramentoDoProcesso(true); // como o onBeforeShutdown do servidor sob pm2 restart
       for (const h of hs) await h.sala!.leave(true).catch(() => 0);
       await Promise.all(matchMaker.disconnectAll());
+      marcarEncerramentoDoProcesso(false);
       await ate(() => !matchMaker.getLocalRoomById(codigo), 10_000, "salas derrubadas");
       expect(readdirSync(dir).filter((f) => f.endsWith(".json"))).toHaveLength(1);
 
@@ -392,9 +395,12 @@ describe("persistência e recuperação após reinício", () => {
       for (const m of antes.mesas.filter((x) => x.resultado)) {
         expect(depois.mesas.find((x) => x.id === m.id)!.resultado).toEqual(m.resultado);
       }
-      // as mesas que estavam em jogo voltaram a ser abertas (nova tentativa, nova chave)
+      // as mesas que estavam em jogo voltaram a ser abertas com chave NOVA — e o reinício não
+      // consumiu tentativa (não foi falha da mesa)
       const reabertas = depois.mesas.filter((m) => !m.resultado);
-      expect(reabertas.every((m) => m.tentativas === 2)).toBe(true);
+      expect(reabertas.every((m) => m.tentativas === 1)).toBe(true);
+      const chavesAntes = new Set(antes.mesas.map((m) => m.chave).filter(Boolean));
+      expect(reabertas.every((m) => m.chave !== null && !chavesAntes.has(m.chave))).toBe(true);
 
       // os humanos voltam pelo MESMO código, com a mesma conta, e terminam o torneio
       const voltas = hs.map((h) => new Participante(sdk(), h.sub, h.token, h.nick));

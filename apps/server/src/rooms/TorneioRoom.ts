@@ -76,10 +76,14 @@ export function configurarSementeDoProximoTorneio(s: number | null): void { seme
 /** Código do torneio: 6 dígitos — nunca colide com o de 4 dígitos da sala comum. */
 const TAMANHO_DO_CODIGO = 6;
 const codigosEmUso = new Set<string>();
-function reservarCodigoDeTorneio(preferido?: string): string {
-  if (preferido && /^\d{6}$/.test(preferido) && !codigosEmUso.has(preferido)) {
-    codigosEmUso.add(preferido);
-    return preferido;
+function reservarCodigoDeTorneio(exigido?: string): string {
+  // Na RECUPERAÇÃO o código é o do torneio, e só ele: quem tem o convite volta pelo mesmo número.
+  // Ocupado é falha da recuperação — trocar o código em silêncio deixaria os participantes sem
+  // caminho de volta.
+  if (exigido !== undefined) {
+    if (!/^\d{6}$/.test(exigido) || codigosEmUso.has(exigido)) throw new Error("código do torneio recuperado indisponível");
+    codigosEmUso.add(exigido);
+    return exigido;
   }
   for (let i = 0; i < 200; i++) {
     const c = String(randomBytes(4).readUInt32LE() % 10 ** TAMANHO_DO_CODIGO).padStart(TAMANHO_DO_CODIGO, "0");
@@ -94,6 +98,26 @@ const criacoes = new Map<string, number[]>();
 
 /** O torneio a recuperar no boot, entregue à sala pelo mesmo padrão de bilhete das mesas. */
 const recuperacoes = new Map<string, TorneioOnline>();
+
+/**
+ * A ÚLTIMA GRAVAÇÃO FALHOU? (disco cheio, permissão mexida). Com o armazém durável e a gravação
+ * falhando, nenhum torneio NOVO é aberto — ele não sobreviveria a um reinício, e a persistência é
+ * obrigatória. Os que já estão em curso seguem (e o log diz que estão sem rede).
+ */
+let gravacaoFalhou = false;
+
+/**
+ * O PROCESSO ESTÁ SENDO ENCERRADO (pm2 restart/stop, deploy, reboot)? Nesse momento o Colyseus
+ * derruba TODAS as salas — mesas e torneios —, e nada disso é o fim do torneio: o arquivo FICA, e
+ * mesa derrubada não conta como mesa perdida. O boot seguinte reabre tudo (`recuperarTorneios`).
+ *
+ * Marcado pelo `index.ts` no `onBeforeShutdown` do servidor; o estado do matchmaker é conferido
+ * também, por redundância.
+ */
+let encerrandoProcesso = false;
+export function marcarEncerramentoDoProcesso(sim = true): void { encerrandoProcesso = sim; }
+const processoEncerrando = (): boolean =>
+  encerrandoProcesso || matchMaker.state === matchMaker.MatchMakerState.SHUTTING_DOWN;
 
 export const torneiosVivos = (): number => salasVivas.size;
 
@@ -172,8 +196,15 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   #ritmo = new Map<string, { janela: number; n: number }>();
   #vivo = true;
   #encerrando = false;
+  /** O torneio acabou de verdade (não foi só a sala derrubada): o arquivo pode sair. */
+  #fimNatural = false;
   /** A criação foi recusada: toda entrada recebe esta recusa (ver onCreate). */
   #recusa: ServerError | null = null;
+
+  /** O id do torneio desta sala — para a recuperação nunca abrir duas salas do mesmo torneio. */
+  idDoTorneio(): string | undefined {
+    return this.#t?.id;
+  }
 
   /** SÓ PARA TESTE E DIAGNÓSTICO: o torneio (cópia, para ninguém mexer por fora). */
   torneioParaTeste(): TorneioOnline {
@@ -224,13 +255,25 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.setState(estado);
 
     if (recuperado) {
-      // REINÍCIO DO SERVIDOR: as tentativas que estavam em jogo morreram com o processo anterior.
-      // Cada uma volta a pendente (e conta como tentativa) e será reaberta do início, mesma semente.
-      for (const m of recuperado.mesas) if (m.estado === "jogando") perderMesa(recuperado, m.id, null);
+      // REINÍCIO DO SERVIDOR (ou da VPS). A sala volta com o MESMO código e ninguém conectado; não
+      // morre por estar vazia — quem decide o fim é a ronda (expiração) ou o próprio torneio.
       this.autoDispose = false;
+      if (this.#t.status === "andamento") {
+        // As tentativas que estavam em jogo morreram com o processo anterior. Cada uma volta a
+        // pendente (e conta como tentativa) e é reaberta do início, mesma semente, chave NOVA — a
+        // sala antiga, se reaparecesse, não conseguiria registrar nada.
+        for (const m of recuperado.mesas) if (m.estado === "jogando") perderMesa(recuperado, m.id, null, true);
+      }
       this.#salvar();
       this.#refletir();
-      if (this.#t.status === "andamento") void this.#abrirMesas();
+      if (this.#t.status === "andamento") {
+        void this.#abrirMesas();
+      } else if (this.#t.status === "encerrado" || this.#t.status === "interrompido") {
+        // A chave final fica visível só pelo que resta da retenção.
+        this.#encerrando = true;
+        const resta = (this.#t.encerradoEm ?? Date.now()) + CAPACIDADE_DO_SERVIDOR.retencaoAposFimMs - Date.now();
+        this.clock.setTimeout(() => this.#encerrarDeVez(), Math.max(1_000, resta));
+      }
     } else {
       this.#refletir();
     }
@@ -299,6 +342,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     }
     // RITMO DE CRIAÇÃO: o primeiro a entrar num lobby vazio é quem criou.
     if (t.inscritos.length === 0) {
+      if (gravacaoFalhou && armazemEmUso().duravel) {
+        throw new ServerError(CODIGO.TORNEIO_LIMITE, "Torneios online indisponíveis no momento. Tente daqui a pouco.");
+      }
       const agora = Date.now();
       const recentes = (criacoes.get(id.playerId) ?? []).filter((x) => agora - x < CAPACIDADE_DO_SERVIDOR.janelaDeCriacaoMs);
       if (recentes.length >= CAPACIDADE_DO_SERVIDOR.criacoesPorConta) {
@@ -342,7 +388,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   async onDrop(client: ClienteDoTorneio, code?: number): Promise<void> {
     const playerId = client.userData?.playerId;
     if (!playerId || this.#conexoes.get(playerId) !== client) return;
-    if (code === CloseCode.CONSENTED) return; // saída de propósito: onLeave resolve
+    if (code === CloseCode.CONSENTED || processoEncerrando()) return; // saída de propósito, ou o processo caindo
     this.#refletir(playerId);
     try {
       await this.allowReconnection(client, CAPACIDADE_DO_SERVIDOR.reconexaoSegundos);
@@ -355,9 +401,14 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   onLeave(client: ClienteDoTorneio): void {
     const playerId = client.userData?.playerId;
     if (!playerId || this.#conexoes.get(playerId) !== client) return; // conexão obsoleta
+    // ENCERRAMENTO DO PROCESSO: o Colyseus tira cada conexão ao derrubar a sala. Ninguém "saiu do
+    // lobby" — a inscrição fica, e o arquivo também. O boot seguinte reabre tudo.
+    if (processoEncerrando()) return;
     this.#conexoes.delete(playerId);
     if (this.#t.status === "lobby") desinscrever(this.#t, playerId);
     this.#mudou();
+    // Lobby que ficou sem ninguém inscrito acabou (inclusive o recuperado, que não morre sozinho).
+    if (this.#t.status === "lobby" && this.#t.inscritos.length === 0) { this.#encerrarDeVez(); return; }
     // Anfitrião novo? Ele precisa saber que agora pode iniciar.
     if (this.#t.status === "lobby" && this.#t.anfitriao) {
       const c = this.#conexoes.get(this.#t.anfitriao);
@@ -370,8 +421,13 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     if (this.#recusa) return; // nunca existiu de fato
     salasVivas.delete(this);
     codigosEmUso.delete(this.roomId);
-    // Encerrado, interrompido ou lobby abandonado: nada a recuperar num próximo boot.
-    if (this.#t && this.#t.status !== "andamento") armazemEmUso().apagar(this.#t.id);
+    // O ARQUIVO SÓ SAI QUANDO O TORNEIO ACABOU DE VERDADE: lobby que ficou vazio ou expirou, retenção
+    // da chave final esgotada, ou encerrado que ficou sem ninguém olhando. Sala derrubada por
+    // encerramento do processo (pm2 restart, deploy, reboot) ou por qualquer outra razão MANTÉM o
+    // arquivo — o próximo boot decide (reabre ou conta como expirado), nunca em silêncio.
+    const acabou = this.#fimNatural
+      || (!processoEncerrando() && (this.#t?.status === "encerrado" || this.#t?.status === "interrompido"));
+    if (this.#t && acabou) armazemEmUso().apagar(this.#t.id);
     for (const roomId of this.#salasDasMesas.values()) void matchMaker.getLocalRoomById(roomId)?.disconnect();
   }
 
@@ -476,7 +532,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   }
 
   #mesaPerdida(mesaId: string, chave: string): void {
-    if (!this.#vivo || this.#encerrando) return;
+    // Processo encerrando: a mesa caiu junto com tudo, não falhou. Nada é gravado; o boot seguinte
+    // a reabre do início sem consumir tentativa (ver recuperação).
+    if (!this.#vivo || this.#encerrando || processoEncerrando()) return;
     const r = perderMesa(this.#t, mesaId, chave);
     if (r === "ignorada") return;
     this.#salasDasMesas.delete(mesaId);
@@ -487,6 +545,12 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.clock.setTimeout(() => { void this.#abrirMesas(); }, 1_000);
   }
 
+  /** O fim DE VERDADE desta sala: o arquivo do torneio pode ser apagado no onDispose. */
+  #encerrarDeVez(): void {
+    this.#fimNatural = true;
+    void this.disconnect();
+  }
+
   #aoTerminar(): void {
     this.#encerrando = true;
     this.#salvar();
@@ -495,7 +559,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#salasDasMesas.clear();
     // A chave final fica visível por um tempo; depois a sala some (e o arquivo com ela).
     this.autoDispose = true;
-    this.clock.setTimeout(() => { void this.disconnect(); }, CAPACIDADE_DO_SERVIDOR.retencaoAposFimMs);
+    this.clock.setTimeout(() => this.#encerrarDeVez(), CAPACIDADE_DO_SERVIDOR.retencaoAposFimMs);
   }
 
   /** De minuto em minuto: lobby esquecido e torneio além do teto são encerrados — honestamente. */
@@ -509,7 +573,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     }
     this.#aoTerminar();
     // Lobby vencido não tem chave para mostrar: a sala fecha já. Torneio interrompido fica visível.
-    if (eraLobby || this.clients.length === 0) void this.disconnect();
+    if (eraLobby || this.clients.length === 0) this.#encerrarDeVez();
   }
 
   // ══════════════════ SAÍDA DE ESTADO ══════════════════
@@ -517,9 +581,13 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   #salvar(): void {
     try {
       armazemEmUso().salvar(this.#t);
+      gravacaoFalhou = false;
     } catch (e) {
-      // Disco cheio ou sem permissão: o torneio segue em memória — e o log diz que ele não sobreviveria.
-      console.error(`[torneio] não foi possível gravar o torneio (${(e as Error)?.name ?? "erro"}): sem recuperação após reinício`);
+      // Disco cheio ou sem permissão: o torneio segue em memória — e o log diz que ele não
+      // sobreviveria. Torneios NOVOS ficam recusados até uma gravação voltar a funcionar.
+      gravacaoFalhou = true;
+      const motivo = (e as NodeJS.ErrnoException)?.code ?? (e as Error)?.name ?? "erro";
+      console.error(`[torneio] não foi possível gravar o torneio (${motivo}): sem recuperação após reinício até a gravação voltar`);
     }
   }
 
@@ -636,26 +704,60 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
  * que estavam em curso — elas recomeçam do início, com a mesma semente. Os participantes voltam pelo
  * MESMO código, com a mesma conta.
  */
-export async function recuperarTorneios(): Promise<{ reabertos: number; descartados: number; ilegiveis: number }> {
+export interface BalancoDaRecuperacao {
+  reabertos: number;
+  /** Lobby ou torneio que expirou enquanto o servidor estava fora: encerrado, apagado e CONTADO. */
+  expirados: number;
+  /** Encerrado/interrompido cuja retenção já passou: apagado. */
+  descartados: number;
+  ilegiveis: number;
+  orfaos: number;
+  ignorados: number;
+  /** Não reabriu (o arquivo FICA para o próximo boot). */
+  falhas: number;
+}
+
+/**
+ * Reabre os torneios gravados no armazém. Chamado UMA vez pelo `index.ts`, depois do listen.
+ *
+ *   • lobby no prazo      → reaberto com o MESMO código e as MESMAS inscrições (voltam pelo código);
+ *   • andamento no prazo  → reaberto; resultados confirmados intactos; mesas em jogo recomeçam;
+ *   • encerrado/interrompido → reaberto só pelo resto da retenção (a chave final segue visível);
+ *   • vencido             → encerrado, apagado e contado no log — nunca em silêncio.
+ */
+export async function recuperarTorneios(): Promise<BalancoDaRecuperacao> {
   const armazem = armazemEmUso();
-  const { torneios, ilegiveis } = armazem.carregarTodos();
-  let reabertos = 0;
-  let descartados = 0;
-  for (const t of torneios) {
-    if (t.status !== "andamento" || expirarSeVencido(t, Date.now())) {
+  const lidos = armazem.carregarTodos();
+  const b: BalancoDaRecuperacao = {
+    reabertos: 0, expirados: 0, descartados: 0, ilegiveis: lidos.ilegiveis, orfaos: lidos.orfaos,
+    ignorados: lidos.ignorados, falhas: 0,
+  };
+  const agora = Date.now();
+  // Recuperação chamada duas vezes não abre duas salas do mesmo torneio.
+  const vivos = new Set([...salasVivas].map((s) => s.idDoTorneio()));
+  for (const t of lidos.torneios) {
+    if (vivos.has(t.id)) continue;
+    if (expirarSeVencido(t, agora)) {
       armazem.apagar(t.id);
-      descartados++;
+      b.expirados++;
+      continue;
+    }
+    if ((t.status === "encerrado" || t.status === "interrompido")
+      && (t.encerradoEm ?? 0) + CAPACIDADE_DO_SERVIDOR.retencaoAposFimMs <= agora) {
+      armazem.apagar(t.id);
+      b.descartados++;
       continue;
     }
     const bilhete = randomUUID();
     recuperacoes.set(bilhete, t);
     try {
       await matchMaker.createRoom("torneio", { recuperar: bilhete });
-      reabertos++;
+      b.reabertos++;
     } catch (e) {
       recuperacoes.delete(bilhete);
+      b.falhas++;
       console.error(`[torneio] não foi possível reabrir um torneio (${(e as Error)?.name ?? "erro"})`);
     }
   }
-  return { reabertos, descartados, ilegiveis };
+  return b;
 }

@@ -19,8 +19,9 @@ import { repositorioPg } from "./progresso/repositorio.js";
 import { ServicoDeProgresso, configurarProgresso } from "./progresso/servico.js";
 import { configurarCosmeticos, fonteDeCosmeticosPg } from "./progresso/cosmeticos.js";
 import { TEMAS_DA_MESA } from "./rooms/identidade.js";
-import { armazemEmUso } from "./torneio/armazem.js";
-import { recuperarTorneios } from "./rooms/TorneioRoom.js";
+import { armazemEmDisco, armazemEmMemoria, configurarArmazem, type ArmazemDeTorneios } from "./torneio/armazem.js";
+import { ConfiguracaoDeTorneioInvalida, resolverArmazemDeTorneios, verificarDiretorio } from "./torneio/configuracao.js";
+import { marcarEncerramentoDoProcesso, recuperarTorneios } from "./rooms/TorneioRoom.js";
 
 const SAIDA_CONFIGURACAO_INVALIDA = 78;
 
@@ -78,16 +79,40 @@ try {
 
 const porta = Number(process.env.PORT) || PORTA_PADRAO;
 
-// O MINI-TORNEIO ONLINE. Com `KING_TORNEIO_DIR`, cada torneio é gravado em disco e os que estavam em
-// andamento são reabertos depois do listen; sem ela, um reinício perde os torneios — e o log diz isso.
-const armazemDeTorneios = armazemEmUso();
-console.log(`[king] torneio online: ${armazemDeTorneios.duravel ? "persistência em disco (KING_TORNEIO_DIR)" : "persistência DESLIGADA — reinício perde torneios em andamento"}`);
+// O MINI-TORNEIO ONLINE. Sob o PM2 (produção) a persistência em `/var/lib/king/torneios` é
+// OBRIGATÓRIA e conferida AGORA, antes de escutar: diretório ausente, com outro dono, permissão
+// diferente de 0700 ou que recuse a sonda de gravação derruba o boot com 78 — produção nunca cai em
+// memória em silêncio. Fora do PM2 (local, CI, smoke) é memória, e o log diz isso. Ver torneio/configuracao.ts.
+let armazemDeTorneios: ArmazemDeTorneios;
+try {
+  const modo = resolverArmazemDeTorneios(process.env);
+  if (modo.modo === "disco") {
+    verificarDiretorio(modo.dir);
+    armazemDeTorneios = armazemEmDisco(modo.dir);
+    console.log(`[king] torneio online: persistência em disco (${modo.dir}, origem ${modo.origem}, dono e 0700 conferidos)`);
+  } else {
+    armazemDeTorneios = armazemEmMemoria();
+    console.log(`[king] torneio online: memória — ${modo.motivo}; um reinício perde os torneios`);
+  }
+  configurarArmazem(armazemDeTorneios);
+} catch (e) {
+  if (e instanceof ConfiguracaoDeTorneioInvalida) {
+    console.error(`[king] configuração do torneio online inválida: ${e.message}`);
+    process.exit(SAIDA_CONFIGURACAO_INVALIDA);
+  }
+  throw e;
+}
+
+// Encerramento do processo (pm2 restart/stop, deploy, reboot): o Colyseus vai derrubar todas as
+// salas. Isso NÃO é o fim de nenhum torneio — os arquivos ficam e o próximo boot reabre tudo.
+servidor.onBeforeShutdown(() => { marcarEncerramentoDoProcesso(); });
 
 void servidor.listen(porta).then(async () => {
   if (!armazemDeTorneios.duravel) return;
   try {
     const r = await recuperarTorneios();
-    console.log(`[king] torneio online: ${r.reabertos} reaberto(s), ${r.descartados} descartado(s), ${r.ilegiveis} ilegível(is)`);
+    console.log(`[king] torneio online: ${r.reabertos} reaberto(s), ${r.expirados} expirado(s), ${r.descartados} descartado(s), `
+      + `${r.ilegiveis} ilegível(is) em quarentena, ${r.orfaos} temporário(s) órfão(s) apagado(s), ${r.ignorados} ignorado(s), ${r.falhas} falha(s)`);
   } catch (e) {
     console.error(`[king] torneio online: a recuperação falhou (${resumoSeguro(e)})`);
   }

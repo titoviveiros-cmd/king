@@ -44,13 +44,16 @@ export function prepararIsolamento({ modo = "legacy", supabaseUrl } = {}) {
       // PROGRESSO DESLIGADO no artefato isolado: aponta para um arquivo que NÃO existe. Sem isto,
       // na VPS o smoke leria o /etc/king/progress.env de produção e abriria conexão com o banco.
       e.KING_PROGRESS_ENV_FILE = join(dir, "progress.env.inexistente");
+      // TORNEIO ONLINE EM MEMÓRIA no artefato isolado: sem pm_id (removido acima) e sem diretório
+      // declarado. Sem isto, na VPS o smoke reabriria os torneios de produção num segundo processo.
+      delete e.KING_TORNEIO_DIR;
       e.PORT = String(porta);
       return e;
     },
     /** O boot declarou o modo escolhido E disse que leu o arquivo temporário — e não outro. */
     confere(saida) {
       return saida.includes(`identity mode: ${modo}`) && saida.includes(`env file: loaded (${arquivo})`)
-        && saida.includes("progress mode: disabled");
+        && saida.includes("progress mode: disabled") && saida.includes("torneio online: memória");
     },
   };
 }

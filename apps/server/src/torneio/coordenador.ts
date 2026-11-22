@@ -382,13 +382,23 @@ export function abrirMesa(t: TorneioOnline, mesaId: string, chave: string): bool
  * A tentativa morreu sem resultado (a sala caiu, o servidor reiniciou). A mesa volta a pendente —
  * e será REINICIADA do começo, com a mesma semente (o mesmo baralho). Nenhum resultado parcial é
  * aproveitado ou inventado. Passou do teto de tentativas: o torneio é interrompido, honestamente.
+ *
+ * `porReinicio`: a tentativa morreu porque o PROCESSO reiniciou (deploy, pm2 restart, reboot), não
+ * porque a mesa falhou. Ela não consome o teto — senão três reinícios durante a mesma final
+ * interromperiam um torneio que não teve defeito nenhum. O teto de duração (4 h) continua valendo.
  */
-export function perderMesa(t: TorneioOnline, mesaId: string, chave: string | null): "reaberta" | "interrompido" | "ignorada" {
+export function perderMesa(
+  t: TorneioOnline, mesaId: string, chave: string | null, porReinicio = false,
+): "reaberta" | "interrompido" | "ignorada" {
   const m = mesaPorId(t, mesaId);
   if (!m || m.resultado || m.estado !== "jogando") return "ignorada";
   if (chave !== null && m.chave !== chave) return "ignorada";
   m.estado = "pendente";
   m.chave = null;
+  if (porReinicio) {
+    m.tentativas = Math.max(0, m.tentativas - 1);
+    return "reaberta";
+  }
   if (m.tentativas >= LIMITES_DO_TORNEIO.tentativasPorMesa) {
     interromper(t, `mesa ${m.id} não terminou em ${m.tentativas} tentativas`, Date.now());
     return "interrompido";
@@ -529,7 +539,61 @@ export function desserializar(texto: string): TorneioOnline | null {
       if (refeita.ordem.join() !== (r.classificacao?.ordem ?? []).join()) return null;
       r.classificacao = refeita;
       if (m.estado !== "encerrada") return null;
+    } else {
+      if (m.estado === "encerrada") return null;
+      if (m.estado === "pendente" && m.chave !== null) return null;
+      if (m.estado === "jogando" && m.chave === null) return null;
     }
   }
-  return t;
+  return consistente(t, n) ? t : null;
+}
+
+/**
+ * A COERÊNCIA DO TORNEIO INTEIRO — o que a forma de cada campo não pega. Um arquivo que passou na
+ * forma mas foi montado à mão (ou corrompido de um jeito que ainda é JSON válido) não pode virar
+ * chave: a estrutura tem de ser exatamente a que o coordenador produziria a partir da semente e dos
+ * resultados que ele mesmo contém.
+ */
+function consistente(t: TorneioOnline, n: number): boolean {
+  if (!/^\d{6}$/.test(t.codigo) || !/^[0-9a-f-]{36}$/.test(t.id)) return false;
+  const contas = t.inscritos.map((i) => i.playerId);
+  if (new Set(contas).size !== contas.length) return false;
+  // Lobby — ou lobby que expirou sem início (interrompido sem nunca ter começado).
+  if (t.status === "lobby" || (t.status === "interrompido" && t.iniciadoEm === null)) {
+    if (t.participantes.length || t.mesas.length || t.campeao !== null || t.iniciadoEm !== null) return false;
+    if (t.inscritos.length > n) return false;
+    if (t.inscritos.length > 0 && !contas.includes(t.anfitriao ?? "")) return false;
+    return true;
+  }
+  // Iniciado: humanos únicos, ao menos dois, e as mesas são EXATAMENTE as da chave.
+  const humanos = t.participantes.filter((p) => p.humano).map((p) => p.playerId);
+  if (humanos.length < LIMITES_DO_TORNEIO.minHumanos || new Set(humanos).size !== humanos.length) return false;
+  if (t.iniciadoEm === null) return false;
+  const ids = new Set(t.mesas.map((m) => m.id));
+  if (ids.size !== t.mesas.length) return false;
+  const fases = fasesDoTorneio(n);
+  const ultimaComMesa = t.mesas.reduce((f, m) => Math.max(f, m.fase), 0);
+  for (let f = 0; f <= ultimaComMesa; f++) {
+    const mesas = mesasDaFase(t, f);
+    if (mesas.length !== mesasDaFaseDoTorneio(n, f) || f >= fases) return false;
+    for (const [k, m] of mesas.entries()) {
+      if (m.indice !== k || m.semente !== derivar(t.semente, USO.mesa, f, k)) return false;
+      if (f === 0) continue;
+      const anteriores = mesasDaFase(t, f - 1);
+      const a = anteriores[2 * k]?.resultado?.classificacao.ordem;
+      const b = anteriores[2 * k + 1]?.resultado?.classificacao.ordem;
+      if (!a || !b || m.assentos.join() !== cruzarClassificados(a, b).join()) return false;
+    }
+    // Uma fase só existe depois de a anterior estar inteira; e então todos aparecem uma vez na fase 0.
+    if (f < ultimaComMesa && mesas.some((m) => !m.resultado)) return false;
+  }
+  const naFase0 = mesasDaFase(t, 0).flatMap((m) => m.assentos).sort((x, y) => x - y);
+  if (naFase0.join() !== Array.from({ length: n }, (_, i) => i).join()) return false;
+  const final = ultimaComMesa === fases - 1 ? mesasDaFase(t, ultimaComMesa)[0] : undefined;
+  if (t.status === "encerrado") {
+    if (!final?.resultado || t.campeao !== final.resultado.classificacao.ordem[0] || t.encerradoEm === null) return false;
+  } else if (t.campeao !== null) {
+    return false;
+  }
+  return true;
 }
