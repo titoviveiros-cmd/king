@@ -19,6 +19,8 @@ import { repositorioPg } from "./progresso/repositorio.js";
 import { ServicoDeProgresso, configurarProgresso } from "./progresso/servico.js";
 import { configurarCosmeticos, fonteDeCosmeticosPg } from "./progresso/cosmeticos.js";
 import { TEMAS_DA_MESA } from "./rooms/identidade.js";
+import { armazemEmUso } from "./torneio/armazem.js";
+import { recuperarTorneios } from "./rooms/TorneioRoom.js";
 
 const SAIDA_CONFIGURACAO_INVALIDA = 78;
 
@@ -76,4 +78,17 @@ try {
 
 const porta = Number(process.env.PORT) || PORTA_PADRAO;
 
-servidor.listen(porta);
+// O MINI-TORNEIO ONLINE. Com `KING_TORNEIO_DIR`, cada torneio é gravado em disco e os que estavam em
+// andamento são reabertos depois do listen; sem ela, um reinício perde os torneios — e o log diz isso.
+const armazemDeTorneios = armazemEmUso();
+console.log(`[king] torneio online: ${armazemDeTorneios.duravel ? "persistência em disco (KING_TORNEIO_DIR)" : "persistência DESLIGADA — reinício perde torneios em andamento"}`);
+
+void servidor.listen(porta).then(async () => {
+  if (!armazemDeTorneios.duravel) return;
+  try {
+    const r = await recuperarTorneios();
+    console.log(`[king] torneio online: ${r.reabertos} reaberto(s), ${r.descartados} descartado(s), ${r.ilegiveis} ilegível(is)`);
+  } catch (e) {
+    console.error(`[king] torneio online: a recuperação falhou (${resumoSeguro(e)})`);
+  }
+});

@@ -1,0 +1,661 @@
+// TorneioRoom — o MINI-TORNEIO ONLINE: lobby, chave e coordenação das mesas.
+//
+// ═══════════════════ O QUE ESTA SALA É, E O QUE ELA NÃO É ═══════════════════
+//
+// Ela NÃO joga carta nenhuma. Cada partida do torneio é uma KingRoom de verdade — o mesmo motor, o
+// mesmo relógio autoritativo, a mesma reconexão do multiplayer privado —, aberta por esta sala com
+// um bilhete de uso único (`torneio/mesasDoTorneio.ts`) e jogada pelos humanos daquela mesa. As
+// mesas sem humano são jogadas aqui mesmo, pelo motor, em fatias que devolvem a vez ao laço.
+//
+// Esta sala é a AUTORIDADE do torneio: quem está inscrito, quem confirmou, o sorteio do elenco, que
+// mesa está aberta, o resultado de cada uma (recebido SÓ da sala que jogou, pela chave da tentativa),
+// o avanço de fase, a eliminação e o campeão. A regra disso tudo vive em `torneio/coordenador.ts`,
+// puro; aqui ficam a rede, os prazos, a persistência e a abertura das mesas.
+//
+// O ESTADO SINCRONIZADO é público e não carrega conta de ninguém: participantes aparecem pelo índice
+// na chave, com nome, bicho, humano/bot, conectado e eliminado. Semente, chaves de tentativa e
+// `playerId` ficam no processo. Quem é "você" vai só para você, em `TORNEIO_VOCE`.
+import { randomBytes, randomUUID } from "node:crypto";
+import { CloseCode, Room, ServerError, matchMaker, type Client } from "colyseus";
+import { ArraySchema, schema } from "@colyseus/schema";
+import { partidaDeBots, type FatosDaMesa } from "@king/engine";
+import { IdentidadeRecusada, verificadorEmUso, type IdentidadeVerificada } from "../auth/identidade.js";
+import {
+  CODIGO, PROTOCOL_VERSION,
+  type DefinirAvatar, type DefinirConfirmacao, type OpcoesDoTorneio, type ServidorParaClienteTorneio,
+} from "../protocol/index.js";
+import {
+  abrirMesa, capacidade, confirmar, criarTorneio, definirAvatar, desinscrever, eliminado, expirarSeVencido,
+  faseAtual, humanosAtivos, iniciar, inscrever, mesaAtualDe, mesaPorId, mesasParaAbrir,
+  participanteDe, perderMesa, registrarResultado, temHumano, totalDeFases,
+  type MesaOnline, type TorneioOnline,
+} from "../torneio/coordenador.js";
+import { armazemEmUso } from "../torneio/armazem.js";
+import { depositarMesa } from "../torneio/mesasDoTorneio.js";
+import { SALA_KING } from "./nomesDasSalas.js";
+import { ehFormato } from "@king/engine";
+
+// ═══════════════════════════════ LIMITES OPERACIONAIS ═══════════════════════════════
+
+export const CAPACIDADE_PADRAO = Object.freeze({
+  /**
+   * Torneios vivos ao mesmo tempo (lobby + andamento). Uma Copa com 32 humanos abre até 8 mesas
+   * simultâneas; 12 torneios cheios seriam ~96 mesas — muito acima do que o KING vê hoje, e ainda
+   * um teto que impede um abuso de transformar a VPS em fila. Medido em `torneioCarga.test.ts`.
+   */
+  torneiosAtivos: 12,
+  /** Criações por conta numa janela: impede uma conta de abrir lobbies em série. */
+  criacoesPorConta: 3,
+  janelaDeCriacaoMs: 10 * 60_000,
+  /** Mensagens por conexão por segundo (avatar, confirmar, iniciar). */
+  mensagensPorSegundo: 8,
+  /** Quanto um torneio encerrado fica de pé para a chave final ser vista. */
+  retencaoAposFimMs: 15 * 60_000,
+  /** Janela de reconexão rápida (token da sala). Depois dela, a volta é pela conta + código. */
+  reconexaoSegundos: 120,
+  /** Intervalo da ronda de expiração. */
+  rondaMs: 60_000,
+});
+
+/** Os limites EM USO. Mutáveis só para teste (mesmo padrão de `match/tempos.ts`). */
+export const CAPACIDADE_DO_SERVIDOR: { -readonly [K in keyof typeof CAPACIDADE_PADRAO]: number } = { ...CAPACIDADE_PADRAO };
+/** Só para testes. */
+export function configurarCapacidade(p: Partial<typeof CAPACIDADE_DO_SERVIDOR>): void { Object.assign(CAPACIDADE_DO_SERVIDOR, p); }
+export function restaurarCapacidade(): void {
+  Object.assign(CAPACIDADE_DO_SERVIDOR, CAPACIDADE_PADRAO);
+  sementeDeTeste = null;
+  criacoes.clear();
+}
+/**
+ * SÓ PARA TESTE: fixa a semente do PRÓXIMO torneio criado (é o que permite provar "dois humanos na
+ * mesma mesa" e "em mesas diferentes" de forma determinística). Produção nunca chama.
+ */
+let sementeDeTeste: number | null = null;
+export function configurarSementeDoProximoTorneio(s: number | null): void { sementeDeTeste = s; }
+
+/** Código do torneio: 6 dígitos — nunca colide com o de 4 dígitos da sala comum. */
+const TAMANHO_DO_CODIGO = 6;
+const codigosEmUso = new Set<string>();
+function reservarCodigoDeTorneio(preferido?: string): string {
+  if (preferido && /^\d{6}$/.test(preferido) && !codigosEmUso.has(preferido)) {
+    codigosEmUso.add(preferido);
+    return preferido;
+  }
+  for (let i = 0; i < 200; i++) {
+    const c = String(randomBytes(4).readUInt32LE() % 10 ** TAMANHO_DO_CODIGO).padStart(TAMANHO_DO_CODIGO, "0");
+    if (!codigosEmUso.has(c)) { codigosEmUso.add(c); return c; }
+  }
+  throw new ServerError(CODIGO.TORNEIO_LIMITE, "Não há código de torneio livre agora");
+}
+
+/** As salas de torneio vivas neste processo (para capacidade e "já está em outro torneio"). */
+const salasVivas = new Set<TorneioRoom>();
+const criacoes = new Map<string, number[]>();
+
+/** O torneio a recuperar no boot, entregue à sala pelo mesmo padrão de bilhete das mesas. */
+const recuperacoes = new Map<string, TorneioOnline>();
+
+export const torneiosVivos = (): number => salasVivas.size;
+
+// ═══════════════════════════════ ESTADO PÚBLICO ═══════════════════════════════
+
+export const ParticipanteDoTorneio = schema({
+  /** No lobby: número de inscrição. Iniciado: índice na chave. */
+  id: "number",
+  nome: "string",
+  avatar: "string",
+  humano: "boolean",
+  conectado: "boolean",
+  confirmado: "boolean",
+  anfitriao: "boolean",
+  eliminado: "boolean",
+}, "ParticipanteDoTorneio");
+export type ParticipanteDoTorneio = InstanceType<typeof ParticipanteDoTorneio>;
+
+export const MesaPublicaDoTorneio = schema({
+  id: "string",
+  fase: "number",
+  indice: "number",
+  /** Ids de participante por assento. */
+  assentos: ["number"],
+  /** pendente | jogando | encerrada */
+  estado: "string",
+  /** Classificação final (ids, do 1º ao 4º) — vazia até o resultado ser confirmado pelo servidor. */
+  ordem: ["number"],
+  /** Pontos por ASSENTO, na ordem de `assentos`. Vazio até o resultado. */
+  pontos: ["number"],
+  /** Desempates que aconteceram: `acima,abaixo,criterio`. */
+  desempates: ["string"],
+}, "MesaPublicaDoTorneio");
+export type MesaPublicaDoTorneio = InstanceType<typeof MesaPublicaDoTorneio>;
+
+export const EstadoPublicoDoTorneio = schema({
+  protocolVersion: "number",
+  codigo: "string",
+  formato: "string",
+  /** lobby | andamento | encerrado | interrompido */
+  status: "string",
+  fase: "number",
+  totalFases: "number",
+  capacidade: "number",
+  /** Id do campeão, ou -1. */
+  campeao: "number",
+  motivo: "string",
+  participantes: [ParticipanteDoTorneio],
+  mesas: [MesaPublicaDoTorneio],
+}, "EstadoPublicoDoTorneio");
+export type EstadoPublicoDoTorneio = InstanceType<typeof EstadoPublicoDoTorneio>;
+
+interface DadosDaConexaoNoTorneio {
+  playerId: string;
+}
+type ClienteDoTorneio = Client<{ userData: DadosDaConexaoNoTorneio }>;
+
+function identidadeDe(auth: unknown): IdentidadeVerificada | null {
+  if (!auth || typeof auth !== "object") return null;
+  const c = auth as Partial<IdentidadeVerificada>;
+  return typeof c.playerId === "string" && c.playerId !== "" ? (c as IdentidadeVerificada) : null;
+}
+
+const esperar = () => new Promise<void>((r) => setImmediate(r));
+
+export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: ClienteDoTorneio }> {
+  /** Uma conexão por conta; a capacidade de fato é o formato (conferida no onAuth). */
+  maxClients = 64;
+
+  /** SERVER-ONLY. O torneio inteiro, com semente, chaves e contas. NUNCA vai para o Schema. */
+  #t!: TorneioOnline;
+  /** Conta → conexão ativa. A nova vence. */
+  #conexoes = new Map<string, ClienteDoTorneio>();
+  /** Mesa → roomId da KingRoom aberta para ela (tentativa atual). */
+  #salasDasMesas = new Map<string, string>();
+  #ritmo = new Map<string, { janela: number; n: number }>();
+  #vivo = true;
+  #encerrando = false;
+  /** A criação foi recusada: toda entrada recebe esta recusa (ver onCreate). */
+  #recusa: ServerError | null = null;
+
+  /** SÓ PARA TESTE E DIAGNÓSTICO: o torneio (cópia, para ninguém mexer por fora). */
+  torneioParaTeste(): TorneioOnline {
+    return JSON.parse(JSON.stringify(this.#t)) as TorneioOnline;
+  }
+  /** SÓ PARA TESTE: o roomId da KingRoom de uma mesa. */
+  salaDaMesaParaTeste(mesaId: string): string | undefined {
+    return this.#salasDasMesas.get(mesaId);
+  }
+
+  onCreate(options?: Partial<OpcoesDoTorneio> & { recuperar?: unknown }): void {
+    const recuperado = typeof options?.recuperar === "string" ? recuperacoes.get(options.recuperar) : undefined;
+    if (options?.recuperar !== undefined) {
+      if (!recuperado) throw new ServerError(CODIGO.TORNEIO_INVALIDO, "Torneio a recuperar desconhecido");
+      recuperacoes.delete(options.recuperar as string);
+    } else {
+      // A RECUSA DA CRIAÇÃO É ENTREGUE NO onAuth. O matchmaking HTTP do Colyseus só sabe responder
+      // códigos HTTP; um 4xxx lançado aqui vira "500". A sala recusada não reserva código, não entra
+      // na contagem, não aceita ninguém e é descartada vazia pelo próprio framework.
+      this.#recusa = !verificadorEmUso()
+        ? new ServerError(CODIGO.TORNEIO_EXIGE_CONTA, "O torneio online exige conta verificada")
+        : salasVivas.size >= CAPACIDADE_DO_SERVIDOR.torneiosAtivos
+          ? new ServerError(CODIGO.TORNEIO_LIMITE, "Muitos torneios em andamento agora. Tente daqui a pouco.")
+          : !ehFormato(options?.formato)
+            ? new ServerError(CODIGO.TORNEIO_INVALIDO, "Formato de torneio desconhecido")
+            : null;
+      if (this.#recusa) return;
+    }
+
+    const codigo = reservarCodigoDeTorneio(recuperado?.codigo);
+    this.roomId = codigo;
+    this.#t = recuperado ?? criarTorneio({
+      id: randomUUID(), codigo, formato: options!.formato as "mini16" | "copa32",
+      agora: Date.now(), semente: sementeDeTeste ?? randomBytes(4).readUInt32LE(),
+    });
+    sementeDeTeste = null;
+    salasVivas.add(this);
+    this.setMetadata({ torneio: true });
+
+    const estado = new EstadoPublicoDoTorneio();
+    estado.protocolVersion = PROTOCOL_VERSION;
+    estado.codigo = codigo;
+    estado.formato = this.#t.formato;
+    estado.capacidade = capacidade(this.#t);
+    estado.totalFases = totalDeFases(this.#t);
+    estado.participantes = new ArraySchema<ParticipanteDoTorneio>();
+    estado.mesas = new ArraySchema<MesaPublicaDoTorneio>();
+    this.setState(estado);
+
+    if (recuperado) {
+      // REINÍCIO DO SERVIDOR: as tentativas que estavam em jogo morreram com o processo anterior.
+      // Cada uma volta a pendente (e conta como tentativa) e será reaberta do início, mesma semente.
+      for (const m of recuperado.mesas) if (m.estado === "jogando") perderMesa(recuperado, m.id, null);
+      this.autoDispose = false;
+      this.#salvar();
+      this.#refletir();
+      if (this.#t.status === "andamento") void this.#abrirMesas();
+    } else {
+      this.#refletir();
+    }
+
+    this.clock.setInterval(() => this.#ronda(), CAPACIDADE_DO_SERVIDOR.rondaMs);
+
+    this.onMessage("TORNEIO_AVATAR", (client: ClienteDoTorneio, msg: DefinirAvatar) => {
+      if (!this.#noRitmo(client)) return;
+      const r = definirAvatar(this.#t, client.userData?.playerId ?? "", msg?.avatar);
+      if (!r.ok) return this.#recusar(client, r.code, r.message);
+      this.#mudou();
+    });
+    this.onMessage("TORNEIO_CONFIRMAR", (client: ClienteDoTorneio, msg: DefinirConfirmacao) => {
+      if (!this.#noRitmo(client)) return;
+      const r = confirmar(this.#t, client.userData?.playerId ?? "", msg?.confirmado === true);
+      if (!r.ok) return this.#recusar(client, r.code, r.message);
+      this.#mudou();
+    });
+    this.onMessage("TORNEIO_INICIAR", (client: ClienteDoTorneio) => {
+      if (!this.#noRitmo(client)) return;
+      this.#iniciar(client);
+    });
+    this.onMessage("TORNEIO_SAIR", (client: ClienteDoTorneio) => {
+      if (this.#t.status === "lobby") void client.leave(CloseCode.CONSENTED);
+    });
+    // Qualquer outra mensagem — inclusive "resultado", "avançar", "classificar" — não existe aqui.
+    // O cliente não tem como dizer nada sobre partidas: elas só chegam pelas salas que as jogaram.
+    this.onMessage("*", (client: ClienteDoTorneio) => this.#recusar(client, "INVALID_MESSAGE", "Mensagem desconhecida"));
+  }
+
+  // ══════════════════ ENTRADA ══════════════════
+
+  async onAuth(_client: ClienteDoTorneio, options?: Partial<OpcoesDoTorneio>): Promise<IdentidadeVerificada> {
+    if (this.#recusa) throw this.#recusa;
+    const verificador = verificadorEmUso();
+    if (!verificador) throw new ServerError(CODIGO.TORNEIO_EXIGE_CONTA, "O torneio online exige conta verificada");
+    const versao = options?.protocolVersion ?? PROTOCOL_VERSION;
+    if (versao !== PROTOCOL_VERSION) {
+      throw new ServerError(CODIGO.PROTOCOLO_INCOMPATIVEL, `Protocolo incompatível: cliente ${versao}, servidor ${PROTOCOL_VERSION}`);
+    }
+    let id: IdentidadeVerificada;
+    try {
+      id = await verificador.verificar(options?.accessToken);
+    } catch (e) {
+      const motivo = e instanceof IdentidadeRecusada ? e.motivo : "assinatura-invalida";
+      throw new ServerError(
+        motivo === "sem-token" ? CODIGO.CREDENCIAL_AUSENTE : CODIGO.IDENTIDADE_RECUSADA,
+        `Identidade recusada: ${motivo}`,
+      );
+    }
+    const t = this.#t;
+    // O CÓDIGO NÃO É CREDENCIAL: depois do início, só entra quem é participante humano do torneio.
+    if (t.status !== "lobby") {
+      if (!participanteDe(t, id.playerId)) {
+        throw new ServerError(CODIGO.TORNEIO_JA_COMECOU, t.status === "andamento" ? "Este torneio já começou" : "Este torneio já terminou");
+      }
+      return id;
+    }
+    if (t.inscritos.some((i) => i.playerId === id.playerId)) return id;
+    if (t.inscritos.length >= capacidade(t)) throw new ServerError(CODIGO.TORNEIO_CHEIO, "O torneio já está completo");
+    // UMA CONTA, UM TORNEIO ATIVO: ninguém ocupa vaga em dois torneios ao mesmo tempo.
+    for (const sala of salasVivas) {
+      if (sala !== this && humanosAtivos(sala.#t).includes(id.playerId)) {
+        throw new ServerError(CODIGO.JA_EM_OUTRO_TORNEIO, "Você já está em outro torneio");
+      }
+    }
+    // RITMO DE CRIAÇÃO: o primeiro a entrar num lobby vazio é quem criou.
+    if (t.inscritos.length === 0) {
+      const agora = Date.now();
+      const recentes = (criacoes.get(id.playerId) ?? []).filter((x) => agora - x < CAPACIDADE_DO_SERVIDOR.janelaDeCriacaoMs);
+      if (recentes.length >= CAPACIDADE_DO_SERVIDOR.criacoesPorConta) {
+        throw new ServerError(CODIGO.TORNEIO_LIMITE, "Você criou muitos torneios agora. Tente daqui a alguns minutos.");
+      }
+      recentes.push(agora);
+      criacoes.set(id.playerId, recentes);
+    }
+    return id;
+  }
+
+  onJoin(client: ClienteDoTorneio, options?: Partial<OpcoesDoTorneio>, auth?: unknown): void {
+    const id = identidadeDe(auth ?? client.auth);
+    if (!id) throw new ServerError(CODIGO.CREDENCIAL_AUSENTE, "O torneio online exige conta verificada");
+    const r = inscrever(this.#t, { playerId: id.playerId, nick: options?.nick, avatar: options?.avatar });
+    if (!r.ok) throw new ServerError(r.code === "TORNEIO_CHEIO" ? CODIGO.TORNEIO_CHEIO : CODIGO.TORNEIO_JA_COMECOU, r.message);
+
+    // UMA CONEXÃO POR CONTA, e a NOVA vence (recarregou, trocou de aparelho). A antiga é fechada
+    // DEPOIS de a nova ser registrada — a guarda do onDrop/onLeave a reconhece como obsoleta.
+    const anterior = this.#conexoes.get(id.playerId);
+    client.userData = { playerId: id.playerId };
+    this.#conexoes.set(id.playerId, client);
+    if (anterior && anterior !== client && this.clients.includes(anterior)) anterior.leave(CloseCode.CONSENTED);
+
+    this.#mudou();
+    this.#contarQuemE(client);
+    this.#mandarMesaSeHouver(id.playerId);
+  }
+
+  onReconnect(client: ClienteDoTorneio): void {
+    const playerId = client.userData?.playerId;
+    if (!playerId) return;
+    const anterior = this.#conexoes.get(playerId);
+    this.#conexoes.set(playerId, client);
+    if (anterior && anterior !== client && this.clients.includes(anterior)) anterior.leave(CloseCode.CONSENTED);
+    this.#refletir();
+    this.#contarQuemE(client);
+    this.#mandarMesaSeHouver(playerId);
+  }
+
+  async onDrop(client: ClienteDoTorneio, code?: number): Promise<void> {
+    const playerId = client.userData?.playerId;
+    if (!playerId || this.#conexoes.get(playerId) !== client) return;
+    if (code === CloseCode.CONSENTED) return; // saída de propósito: onLeave resolve
+    this.#refletir(playerId);
+    try {
+      await this.allowReconnection(client, CAPACIDADE_DO_SERVIDOR.reconexaoSegundos);
+    } catch {
+      // A janela fechou. No lobby, a vaga é liberada no onLeave; iniciado, a vaga é dele para sempre
+      // e a volta é pelo código + conta.
+    }
+  }
+
+  onLeave(client: ClienteDoTorneio): void {
+    const playerId = client.userData?.playerId;
+    if (!playerId || this.#conexoes.get(playerId) !== client) return; // conexão obsoleta
+    this.#conexoes.delete(playerId);
+    if (this.#t.status === "lobby") desinscrever(this.#t, playerId);
+    this.#mudou();
+    // Anfitrião novo? Ele precisa saber que agora pode iniciar.
+    if (this.#t.status === "lobby" && this.#t.anfitriao) {
+      const c = this.#conexoes.get(this.#t.anfitriao);
+      if (c) this.#contarQuemE(c);
+    }
+  }
+
+  onDispose(): void {
+    this.#vivo = false;
+    if (this.#recusa) return; // nunca existiu de fato
+    salasVivas.delete(this);
+    codigosEmUso.delete(this.roomId);
+    // Encerrado, interrompido ou lobby abandonado: nada a recuperar num próximo boot.
+    if (this.#t && this.#t.status !== "andamento") armazemEmUso().apagar(this.#t.id);
+    for (const roomId of this.#salasDasMesas.values()) void matchMaker.getLocalRoomById(roomId)?.disconnect();
+  }
+
+  // ══════════════════ INÍCIO E MESAS ══════════════════
+
+  #iniciar(client: ClienteDoTorneio): void {
+    const playerId = client.userData?.playerId ?? "";
+    const r = iniciar(this.#t, playerId, Date.now());
+    if (!r.ok) return this.#recusar(client, r.code, r.message);
+    // O elenco fechou. A sala não morre mais por ficar vazia: o torneio vai até o fim (ou expira).
+    this.autoDispose = false;
+    for (const fora of r.removidos) {
+      const c = this.#conexoes.get(fora);
+      if (!c) continue;
+      this.#enviar(c, "TORNEIO_RECUSA", { code: "FORA_DO_ELENCO", message: "O torneio começou sem a sua confirmação" });
+      this.#conexoes.delete(fora);
+      c.leave(CloseCode.CONSENTED);
+    }
+    this.#mudou();
+    for (const c of this.#conexoes.values()) this.#contarQuemE(c);
+    void this.#abrirMesas();
+  }
+
+  /** Abre todas as mesas pendentes da fase atual: KingRoom para as com humano, motor para as de bots. */
+  async #abrirMesas(): Promise<void> {
+    for (const m of mesasParaAbrir(this.#t)) {
+      if (!this.#vivo || this.#t.status !== "andamento") return;
+      const chave = randomUUID();
+      if (!abrirMesa(this.#t, m.id, chave)) continue;
+      this.#salvar();
+      if (temHumano(this.#t, m)) void this.#abrirSala(m, chave);
+      else void this.#simular(m, chave);
+    }
+    this.#refletir();
+  }
+
+  async #abrirSala(m: MesaOnline, chave: string): Promise<void> {
+    const t = this.#t;
+    try {
+      const bilhete = depositarMesa({
+        torneioId: t.id,
+        mesaId: m.id,
+        chave,
+        semente: m.semente,
+        assentos: m.assentos.map((id) => {
+          const p = t.participantes[id];
+          return { playerId: p.humano ? p.playerId : null, nick: p.nome, avatar: p.avatar };
+        }),
+        aoTerminar: (r) => this.#registrar(m.id, chave, r.partidaId, r.fatos),
+        aoPerder: () => this.#mesaPerdida(m.id, chave),
+      });
+      const sala = await matchMaker.createRoom(SALA_KING, { mesaDoTorneio: bilhete });
+      if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) {
+        // O torneio acabou ou a tentativa foi substituída enquanto a sala nascia.
+        void matchMaker.getLocalRoomById(sala.roomId)?.disconnect();
+        return;
+      }
+      this.#salasDasMesas.set(m.id, sala.roomId);
+      for (const id of m.assentos) {
+        const p = t.participantes[id];
+        if (p.humano) this.#mandarMesaSeHouver(p.playerId!);
+      }
+    } catch (e) {
+      console.error(`[torneio] não foi possível abrir a mesa ${m.id}: ${(e as Error)?.name ?? "erro"}`);
+      this.#mesaPerdida(m.id, chave);
+    }
+  }
+
+  /**
+   * Mesa só de bots: a partida inteira, pelo motor, uma mão por volta do laço (não trava as outras
+   * salas). Nenhum resultado é inventado — é o mesmo `partidaDeBots` do torneio solo.
+   */
+  async #simular(m: MesaOnline, chave: string): Promise<void> {
+    const nomes = m.assentos.map((id) => this.#t.participantes[id].nome);
+    const partida = partidaDeBots(nomes, m.semente);
+    let fatos: FatosDaMesa | null = null;
+    for (;;) {
+      const r = partida.next();
+      if (r.done) { fatos = r.value; break; }
+      await esperar();
+      if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) return;
+    }
+    this.#registrar(m.id, chave, `motor:${chave}`, fatos);
+  }
+
+  /** O ÚNICO caminho de um resultado para dentro do torneio. Quem chama é a sala que jogou (ou o motor). */
+  #registrar(mesaId: string, chave: string, partidaId: string, fatos: FatosDaMesa): void {
+    if (!this.#vivo) return;
+    const r = registrarResultado(this.#t, { mesaId, chave, partidaId, fatos, agora: Date.now() });
+    if (r.efeito !== "registrado") {
+      if (r.efeito !== "duplicado") console.warn(`[torneio] resultado da mesa ${mesaId} recusado: ${r.efeito}`);
+      return;
+    }
+    this.#salasDasMesas.delete(mesaId);
+    this.#salvar();
+    this.#mudou();
+    if (this.#t.status === "encerrado") return this.#aoTerminar();
+    if (r.avancou) {
+      for (const c of this.#conexoes.values()) this.#contarQuemE(c);
+      void this.#abrirMesas();
+    }
+  }
+
+  #mesaPerdida(mesaId: string, chave: string): void {
+    if (!this.#vivo || this.#encerrando) return;
+    const r = perderMesa(this.#t, mesaId, chave);
+    if (r === "ignorada") return;
+    this.#salasDasMesas.delete(mesaId);
+    this.#salvar();
+    this.#mudou();
+    if (r === "interrompido") return this.#aoTerminar();
+    // Reabre do início, com a mesma semente, depois de um respiro.
+    this.clock.setTimeout(() => { void this.#abrirMesas(); }, 1_000);
+  }
+
+  #aoTerminar(): void {
+    this.#encerrando = true;
+    this.#salvar();
+    this.#refletir();
+    for (const roomId of this.#salasDasMesas.values()) void matchMaker.getLocalRoomById(roomId)?.disconnect();
+    this.#salasDasMesas.clear();
+    // A chave final fica visível por um tempo; depois a sala some (e o arquivo com ela).
+    this.autoDispose = true;
+    this.clock.setTimeout(() => { void this.disconnect(); }, CAPACIDADE_DO_SERVIDOR.retencaoAposFimMs);
+  }
+
+  /** De minuto em minuto: lobby esquecido e torneio além do teto são encerrados — honestamente. */
+  #ronda(): void {
+    if (this.#encerrando) return;
+    const eraLobby = this.#t.status === "lobby";
+    if (!expirarSeVencido(this.#t, Date.now())) return;
+    this.#mudou();
+    for (const c of this.#conexoes.values()) {
+      this.#recusar(c, "TORNEIO_EXPIRADO", eraLobby ? "O torneio não foi iniciado a tempo e foi encerrado" : "O torneio passou do tempo máximo e foi encerrado");
+    }
+    this.#aoTerminar();
+    // Lobby vencido não tem chave para mostrar: a sala fecha já. Torneio interrompido fica visível.
+    if (eraLobby || this.clients.length === 0) void this.disconnect();
+  }
+
+  // ══════════════════ SAÍDA DE ESTADO ══════════════════
+
+  #salvar(): void {
+    try {
+      armazemEmUso().salvar(this.#t);
+    } catch (e) {
+      // Disco cheio ou sem permissão: o torneio segue em memória — e o log diz que ele não sobreviveria.
+      console.error(`[torneio] não foi possível gravar o torneio (${(e as Error)?.name ?? "erro"}): sem recuperação após reinício`);
+    }
+  }
+
+  #mudou(): void {
+    this.#salvar();
+    this.#refletir();
+  }
+
+  /** Projeta o torneio no estado público. `semConexao` marca alguém que acabou de cair. */
+  #refletir(semConexao?: string): void {
+    const t = this.#t;
+    const e = this.state;
+    e.status = t.status;
+    e.fase = faseAtual(t);
+    e.campeao = t.campeao ?? -1;
+    e.motivo = t.motivo ?? "";
+    const conectado = (playerId: string | null) =>
+      !!playerId && playerId !== semConexao && this.#conexoes.has(playerId);
+
+    const participantes: ParticipanteDoTorneio[] = [];
+    if (t.status === "lobby") {
+      for (const i of t.inscritos) {
+        const p = new ParticipanteDoTorneio();
+        p.id = i.ordem; p.nome = i.nick; p.avatar = i.avatar; p.humano = true;
+        p.conectado = conectado(i.playerId); p.confirmado = i.confirmado;
+        p.anfitriao = t.anfitriao === i.playerId; p.eliminado = false;
+        participantes.push(p);
+      }
+    } else {
+      for (const x of t.participantes) {
+        const p = new ParticipanteDoTorneio();
+        p.id = x.id; p.nome = x.nome; p.avatar = x.avatar; p.humano = x.humano;
+        p.conectado = x.humano ? conectado(x.playerId) : true;
+        p.confirmado = true; p.anfitriao = x.humano && t.anfitriao === x.playerId;
+        p.eliminado = eliminado(t, x.id);
+        participantes.push(p);
+      }
+    }
+    e.participantes.clear();
+    for (const p of participantes) e.participantes.push(p);
+
+    e.mesas.clear();
+    for (const m of [...t.mesas].sort((a, b) => a.fase - b.fase || a.indice - b.indice)) {
+      const p = new MesaPublicaDoTorneio();
+      p.id = m.id; p.fase = m.fase; p.indice = m.indice; p.estado = m.estado;
+      p.assentos = new ArraySchema<number>(...m.assentos);
+      p.ordem = new ArraySchema<number>(...(m.resultado?.classificacao.ordem ?? []));
+      p.pontos = new ArraySchema<number>(...(m.resultado?.fatos.pontos ?? []));
+      p.desempates = new ArraySchema<string>(
+        ...(m.resultado?.classificacao.desempates ?? []).map((d) => `${d.acima},${d.abaixo},${d.criterio}`),
+      );
+      e.mesas.push(p);
+    }
+  }
+
+  /** Diz a uma conexão quem ela é no torneio (só para ela). */
+  #contarQuemE(client: ClienteDoTorneio): void {
+    const playerId = client.userData?.playerId;
+    if (!playerId) return;
+    const t = this.#t;
+    const id = t.status === "lobby"
+      ? t.inscritos.find((i) => i.playerId === playerId)?.ordem
+      : participanteDe(t, playerId)?.id;
+    if (id === undefined) return;
+    this.#enviar(client, "TORNEIO_VOCE", {
+      participanteId: id,
+      anfitriao: t.anfitriao === playerId,
+      recoveryToken: `${this.roomId}:${(client as unknown as { reconnectionToken: string }).reconnectionToken}`,
+    });
+  }
+
+  /** Se a pessoa tem mesa aberta AGORA, diz qual (só para ela). */
+  #mandarMesaSeHouver(playerId: string): void {
+    const c = this.#conexoes.get(playerId);
+    const p = participanteDe(this.#t, playerId);
+    if (!c || !p) return;
+    const m = mesaAtualDe(this.#t, p.id);
+    const codigo = m ? this.#salasDasMesas.get(m.id) : undefined;
+    if (m && codigo && m.estado === "jogando") this.#enviar(c, "TORNEIO_SUA_MESA", { mesaId: m.id, fase: m.fase, codigo });
+  }
+
+  #enviar<T extends keyof ServidorParaClienteTorneio>(c: ClienteDoTorneio, tipo: T, payload: ServidorParaClienteTorneio[T]): void {
+    c.send(tipo, payload);
+  }
+
+  #recusar(client: ClienteDoTorneio, code: string, message: string): void {
+    this.#enviar(client, "TORNEIO_RECUSA", { code, message });
+  }
+
+  /** Teto de mensagens por conexão: avatar e confirmação não viram martelada no servidor. */
+  #noRitmo(client: ClienteDoTorneio): boolean {
+    const agora = Date.now();
+    const r = this.#ritmo.get(client.sessionId);
+    if (!r || agora - r.janela >= 1_000) {
+      this.#ritmo.set(client.sessionId, { janela: agora, n: 1 });
+      return true;
+    }
+    r.n += 1;
+    if (r.n > CAPACIDADE_DO_SERVIDOR.mensagensPorSegundo) {
+      this.#recusar(client, "RATE_LIMITED", "Calma: muitas ações em pouco tempo");
+      return false;
+    }
+    return true;
+  }
+}
+
+// ═══════════════════════════════ RECUPERAÇÃO NO BOOT ═══════════════════════════════
+
+/**
+ * Reabre os torneios em andamento gravados no armazém. Chamado UMA vez, pelo `index.ts`, depois de o
+ * servidor escutar. Lobby, encerrado e interrompido não são reabertos (e o arquivo é apagado).
+ *
+ * O que volta: a chave, o elenco, os resultados já confirmados e a fase. O que NÃO volta: as partidas
+ * que estavam em curso — elas recomeçam do início, com a mesma semente. Os participantes voltam pelo
+ * MESMO código, com a mesma conta.
+ */
+export async function recuperarTorneios(): Promise<{ reabertos: number; descartados: number; ilegiveis: number }> {
+  const armazem = armazemEmUso();
+  const { torneios, ilegiveis } = armazem.carregarTodos();
+  let reabertos = 0;
+  let descartados = 0;
+  for (const t of torneios) {
+    if (t.status !== "andamento" || expirarSeVencido(t, Date.now())) {
+      armazem.apagar(t.id);
+      descartados++;
+      continue;
+    }
+    const bilhete = randomUUID();
+    recuperacoes.set(bilhete, t);
+    try {
+      await matchMaker.createRoom("torneio", { recuperar: bilhete });
+      reabertos++;
+    } catch (e) {
+      recuperacoes.delete(bilhete);
+      console.error(`[torneio] não foi possível reabrir um torneio (${(e as Error)?.name ?? "erro"})`);
+    }
+  }
+  return { reabertos, descartados, ilegiveis };
+}

@@ -1,0 +1,535 @@
+// O COORDENADOR DO TORNEIO ONLINE — puro, sem Colyseus, sem rede, sem disco.
+//
+// É a contraparte do `orquestrador.ts` do torneio solo, com uma diferença que muda tudo: aqui
+// quem decide é o SERVIDOR, e os participantes humanos são contas verificadas que jogam ao mesmo
+// tempo, cada uma na própria mesa. Este módulo sabe:
+//
+//   • quem se inscreveu, quem confirmou e quem é o anfitrião (só no lobby);
+//   • o sorteio do elenco fechado — humanos confirmados + bots até 16/32 — e das mesas iniciais;
+//   • que mesa está pendente, jogando ou encerrada, e QUAL tentativa de cada mesa pode reportar;
+//   • o resultado de cada mesa, registrado UMA vez, e a montagem da fase seguinte quando — e só
+//     quando — TODAS as mesas da fase atual têm resultado confirmado;
+//   • o campeão, a eliminação e a expiração.
+//
+// O que ele NÃO sabe: jogar. A partida é do motor (mesas só de bots) ou da KingRoom (mesas com
+// humano). O coordenador recebe FATOS de partida terminada, confere contra as regras oficiais
+// (`fatosValidos`, do motor) e classifica pela MESMA cadeia de desempate do torneio solo
+// (`classificar`, do motor). Nada de classificação, desempate ou cruzamento é reimplementado aqui.
+//
+// ESTADO MUTÁVEL, RESPOSTAS EXPLÍCITAS. A sala mantém um único objeto e o persiste depois de cada
+// mudança; cada operação devolve o que aconteceu (registrado, duplicado, contraditório…) em vez de
+// lançar, porque o chamador precisa decidir o que dizer a quem pediu.
+import {
+  ASSENTOS_POR_MESA, CLASSIFICADOS_POR_MESA, NOMES_EXTRAS_DO_TORNEIO, PARTICIPANTES_DO_FORMATO, USO,
+  classificar, createRng, cruzarClassificados, derivar, ehFormato, fasesDoTorneio, fatosValidos,
+  mesasDaFaseDoTorneio, mesmosFatos, shuffle,
+  type Classificacao, type FatosDaMesa, type FormatoId,
+} from "@king/engine";
+import { AVATARES, NOMES_DE_BOT, avatarValido } from "../rooms/identidade.js";
+
+/** Os limites operacionais. Decisões de produto, num lugar só. */
+export const LIMITES_PADRAO = Object.freeze({
+  /** Mínimo de humanos para iniciar. Com um só, é o torneio solo — que já existe, sem servidor. */
+  minHumanos: 2,
+  /** Um lobby que ninguém inicia expira. */
+  lobbyExpiraMs: 30 * 60_000,
+  /**
+   * Teto de duração de um torneio iniciado. A Copa tem 4 fases; uma partida de 10 mãos leva
+   * ~15–20 min com humanos. 4 h é folga de mais de duas vezes sobre o pior caso esperado.
+   */
+  andamentoExpiraMs: 4 * 60 * 60_000,
+  /** Quantas vezes uma mesa pode ser reaberta (sala perdida, servidor reiniciado) antes de desistir. */
+  tentativasPorMesa: 3,
+  /** O limite do apelido — o mesmo da mesa. */
+  apelidoMax: 14,
+});
+
+/**
+ * Os limites EM USO. Mutáveis pelo mesmo motivo de `match/tempos.ts`: os testes precisam exercitar
+ * expiração sem esperar 30 minutos. Produção nunca chama `configurarLimites`.
+ */
+export const LIMITES_DO_TORNEIO: { -readonly [K in keyof typeof LIMITES_PADRAO]: number } = { ...LIMITES_PADRAO };
+/** Só para testes. */
+export function configurarLimites(p: Partial<typeof LIMITES_DO_TORNEIO>): void { Object.assign(LIMITES_DO_TORNEIO, p); }
+export function restaurarLimites(): void { Object.assign(LIMITES_DO_TORNEIO, LIMITES_PADRAO); }
+
+export type StatusDoTorneio = "lobby" | "andamento" | "encerrado" | "interrompido";
+export type EstadoDaMesa = "pendente" | "jogando" | "encerrada";
+
+export interface Inscrito {
+  playerId: string;
+  nick: string;
+  avatar: string;
+  confirmado: boolean;
+  /** Ordem de chegada. É ela que decide o próximo anfitrião. */
+  ordem: number;
+}
+
+export interface ParticipanteOnline {
+  /** Índice estável na chave: 0..15 / 0..31. É o único identificador que vai a público. */
+  id: number;
+  nome: string;
+  avatar: string;
+  humano: boolean;
+  /** SERVER-ONLY. `null` para bot. Nunca entra no estado sincronizado. */
+  playerId: string | null;
+}
+
+export interface ResultadoOnline {
+  /** A tentativa (chave) que produziu este resultado. */
+  chave: string;
+  /** O id da partida no servidor que a executou. */
+  partidaId: string;
+  fatos: FatosDaMesa;
+  classificacao: Classificacao;
+  registradoEm: number;
+}
+
+export interface MesaOnline {
+  /** `f{fase}m{indice}` — o mesmo formato do torneio solo. */
+  id: string;
+  fase: number;
+  indice: number;
+  /** Ids de participante por assento (0..3). */
+  assentos: number[];
+  /** SERVER-ONLY. A semente da partida desta mesa. */
+  semente: number;
+  estado: EstadoDaMesa;
+  /** Quantas vezes a mesa foi aberta. */
+  tentativas: number;
+  /**
+   * SERVER-ONLY. A credencial da tentativa ATUAL. Só a sala aberta com esta chave pode reportar o
+   * resultado — uma sala de uma tentativa anterior (que alguém considerou perdida) não pode.
+   */
+  chave: string | null;
+  resultado: ResultadoOnline | null;
+}
+
+export interface TorneioOnline {
+  versao: 1;
+  id: string;
+  codigo: string;
+  formato: FormatoId;
+  status: StatusDoTorneio;
+  criadoEm: number;
+  iniciadoEm: number | null;
+  encerradoEm: number | null;
+  /** `playerId` do anfitrião. Só tem poder no lobby: confirmar o início. */
+  anfitriao: string | null;
+  inscritos: Inscrito[];
+  participantes: ParticipanteOnline[];
+  mesas: MesaOnline[];
+  /** SERVER-ONLY. A semente do torneio: o sorteio da chave e as sementes de cada mesa saem dela. */
+  semente: number;
+  campeao: number | null;
+  motivo: string | null;
+  proximaOrdem: number;
+}
+
+export type Recusa =
+  | "TORNEIO_JA_COMECOU" | "TORNEIO_CHEIO" | "TORNEIO_ENCERRADO" | "NAO_INSCRITO" | "NAO_ANFITRIAO"
+  | "HUMANOS_INSUFICIENTES" | "AVATAR_INVALIDO" | "FORA_DA_FASE";
+
+export type Resposta<T = object> = ({ ok: true } & T) | { ok: false; code: Recusa; message: string };
+
+const recusa = (code: Recusa, message: string): { ok: false; code: Recusa; message: string } => ({ ok: false, code, message });
+
+export const idDaMesaOnline = (fase: number, indice: number): string => `f${fase}m${indice}`;
+
+/** Quantas pessoas o formato tem. */
+export const capacidade = (t: Pick<TorneioOnline, "formato">): number => PARTICIPANTES_DO_FORMATO[t.formato];
+export const totalDeFases = (t: Pick<TorneioOnline, "formato">): number => fasesDoTorneio(capacidade(t));
+
+// ═══════════════════════════════ CRIAÇÃO E LOBBY ═══════════════════════════════
+
+export function criarTorneio(p: { id: string; codigo: string; formato: FormatoId; agora: number; semente: number }): TorneioOnline {
+  if (!ehFormato(p.formato)) throw new Error("formato desconhecido");
+  return {
+    versao: 1,
+    id: p.id,
+    codigo: p.codigo,
+    formato: p.formato,
+    status: "lobby",
+    criadoEm: p.agora,
+    iniciadoEm: null,
+    encerradoEm: null,
+    anfitriao: null,
+    inscritos: [],
+    participantes: [],
+    mesas: [],
+    semente: p.semente >>> 0,
+    campeao: null,
+    motivo: null,
+    proximaOrdem: 0,
+  };
+}
+
+/**
+ * O apelido de quem se inscreve: aparado, no limite da mesa, e ÚNICO no torneio (a chave mostra
+ * nomes, e dois "Ana" na mesma chave seriam ilegíveis). Não único → recebe " 2", " 3"…
+ */
+function apelidoUnico(t: TorneioOnline, bruto: unknown, playerId: string): string {
+  const base = (typeof bruto === "string" ? bruto.replace(/\s+/g, " ").trim() : "").slice(0, LIMITES_DO_TORNEIO.apelidoMax)
+    || `Jogador ${t.inscritos.length + 1}`;
+  const usados = new Set(t.inscritos.filter((i) => i.playerId !== playerId).map((i) => i.nick.toLowerCase()));
+  if (!usados.has(base.toLowerCase())) return base;
+  for (let n = 2; n < 100; n++) {
+    const sufixo = ` ${n}`;
+    const tentativa = base.slice(0, LIMITES_DO_TORNEIO.apelidoMax - sufixo.length) + sufixo;
+    if (!usados.has(tentativa.toLowerCase())) return tentativa;
+  }
+  return base;
+}
+
+/**
+ * Inscreve — ou reconhece quem já estava inscrito. Depois do início, só reconhece: o elenco está
+ * fechado, e quem não é participante humano recebe `TORNEIO_JA_COMECOU`.
+ */
+export function inscrever(
+  t: TorneioOnline, p: { playerId: string; nick?: unknown; avatar?: unknown },
+): Resposta<{ inscrito: Inscrito | null; participante: ParticipanteOnline | null; novo: boolean }> {
+  if (t.status === "andamento" || t.status === "encerrado") {
+    const participante = t.participantes.find((x) => x.humano && x.playerId === p.playerId) ?? null;
+    if (!participante) return recusa("TORNEIO_JA_COMECOU", "Este torneio já começou");
+    return { ok: true, inscrito: null, participante, novo: false };
+  }
+  if (t.status !== "lobby") return recusa("TORNEIO_ENCERRADO", "Este torneio foi encerrado");
+  const existente = t.inscritos.find((i) => i.playerId === p.playerId);
+  if (existente) return { ok: true, inscrito: existente, participante: null, novo: false };
+  if (t.inscritos.length >= capacidade(t)) return recusa("TORNEIO_CHEIO", "O torneio já está completo");
+  const inscrito: Inscrito = {
+    playerId: p.playerId,
+    nick: apelidoUnico(t, p.nick, p.playerId),
+    avatar: avatarValido(p.avatar),
+    confirmado: false,
+    ordem: t.proximaOrdem++,
+  };
+  t.inscritos.push(inscrito);
+  if (t.anfitriao === null) t.anfitriao = p.playerId;
+  return { ok: true, inscrito, participante: null, novo: true };
+}
+
+/** Sai do lobby. Se era o anfitrião, o posto passa ao inscrito mais antigo. */
+export function desinscrever(t: TorneioOnline, playerId: string): boolean {
+  if (t.status !== "lobby") return false;
+  const antes = t.inscritos.length;
+  t.inscritos = t.inscritos.filter((i) => i.playerId !== playerId);
+  if (t.inscritos.length === antes) return false;
+  if (t.anfitriao === playerId) {
+    const proximo = [...t.inscritos].sort((a, b) => a.ordem - b.ordem)[0];
+    t.anfitriao = proximo?.playerId ?? null;
+  }
+  return true;
+}
+
+export function definirAvatar(t: TorneioOnline, playerId: string, avatar: unknown): Resposta {
+  if (t.status !== "lobby") return recusa("FORA_DA_FASE", "O torneio já começou");
+  const i = t.inscritos.find((x) => x.playerId === playerId);
+  if (!i) return recusa("NAO_INSCRITO", "Você não está inscrito neste torneio");
+  if (typeof avatar !== "string" || !(AVATARES as readonly string[]).includes(avatar)) {
+    return recusa("AVATAR_INVALIDO", "Avatar desconhecido");
+  }
+  i.avatar = avatar;
+  return { ok: true };
+}
+
+export function confirmar(t: TorneioOnline, playerId: string, confirmado: boolean): Resposta {
+  if (t.status !== "lobby") return recusa("FORA_DA_FASE", "O torneio já começou");
+  const i = t.inscritos.find((x) => x.playerId === playerId);
+  if (!i) return recusa("NAO_INSCRITO", "Você não está inscrito neste torneio");
+  i.confirmado = confirmado === true;
+  return { ok: true };
+}
+
+export const confirmados = (t: TorneioOnline): Inscrito[] =>
+  t.inscritos.filter((i) => i.confirmado).sort((a, b) => a.ordem - b.ordem);
+
+// ═══════════════════════════════ INÍCIO: O ELENCO FECHA ═══════════════════════════════
+
+/**
+ * O anfitrião inicia. Regras:
+ *   • só o anfitrião, só no lobby;
+ *   • pelo menos DOIS humanos CONFIRMADOS;
+ *   • quem estava inscrito e não confirmou fica de fora (devolvido em `removidos`) — um inscrito
+ *     ausente não pode travar o torneio dos outros;
+ *   • as vagas restantes são bots; depois disso, o elenco não muda mais.
+ *
+ * O sorteio sai da semente do TORNEIO, que é do servidor e nunca sai dele.
+ */
+export function iniciar(t: TorneioOnline, playerId: string, agora: number): Resposta<{ removidos: string[] }> {
+  if (t.status !== "lobby") return recusa("FORA_DA_FASE", "O torneio já começou");
+  if (t.anfitriao !== playerId) return recusa("NAO_ANFITRIAO", "Só o anfitrião pode iniciar o torneio");
+  const humanos = confirmados(t);
+  if (humanos.length < LIMITES_DO_TORNEIO.minHumanos) {
+    return recusa("HUMANOS_INSUFICIENTES", "São precisos pelo menos dois jogadores confirmados");
+  }
+  const n = capacidade(t);
+  const removidos = t.inscritos.filter((i) => !i.confirmado).map((i) => i.playerId);
+
+  const participantes: ParticipanteOnline[] = humanos.map((h, id) => ({
+    id, nome: h.nick, avatar: h.avatar, humano: true, playerId: h.playerId,
+  }));
+  // Nomes de bot: os da mesa + os do torneio, embaralhados pela semente, sem repetir o apelido de
+  // nenhum humano (um bot chamado "Duquesa" ao lado da humana "Duquesa" seria uma pegadinha).
+  const nicks = new Set(humanos.map((h) => h.nick.toLowerCase()));
+  const nomes = shuffle([...NOMES_DE_BOT, ...NOMES_EXTRAS_DO_TORNEIO], createRng(derivar(t.semente, USO.nomes)))
+    .filter((nome) => !nicks.has(nome.toLowerCase()));
+  for (let id = humanos.length; id < n; id++) {
+    participantes.push({ id, nome: nomes[id - humanos.length] ?? `Bot ${id + 1}`, avatar: "", humano: false, playerId: null });
+  }
+  const ordem = shuffle(participantes.map((p) => p.id), createRng(derivar(t.semente, USO.sorteio)));
+
+  // Avatares dos bots: distintos DENTRO de cada mesa inicial, desviando dos bichos dos humanos dela.
+  // Oito bichos para quatro lugares: sempre cabe.
+  for (let m = 0; m < ordem.length; m += ASSENTOS_POR_MESA) {
+    const mesa = ordem.slice(m, m + ASSENTOS_POR_MESA);
+    const usados = new Set(mesa.map((id) => participantes[id]).filter((p) => p.humano).map((p) => p.avatar));
+    let k = derivar(t.semente, USO.nomes, m) % AVATARES.length;
+    for (const id of mesa) {
+      const p = participantes[id];
+      if (p.humano) continue;
+      while (usados.has(AVATARES[k % AVATARES.length])) k++;
+      p.avatar = AVATARES[k % AVATARES.length];
+      usados.add(p.avatar);
+    }
+  }
+
+  t.participantes = participantes;
+  t.mesas = [];
+  for (let m = 0; m < ordem.length; m += ASSENTOS_POR_MESA) {
+    t.mesas.push(novaMesa(t, 0, m / ASSENTOS_POR_MESA, ordem.slice(m, m + ASSENTOS_POR_MESA)));
+  }
+  t.inscritos = humanos;
+  t.status = "andamento";
+  t.iniciadoEm = agora;
+  return { ok: true, removidos };
+}
+
+function novaMesa(t: TorneioOnline, fase: number, indice: number, assentos: number[]): MesaOnline {
+  return {
+    id: idDaMesaOnline(fase, indice), fase, indice, assentos,
+    semente: derivar(t.semente, USO.mesa, fase, indice),
+    estado: "pendente", tentativas: 0, chave: null, resultado: null,
+  };
+}
+
+// ═══════════════════════════════ LEITURA ═══════════════════════════════
+
+export const faseAtual = (t: TorneioOnline): number => t.mesas.reduce((f, m) => Math.max(f, m.fase), 0);
+export const mesasDaFase = (t: TorneioOnline, fase: number): MesaOnline[] =>
+  t.mesas.filter((m) => m.fase === fase).sort((a, b) => a.indice - b.indice);
+export const mesaPorId = (t: TorneioOnline, id: string): MesaOnline | undefined => t.mesas.find((m) => m.id === id);
+export const temHumano = (t: TorneioOnline, m: MesaOnline): boolean => m.assentos.some((id) => t.participantes[id]?.humano);
+export const participanteDe = (t: TorneioOnline, playerId: string): ParticipanteOnline | undefined =>
+  t.participantes.find((p) => p.humano && p.playerId === playerId);
+
+/** A mesa em que o participante está AGORA (a da fase atual, sem resultado), se houver. */
+export function mesaAtualDe(t: TorneioOnline, id: number): MesaOnline | undefined {
+  if (t.status !== "andamento") return undefined;
+  return mesasDaFase(t, faseAtual(t)).find((m) => m.assentos.includes(id) && !m.resultado);
+}
+
+export const classificouNa = (m: MesaOnline, id: number): boolean => {
+  const i = m.resultado ? m.resultado.classificacao.ordem.indexOf(id) : -1;
+  return i >= 0 && i < CLASSIFICADOS_POR_MESA;
+};
+
+/**
+ * Eliminado: tem uma mesa com resultado em que não seguiu adiante — fora dos dois primeiros numa
+ * fase comum; fora do PRIMEIRO lugar na final, que tem um campeão só.
+ */
+export const eliminado = (t: TorneioOnline, id: number): boolean =>
+  t.mesas.some((m) => m.resultado && m.assentos.includes(id) && (
+    m.fase >= totalDeFases(t) - 1 ? m.resultado.classificacao.ordem[0] !== id : !classificouNa(m, id)
+  ));
+
+/** O que o participante está vivendo agora — é o que a tela dele mostra. */
+export type SituacaoDoParticipante = "jogando" | "aguardando" | "eliminado" | "campeao" | "encerrado";
+export function situacaoDe(t: TorneioOnline, id: number): SituacaoDoParticipante {
+  if (t.campeao === id) return "campeao";
+  if (eliminado(t, id)) return "eliminado";
+  if (t.status !== "andamento") return "encerrado";
+  return mesaAtualDe(t, id) ? "jogando" : "aguardando";
+}
+
+/** Os playerIds de humanos ainda VIVOS (não eliminados) num torneio em andamento, ou inscritos no lobby. */
+export function humanosAtivos(t: TorneioOnline): string[] {
+  if (t.status === "lobby") return t.inscritos.map((i) => i.playerId);
+  if (t.status !== "andamento") return [];
+  return t.participantes.filter((p) => p.humano && !eliminado(t, p.id)).map((p) => p.playerId!);
+}
+
+// ═══════════════════════════════ MESAS: ABRIR, PERDER, REGISTRAR ═══════════════════════════════
+
+/** As mesas da fase atual que ainda precisam ser abertas. */
+export const mesasParaAbrir = (t: TorneioOnline): MesaOnline[] =>
+  t.status === "andamento" ? mesasDaFase(t, faseAtual(t)).filter((m) => m.estado === "pendente") : [];
+
+/**
+ * Abre uma tentativa da mesa: pendente → jogando, com uma chave nova. Só a sala que recebeu ESTA
+ * chave pode reportar o resultado.
+ */
+export function abrirMesa(t: TorneioOnline, mesaId: string, chave: string): boolean {
+  const m = mesaPorId(t, mesaId);
+  if (!m || t.status !== "andamento" || m.estado !== "pendente" || m.fase !== faseAtual(t)) return false;
+  m.estado = "jogando";
+  m.tentativas += 1;
+  m.chave = chave;
+  return true;
+}
+
+/**
+ * A tentativa morreu sem resultado (a sala caiu, o servidor reiniciou). A mesa volta a pendente —
+ * e será REINICIADA do começo, com a mesma semente (o mesmo baralho). Nenhum resultado parcial é
+ * aproveitado ou inventado. Passou do teto de tentativas: o torneio é interrompido, honestamente.
+ */
+export function perderMesa(t: TorneioOnline, mesaId: string, chave: string | null): "reaberta" | "interrompido" | "ignorada" {
+  const m = mesaPorId(t, mesaId);
+  if (!m || m.resultado || m.estado !== "jogando") return "ignorada";
+  if (chave !== null && m.chave !== chave) return "ignorada";
+  m.estado = "pendente";
+  m.chave = null;
+  if (m.tentativas >= LIMITES_DO_TORNEIO.tentativasPorMesa) {
+    interromper(t, `mesa ${m.id} não terminou em ${m.tentativas} tentativas`, Date.now());
+    return "interrompido";
+  }
+  return "reaberta";
+}
+
+export type Registro =
+  | { efeito: "registrado"; avancou: boolean; campeao: number | null }
+  | { efeito: "duplicado" }
+  | { efeito: "contraditorio" | "invalido" | "chave-invalida" | "mesa-desconhecida" | "fora-de-fase" };
+
+/**
+ * Registra o resultado de uma mesa — UMA vez, de forma idempotente:
+ *   • a chave precisa ser a da tentativa atual (senão `chave-invalida`);
+ *   • fatos que não fecham com as regras são recusados (`invalido`);
+ *   • a mesma mesa reportada de novo com os MESMOS fatos e a mesma partida é `duplicado` (nada muda);
+ *   • com fatos DIFERENTES é `contraditorio` — o primeiro resultado vale, e o segundo é recusado.
+ *
+ * Quando o registro completa a fase, a fase seguinte é montada NA MESMA chamada (nada fica entre
+ * os dois passos para alguém observar uma fase "meio avançada").
+ */
+export function registrarResultado(
+  t: TorneioOnline, p: { mesaId: string; chave: string; partidaId: string; fatos: unknown; agora: number },
+): Registro {
+  const m = mesaPorId(t, p.mesaId);
+  if (!m) return { efeito: "mesa-desconhecida" };
+  if (m.resultado) {
+    const igual = m.resultado.partidaId === p.partidaId && fatosValidos(p.fatos) && mesmosFatos(m.resultado.fatos, p.fatos);
+    return igual ? { efeito: "duplicado" } : { efeito: "contraditorio" };
+  }
+  if (t.status !== "andamento" || m.fase !== faseAtual(t)) return { efeito: "fora-de-fase" };
+  if (m.estado !== "jogando" || m.chave !== p.chave) return { efeito: "chave-invalida" };
+  if (!fatosValidos(p.fatos)) return { efeito: "invalido" };
+  const fatos: FatosDaMesa = { pontos: p.fatos.pontos.slice(), negativas: p.fatos.negativas.slice(), ilesas: p.fatos.ilesas.slice() };
+  m.resultado = {
+    chave: p.chave, partidaId: p.partidaId, fatos,
+    classificacao: classificar(m.assentos, fatos, m.semente),
+    registradoEm: p.agora,
+  };
+  m.estado = "encerrada";
+  const antes = t.mesas.length;
+  avancar(t, p.agora);
+  return { efeito: "registrado", avancou: t.mesas.length > antes || t.campeao !== null, campeao: t.campeao };
+}
+
+/**
+ * Se a fase atual acabou, monta a próxima (cruzamento oficial) ou declara o campeão. Idempotente:
+ * com mesa pendente, ou já avançado, não faz nada.
+ */
+export function avancar(t: TorneioOnline, agora: number): void {
+  if (t.status !== "andamento") return;
+  const f = faseAtual(t);
+  const atuais = mesasDaFase(t, f);
+  if (atuais.some((m) => !m.resultado)) return;
+  if (f >= totalDeFases(t) - 1) {
+    t.campeao = atuais[0].resultado!.classificacao.ordem[0];
+    t.status = "encerrado";
+    t.encerradoEm = agora;
+    return;
+  }
+  for (let k = 0; k < mesasDaFaseDoTorneio(capacidade(t), f + 1); k++) {
+    const a = atuais[2 * k].resultado!.classificacao.ordem;
+    const b = atuais[2 * k + 1].resultado!.classificacao.ordem;
+    t.mesas.push(novaMesa(t, f + 1, k, cruzarClassificados(a, b)));
+  }
+}
+
+// ═══════════════════════════════ FIM, INTERRUPÇÃO, EXPIRAÇÃO ═══════════════════════════════
+
+export function interromper(t: TorneioOnline, motivo: string, agora: number): void {
+  if (t.status === "encerrado" || t.status === "interrompido") return;
+  t.status = "interrompido";
+  t.motivo = motivo;
+  t.encerradoEm = agora;
+  for (const m of t.mesas) if (!m.resultado) { m.chave = null; if (m.estado === "jogando") m.estado = "pendente"; }
+}
+
+/** O torneio passou do prazo? (lobby esquecido, ou andamento além do teto). Devolve se expirou agora. */
+export function expirarSeVencido(t: TorneioOnline, agora: number): boolean {
+  if (t.status === "lobby" && agora - t.criadoEm > LIMITES_DO_TORNEIO.lobbyExpiraMs) {
+    interromper(t, "lobby expirado sem início", agora);
+    return true;
+  }
+  if (t.status === "andamento" && t.iniciadoEm !== null && agora - t.iniciadoEm > LIMITES_DO_TORNEIO.andamentoExpiraMs) {
+    interromper(t, "tempo máximo do torneio esgotado", agora);
+    return true;
+  }
+  return false;
+}
+
+// ═══════════════════════════════ PERSISTÊNCIA (formato) ═══════════════════════════════
+
+export function serializar(t: TorneioOnline): string {
+  return JSON.stringify(t);
+}
+
+const ehTexto = (v: unknown): v is string => typeof v === "string";
+const ehInteiro = (v: unknown): v is number => Number.isSafeInteger(v);
+const ehTempo = (v: unknown): v is number | null => v === null || ehInteiro(v);
+
+/**
+ * Lê um torneio salvo, CONFERINDO a forma inteira. Um arquivo truncado, adulterado ou de outra
+ * versão devolve `null` — nunca um torneio meio-válido. Os resultados são reconferidos contra as
+ * regras E reclassificados: a classificação salva tem de bater com a que a cadeia produz hoje.
+ */
+export function desserializar(texto: string): TorneioOnline | null {
+  let o: Record<string, unknown>;
+  try { o = JSON.parse(texto) as Record<string, unknown>; } catch { return null; }
+  if (!o || typeof o !== "object" || o.versao !== 1) return null;
+  if (!ehTexto(o.id) || !ehTexto(o.codigo) || !ehFormato(o.formato)) return null;
+  if (!["lobby", "andamento", "encerrado", "interrompido"].includes(o.status as string)) return null;
+  if (!ehInteiro(o.criadoEm) || !ehTempo(o.iniciadoEm) || !ehTempo(o.encerradoEm) || !ehInteiro(o.semente) || !ehInteiro(o.proximaOrdem)) return null;
+  if (!(o.anfitriao === null || ehTexto(o.anfitriao))) return null;
+  if (!(o.campeao === null || ehInteiro(o.campeao)) || !(o.motivo === null || ehTexto(o.motivo))) return null;
+  if (!Array.isArray(o.inscritos) || !Array.isArray(o.participantes) || !Array.isArray(o.mesas)) return null;
+  const n = PARTICIPANTES_DO_FORMATO[o.formato];
+  const t = o as unknown as TorneioOnline;
+  for (const i of t.inscritos) {
+    if (!i || !ehTexto(i.playerId) || !ehTexto(i.nick) || !ehTexto(i.avatar) || typeof i.confirmado !== "boolean" || !ehInteiro(i.ordem)) return null;
+  }
+  if (t.status !== "lobby") {
+    if (t.participantes.length !== n) return null;
+    for (const [k, p] of t.participantes.entries()) {
+      if (!p || p.id !== k || !ehTexto(p.nome) || !ehTexto(p.avatar) || typeof p.humano !== "boolean") return null;
+      if (p.humano ? !ehTexto(p.playerId) : p.playerId !== null) return null;
+    }
+  }
+  for (const m of t.mesas) {
+    if (!m || !ehTexto(m.id) || !ehInteiro(m.fase) || !ehInteiro(m.indice) || !ehInteiro(m.semente) || !ehInteiro(m.tentativas)) return null;
+    if (m.id !== idDaMesaOnline(m.fase, m.indice)) return null;
+    if (!Array.isArray(m.assentos) || m.assentos.length !== ASSENTOS_POR_MESA || !m.assentos.every((id) => ehInteiro(id) && id >= 0 && id < n)) return null;
+    if (!["pendente", "jogando", "encerrada"].includes(m.estado) || !(m.chave === null || ehTexto(m.chave))) return null;
+    if (m.resultado !== null) {
+      const r = m.resultado;
+      if (!r || !ehTexto(r.chave) || !ehTexto(r.partidaId) || !ehInteiro(r.registradoEm) || !fatosValidos(r.fatos)) return null;
+      const refeita = classificar(m.assentos, r.fatos, m.semente);
+      if (refeita.ordem.join() !== (r.classificacao?.ordem ?? []).join()) return null;
+      r.classificacao = refeita;
+      if (m.estado !== "encerrada") return null;
+    }
+  }
+  return t;
+}
