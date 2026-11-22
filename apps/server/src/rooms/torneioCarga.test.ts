@@ -122,8 +122,8 @@ describe("carga proporcional", () => {
     expect(creditos).toEqual([]);
     console.log(
       `[carga] 4 torneios (2×32 + 2×16), 24 humanos sintéticos, prazos acelerados: ${duracao.toFixed(1)} s; ` +
-      `pico de mesas com humano abertas ao mesmo tempo: ${picoDeMesas}; ` +
-      `RSS ${Math.round(memAntes / 2 ** 20)} → pico ${Math.round(picoRss / 2 ** 20)} MiB; ` +
+      `pico de mesas abertas (jogando, com ou sem humano) ao mesmo tempo: ${picoDeMesas}; ` +
+      `RSS do processo de teste (servidor + clientes) ${Math.round(memAntes / 2 ** 20)} → pico ${Math.round(picoRss / 2 ** 20)} MiB; ` +
       `maior atraso do laço de eventos: ${Math.round(atrasoMax)} ms`,
     );
   }, 660_000);
