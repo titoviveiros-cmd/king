@@ -13,7 +13,7 @@
 //   • deixar a partida correr atrás do véu — que é justamente o defeito que a rodada corrigiu;
 //   • represar a apresentação e ficar para trás, com quem escolhe o trunfo perdendo do PRÓPRIO
 //     prazo o tempo da animação, e um bot escolhendo por trás dela (900ms de cortesia contra
-//     ~6s de anúncio).
+//     ~5,2s de anúncio).
 //
 // O prazo é autoritativo e o bot é o servidor. Por isso o respiro mora aqui.
 //
@@ -42,7 +42,7 @@ import type { KingRoom } from "./KingRoom.js";
 
 const SEATS: Seat[] = [0, 1, 2, 3];
 // O VALOR DE PRODUÇÃO, e não uma cópia: o que se prova aqui é que o bot espera e o relógio não
-// corre durante o anúncio REAL (6s desde a cinemática longa; eram 3,72s).
+// corre durante o anúncio REAL (5,2s desde o ajuste de 21/11; 6s na cinemática longa; eram 3,72s).
 const RESPIRO = TEMPOS_PADRAO.aberturaDaUltimaMao;
 /** Prazos folgados e distinguíveis: o que se mede aqui é a DIFERENÇA que o respiro faz. */
 const TURNO = 20_000;
@@ -53,9 +53,9 @@ beforeAll(async () => {
   configurarTempos({
     pisoDoPlacar: 1, autoReadyDesconectado: 3_600_000, autoReadyConectado: 3_600_000,
     turno: TURNO, trunfo: TRUNFO, primeiraJogadaExtra: 0, aberturaDaUltimaMao: RESPIRO,
-    // O PISO DO REI NÃO PODE FICAR ABAIXO DA PAUSA DO KING, nem aqui. Em produção ele é 11,5s
-    // contra 6,5s de pausa: a mão 6 nunca abre com a mesa do cliente ainda parada no Rei. Com
-    // piso de 1ms a mão 6 abria DENTRO da pausa, o espelho da fila ficava 6,5s represado, e a
+    // O PISO DO REI NÃO PODE FICAR ABAIXO DA PAUSA DO KING, nem aqui. Em produção ele é 10,7s
+    // contra 5,7s de pausa: a mão 6 nunca abre com a mesa do cliente ainda parada no Rei. Com
+    // piso de 1ms a mão 6 abria DENTRO da pausa, o espelho da fila ficava a pausa inteira represado, e a
     // primeira jogada da mão 10 herdava "leitura" dessa represa (CI: 20015 e 20504ms num turno
     // de 20000 — falso positivo do DECAI). O mínimo que preserva a ordem de produção é a pausa.
     pisoDoPlacarDoRei: TEMPOS_PADRAO.leituraDaVazaKing,
@@ -285,7 +285,7 @@ describe("o servidor e a animação combinam o mesmo tempo", () => {
  *
  * É a metade do problema que só o servidor resolve. No solo basta pausar o motor, que roda no
  * próprio navegador. Numa mesa mista o bot é o SERVIDOR: ele decide por cortesia de 900ms contra
- * ~6s de anúncio, e escolheria o trunfo — e depois jogaria — enquanto ninguém está olhando.
+ * ~5,2s de anúncio, e escolheria o trunfo — e depois jogaria — enquanto ninguém está olhando.
  * Represar a apresentação no cliente não impediria isso; só faria a mesa reaparecer adiantada.
  *
  * `trumpChooserFor(10)` é o assento 3. Com um bot ali, a primeira decisão da última mão é dele —
@@ -323,7 +323,7 @@ describe("na mesa mista, o bot espera a animação terminar", () => {
       "este teste só vale se quem escolhe o trunfo da mão 10 for um bot").toBe(true);
 
     // A METADE DA ANIMAÇÃO. Sem o respiro o bot teria decidido em 5ms — e em produção, com a
-    // cortesia de 900ms contra ~6s de anúncio, teria decidido e ainda jogado. É exatamente a
+    // cortesia de 900ms contra ~5,2s de anúncio, teria decidido e ainda jogado. É exatamente a
     // mesa reaparecendo com a mão em curso.
     await new Promise((r) => setTimeout(r, RESPIRO / 2));
     expect(room.autoridadeDaPartida().estadoAutoritativo()!.hand!.awaitingTrumpFrom,
@@ -331,7 +331,7 @@ describe("na mesa mista, o bot espera a animação terminar", () => {
     expect(room.autoridadeDaPartida().estadoAutoritativo()!.hand!.currentTrick.length,
       "alguém jogou uma carta por trás do anúncio").toBe(0);
 
-    // E NO FIM DELA TAMBÉM. Com o anúncio de 6s, "não agiu na metade" deixaria passar um respiro
+    // E NO FIM DELA TAMBÉM. Com o anúncio de 5,2s, "não agiu na metade" deixaria passar um respiro
     // curto demais (o antigo, de 3,72s, por exemplo). A 400ms do fim o bot ainda tem de esperar.
     await new Promise((r) => setTimeout(r, RESPIRO / 2 - 400));
     expect(room.autoridadeDaPartida().estadoAutoritativo()!.hand!.awaitingTrumpFrom,

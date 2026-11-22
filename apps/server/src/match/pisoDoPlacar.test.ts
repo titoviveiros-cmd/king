@@ -61,7 +61,7 @@ describe("a mão do Rei (mão 5): leitura garantida DEPOIS da cena", () => {
     expect(ehPlacarDoRei(m)).toBe(true);
   });
 
-  it("sem atraso de fila: fim + 11,5s — a cena (6,5s) e ao menos 4,6s de Placar", () => {
+  it("sem atraso de fila: fim + 10,7s — a cena (5,7s) e ao menos 4,6s de Placar", () => {
     const em = placarLiberadoEm({ m, maoTerminouEm: T0, vazaFinalEntraEm: T0 });
     expect(em).toBe(T0 + TEMPOS_PADRAO.pisoDoPlacarDoRei);
     const placarEntra = T0 + TEMPOS_PADRAO.leituraDaVazaKing;
