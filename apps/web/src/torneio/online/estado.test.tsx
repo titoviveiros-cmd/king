@@ -84,3 +84,15 @@ describe("provedor de teste", () => {
     expect(provedorDeTeste()).toBeNull();
   });
 });
+
+describe("interruptor de publicação", () => {
+  it("sem VITE_KING_TORNEIO_ONLINE=1 o botão não existe — nem com Supabase configurado", async () => {
+    const { torneioOnlineLigado } = await import("./disponibilidade.js");
+    expect(torneioOnlineLigado({}, true)).toBe(false);
+    expect(torneioOnlineLigado({ VITE_KING_TORNEIO_ONLINE: "0" }, true)).toBe(false);
+    expect(torneioOnlineLigado({ VITE_KING_TORNEIO_ONLINE: "true" }, true)).toBe(false);
+    expect(torneioOnlineLigado({ VITE_KING_TORNEIO_ONLINE: "1" }, false)).toBe(false); // sem conta, sem torneio
+    expect(torneioOnlineLigado({ VITE_KING_TORNEIO_ONLINE: "1" }, true)).toBe(true);
+    expect(torneioOnlineLigado({ VITE_KING_TORNEIO_ONLINE: "1", VITE_KING_E2E_EMISSOR: "http://127.0.0.1:2570" }, false)).toBe(true);
+  });
+});

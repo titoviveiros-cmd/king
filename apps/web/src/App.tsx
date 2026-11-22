@@ -11,6 +11,7 @@ import { useBotaoVoltar } from "./ui/useBotaoVoltar.js";
 import { servidorConfigurado } from "./net/servidor.js";
 import { lerRecuperacao } from "./net/recuperacao.js";
 import { identidadeConfigurada } from "./auth/identidade.js";
+import { torneioOnlineLigado, type AmbienteDoTorneio } from "./torneio/online/disponibilidade.js";
 import type { Entrada } from "./modos.js";
 import type { Convite } from "./net/convite.js";
 import { anunciarAbertura } from "./analytics/iniciar.js";
@@ -54,10 +55,12 @@ const ModoTorneio = lazy(() => import("./torneio/ModoTorneio.js"));
  */
 const ModoTorneioOnline = lazy(() => import("./torneio/online/ModoTorneioOnline.js"));
 
-/** Há identidade para o torneio online neste build? (Supabase, ou o emissor do teste de ponta a ponta.) */
+/**
+ * O torneio online aparece? Interruptor de publicação () E identidade.
+ * Ver torneio/online/disponibilidade.ts — é o que permite fazer o merge antes de ligar o recurso.
+ */
 function torneioOnlineDisponivel(): boolean {
-  return identidadeConfigurada().configurado
-    || !!(import.meta.env as { VITE_KING_E2E_EMISSOR?: string }).VITE_KING_E2E_EMISSOR;
+  return torneioOnlineLigado(import.meta.env as AmbienteDoTorneio, identidadeConfigurada().configurado);
 }
 
 /** O código de um convite de torneio na URL (`?torneio=123456`), lido uma vez na abertura. */

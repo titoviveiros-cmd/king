@@ -9,6 +9,11 @@
 // o emissor local (loopback HTTP é aceito só para 127.0.0.1/localhost — ver config/ambiente.ts).
 import { servidor } from "../../server/dist/app.js";
 import { configurarTempos } from "../../server/dist/match/tempos.js";
+import { armazemEmDisco, configurarArmazem } from "../../server/dist/torneio/armazem.js";
+import { verificarDiretorio } from "../../server/dist/torneio/configuracao.js";
+import { chmodSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 configurarTempos({
   cortesiaDoBot: 1,
@@ -23,6 +28,14 @@ configurarTempos({
   chegadaNaMesaDoTorneio: 2_000,
   descarteDaMesaDoTorneio: 60_000,
 });
+
+// PERSISTÊNCIA EM DISCO, como em produção: diretório temporário 0700, conferido pela MESMA função do
+// boot (dono, permissão, sonda de gravação) e gravado a cada mudança das partidas jogadas pela interface.
+const dirDosTorneios = mkdtempSync(join(tmpdir(), "king-e2e-torneios-"));
+if (process.platform !== "win32") chmodSync(dirDosTorneios, 0o700);
+verificarDiretorio(dirDosTorneios);
+configurarArmazem(armazemEmDisco(dirDosTorneios));
+console.log(`[servidor-e2e-torneio] torneios em disco: ${dirDosTorneios}`);
 
 const porta = Number(process.env.PORT ?? 2569);
 await servidor.listen(porta);
