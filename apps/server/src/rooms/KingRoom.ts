@@ -27,7 +27,8 @@ import {
 import { DURACAO_MS, REACAO_DA_COROA, RitmoSocial, ehReacao, ehReacaoLivre, mensagemValida } from "./social.js";
 import { cosmeticosEmUso } from "../progresso/cosmeticos.js";
 import { ArraySchema, schema } from "@colyseus/schema";
-import { TOTAL_HANDS, rankings, type Seat } from "@king/engine";
+import { TOTAL_HANDS, fatosDoEstado, rankings, type Seat } from "@king/engine";
+import { retirarMesa, type ConfigDaMesaDoTorneio } from "../torneio/mesasDoTorneio.js";
 import { AutoridadeDaPartida, type Resultado } from "../match/autoridade.js";
 import { TEMPOS } from "../match/tempos.js";
 import {
@@ -318,6 +319,26 @@ export class KingRoom extends Room<{
    */
   #mesaEscolhida = false;
 
+  /**
+   * ══ MESA DE TORNEIO ONLINE ══
+   *
+   * `null` numa sala comum — e aí NADA abaixo muda de comportamento. Preenchido só pelo coordenador
+   * do torneio, pelo balcão de bilhetes de uso único (`torneio/mesasDoTorneio.ts`): nunca por opção
+   * de cliente. Numa mesa de torneio:
+   *   • os quatro assentos já nascem com dono — humanos do torneio e bots —, e só a CONTA dona do
+   *     assento senta nele (mais ninguém, nem com o código da sala);
+   *   • a semente é a da mesa no torneio (do servidor), e a partida começa quando os humanos
+   *     chegam — ou, passado `chegadaNaMesaDoTorneio`, assim mesmo, com o ausente assistido;
+   *   • queda nunca libera assento, e a sala não morre órfã: a partida vai até o fim;
+   *   • o fim NÃO vai ao progresso (torneio online não gera XP nesta entrega): vai ao coordenador,
+   *     com os fatos do motor, uma única vez.
+   */
+  #torneio: ConfigDaMesaDoTorneio | null = null;
+  /** Pedido de mesa de torneio sem bilhete válido: a sala existe só para recusar e sumir. */
+  #mesaForjada = false;
+  #resultadoReportado = false;
+  #timerDeChegada: { clear(): void } | null = null;
+
   /** Há partida em curso? Só o BOOLEANO — nunca o estado. */
   partidaIniciada(): boolean {
     return this.autoridade.iniciada;
@@ -328,7 +349,30 @@ export class KingRoom extends Room<{
     return this.autoridade;
   }
 
-  onCreate(): void {
+  /** É mesa de torneio online? (Só o booleano: a configuração não sai daqui.) */
+  mesaDeTorneio(): boolean {
+    return this.#torneio !== null;
+  }
+
+  onCreate(options?: { mesaDoTorneio?: unknown }): void {
+    // MESA DE TORNEIO: só com bilhete válido do coordenador. Pedido com a chave e sem bilhete bom
+    // é recusado ANTES de reservar código ou criar estado — a sala não vira mesa nem sala comum.
+    if (options && typeof options === "object" && "mesaDoTorneio" in options) {
+      const cfg = retirarMesa(options.mesaDoTorneio);
+      if (!cfg || cfg.assentos.length !== ASSENTOS) {
+        // A recusa é entregue no onAuth (o matchmaking HTTP do Colyseus não carrega código 4xxx do
+        // onCreate). A sala recusada não reserva código e não aceita ninguém — nem como sala comum.
+        this.#mesaForjada = true;
+        return;
+      }
+      this.#torneio = cfg;
+      // A sala só morre quando a partida termina (ou o torneio a encerra), nunca por ficar vazia.
+      this.autoDispose = false;
+      // Folga para a troca de conexão: quem recarrega entra com um socket novo enquanto o antigo
+      // ainda não caiu (a conexão nova vence e fecha a antiga). Quem SENTA continua sendo só o dono
+      // de um dos quatro assentos — conferido pela conta em `#entrarNaMesaDoTorneio`.
+      this.maxClients = ASSENTOS * 2;
+    }
     // O CÓDIGO É O roomId: `joinById(codigo)` passa a funcionar nativamente, sem uma segunda
     // tabela de mapeamento para manter em sincronia. Substituir o roomId no onCreate é suportado.
     const codigo = reservarCodigo();
@@ -344,6 +388,7 @@ export class KingRoom extends Room<{
     estado.seats = new ArraySchema<AssentoPublico>();
     for (let s = 0; s < ASSENTOS; s++) estado.seats.push(assentoVazio(s));
     this.setState(estado);
+    if (this.#torneio) this.#prepararMesaDoTorneio(this.#torneio);
     // Expurgo das lápides (E-2): enquanto esta sala viver, quem ela conhece pode ainda entrar num
     // crédito — inclusive quem entrou com token e excluiu a conta depois. Ver progresso/salasVivas.ts.
     registrarSala(this, () => this.#idsConhecidos());
@@ -354,6 +399,7 @@ export class KingRoom extends Room<{
     this.onMessage("CLIENT_SET_READY", (client: ClienteDoKing, msg: DefinirPronto) => {
       const dados = client.userData;
       if (!dados) return this.#recusar(client, "", "NOT_IN_ROOM", "Você não está sentado");
+      if (this.#recusarNaMesaDeTorneio(client)) return;
       if (this.state.status !== "lobby") {
         return this.#recusar(client, "", "WRONG_PHASE", "A partida já começou");
       }
@@ -372,6 +418,7 @@ export class KingRoom extends Room<{
     // recusar a mensagem é autorização. Um cliente modificado manda a mensagem do mesmo jeito.
 
     this.onMessage("CLIENT_ADD_BOT", (client: ClienteDoKing, msg: GerirBot) => {
+      if (this.#recusarNaMesaDeTorneio(client)) return;
       const erro = this.#autorizarGestaoDeBot(client, msg);
       if (erro) return;
       const seat = msg.seat as Seat;
@@ -394,6 +441,7 @@ export class KingRoom extends Room<{
     });
 
     this.onMessage("CLIENT_REMOVE_BOT", (client: ClienteDoKing, msg: GerirBot) => {
+      if (this.#recusarNaMesaDeTorneio(client)) return;
       const erro = this.#autorizarGestaoDeBot(client, msg);
       if (erro) return;
       const seat = msg.seat as Seat;
@@ -452,6 +500,7 @@ export class KingRoom extends Room<{
     this.onMessage("CLIENT_SET_TABLE_THEME", (client: ClienteDoKing, msg: DefinirTemaDaMesa) => {
       const dados = client.userData;
       if (!dados) return this.#recusar(client, "", "NOT_IN_ROOM", "Você não está sentado");
+      if (this.#recusarNaMesaDeTorneio(client)) return;
       if (!this.state.seats[dados.seat]?.host) {
         return this.#recusar(client, "", "NOT_HOST", "Só o anfitrião escolhe a mesa");
       }
@@ -481,6 +530,7 @@ export class KingRoom extends Room<{
     this.onMessage("CLIENT_SET_AVATAR", (client: ClienteDoKing, msg: DefinirAvatar) => {
       const dados = client.userData;
       if (!dados) return this.#recusar(client, "", "NOT_IN_ROOM", "Você não está sentado");
+      if (this.#recusarNaMesaDeTorneio(client)) return;
       if (this.state.status !== "lobby") {
         return this.#recusar(client, "", "WRONG_PHASE", "A partida já começou");
       }
@@ -606,7 +656,124 @@ export class KingRoom extends Room<{
     );
   }
 
+  // ══════════════════ MESA DE TORNEIO ONLINE ══════════════════
+
+  /** Numa mesa de torneio, a composição é do torneio: pronto, bots, avatar e toalha não se mexem. */
+  #recusarNaMesaDeTorneio(client: ClienteDoKing): boolean {
+    if (!this.#torneio) return false;
+    this.#recusar(client, "", "TOURNAMENT_TABLE", "Nesta mesa de torneio a composição é do torneio");
+    return true;
+  }
+
+  /**
+   * Os quatro assentos nascem com DONO: os bots já sentados e prontos; os humanos reservados para a
+   * conta deles (desconectados até chegarem). Nome e bicho vêm do torneio — nunca do cliente.
+   */
+  #prepararMesaDoTorneio(cfg: ConfigDaMesaDoTorneio): void {
+    cfg.assentos.forEach((p, s) => {
+      const a = this.state.seats[s];
+      a.nick = p.nick;
+      a.avatar = avatarValido(p.avatar);
+      a.host = false;
+      a.ready = false;
+      a.assisted = false;
+      if (p.playerId === null) {
+        a.playerId = PREFIXO_BOT + s;
+        a.bot = true;
+        a.connected = true;
+        a.ready = true;
+      } else {
+        a.playerId = p.playerId;
+        a.bot = false;
+        a.connected = false;
+      }
+    });
+    this.setMetadata({ roomCode: this.roomId, torneio: true });
+    // Se ninguém chegar, a mesa começa assim mesmo — o torneio dos outros não fica refém.
+    this.#timerDeChegada = this.clock.setTimeout(() => this.#iniciarMesaDoTorneio(true), TEMPOS.chegadaNaMesaDoTorneio);
+  }
+
+  /**
+   * Começa a partida da mesa de torneio: quando os humanos estão todos conectados, ou quando o prazo
+   * de chegada esgota (aí quem faltou fica ASSISTIDO e o servidor joga por ele até ele conectar).
+   * Idempotente: a segunda chamada encontra o status fora de "lobby".
+   */
+  #iniciarMesaDoTorneio(prazoEsgotado: boolean): void {
+    const cfg = this.#torneio;
+    if (!cfg || this.state.status !== "lobby") return;
+    const humanos = this.state.seats.filter((a) => !a.bot);
+    if (!prazoEsgotado && humanos.some((a) => !a.connected)) return;
+    this.#timerDeChegada?.clear();
+    this.#timerDeChegada = null;
+    for (const a of humanos) if (!a.connected) a.assisted = true;
+    const r = this.autoridade.iniciar(this.state.seats.map((a) => a.nick), randomUUID(), cfg.semente);
+    if (!r.ok) return;
+    this.#congelarElenco();
+    this.state.status = "playing" satisfies StatusDaSala;
+    for (const a of this.state.seats) a.ready = false;
+    this.#publicar("MATCH_STARTED");
+  }
+
+  /** Um humano do torneio chegou (ou voltou por uma entrada nova): o assento é o DELE, achado pela conta. */
+  #entrarNaMesaDoTorneio(client: ClienteDoKing, identidade: IdentidadeVerificada | null, options?: Partial<OpcoesDeEntrada>): void {
+    if (!identidade) throw new ServerError(CODIGO.CREDENCIAL_AUSENTE, "A mesa de torneio exige conta verificada");
+    const seat = this.state.seats.findIndex((a) => !a.bot && a.playerId === identidade.playerId);
+    if (seat < 0) throw new ServerError(CODIGO.NAO_E_DESTA_MESA, "Esta mesa é de outros participantes do torneio");
+
+    // UMA conexão por conta, e a NOVA vence: a pessoa recarregou a página ou trocou de aparelho.
+    // A conta já foi provada pelo token; a sessão antiga é descartada (mesma ordem do onReconnect:
+    // registrar a nova antes de fechar a velha, para a guarda do onDrop ver a velha como obsoleta).
+    const anterior = this.#conexaoAtiva.get(identidade.playerId);
+    for (const [sid, d] of this.#sessoes) {
+      if (d.playerId === identidade.playerId) { this.#sessoes.delete(sid); this.#mostra.delete(sid); }
+    }
+    const dados: DadosDaConexao = {
+      playerId: identidade.playerId, sessionToken: generateId(), seat: seat as Seat, identidadePermanente: true,
+    };
+    client.userData = dados;
+    this.#sessoes.set(client.sessionId, dados);
+    if (Array.isArray(options?.recursos)) {
+      const sabe = new Set(options.recursos.slice(0, 16).filter((r) => ehReacao(r)));
+      if (sabe.size > 0) this.#mostra.set(client.sessionId, sabe);
+    }
+    this.#conexaoAtiva.set(identidade.playerId, client);
+    if (anterior && anterior !== client && this.clients.includes(anterior)) anterior.leave(CloseCode.CONSENTED);
+
+    const assento = this.state.seats[seat];
+    assento.connected = true;
+    assento.assisted = false;
+    enviar(client, "SERVER_WELCOME", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomCode: this.state.roomCode,
+      roomId: this.roomId,
+      you: { ...dados, recoveryToken: this.#credencial(client) },
+    });
+    difundir(this, "PLAYER_CONNECTION", { seat: seat as Seat, connected: true }, { except: client });
+    if (this.state.status === "lobby") {
+      this.#iniciarMesaDoTorneio(false);
+      return;
+    }
+    this.#publicarPara(client, "RECONNECTED");
+    if (this.#pendencia?.tipo === "READY") this.#reagendar();
+  }
+
+  /** O fim da partida de uma mesa de torneio: os fatos do motor vão ao coordenador, UMA vez. */
+  #reportarAoTorneio(): void {
+    const cfg = this.#torneio;
+    const m = this.autoridade.estadoAutoritativo();
+    if (!cfg || !m?.finished || this.#resultadoReportado) return;
+    this.#resultadoReportado = true;
+    try {
+      cfg.aoTerminar({ partidaId: this.autoridade.matchId, fatos: fatosDoEstado(m) });
+    } catch (e) {
+      console.error(`[torneio] mesa ${cfg.mesaId}: o coordenador recusou o fim da partida (${(e as Error)?.name ?? "erro"})`);
+    }
+    // A sala fica de pé o bastante para o Placar Final ser lido, e então se desfaz sozinha.
+    this.clock.setTimeout(() => { void this.disconnect(); }, TEMPOS.descarteDaMesaDoTorneio);
+  }
+
   #iniciarSePronto(): void {
+    if (this.#torneio) return this.#iniciarMesaDoTorneio(false);
     if (this.state.status !== "lobby") return;
     if (this.state.seats.some((a) => a.playerId === ASSENTO_VAZIO)) return;
     if (this.#humanos() < MIN_HUMANOS) return;
@@ -911,6 +1078,8 @@ export class KingRoom extends Room<{
    * XP. E nada aqui pode quebrar a mesa: qualquer falha fica no registrador.
    */
   #aoTerminarPartida(): void {
+    // MESA DE TORNEIO: nenhum crédito de progresso — o fim vai ao coordenador do torneio, e só.
+    if (this.#torneio) return this.#reportarAoTorneio();
     const m = this.autoridade.estadoAutoritativo();
     if (!m || !this.#iniciadaEm || this.#elenco.length !== ASSENTOS) return;
     const posicoes: Record<number, Posicao> = {};
@@ -1067,7 +1236,12 @@ export class KingRoom extends Room<{
   async onAuth(
     _client: ClienteDoKing, options?: Partial<OpcoesDeEntrada>,
   ): Promise<IdentidadeVerificada | true> {
+    if (this.#mesaForjada) throw new ServerError(CODIGO.MESA_DE_TORNEIO_DESCONHECIDA, "Mesa de torneio desconhecida");
     const verificador = verificadorEmUso();
+    // Mesa de torneio sem provedor de identidade não tem como saber quem é o dono de cada assento.
+    if (!verificador && this.#torneio) {
+      throw new ServerError(CODIGO.TORNEIO_EXIGE_CONTA, "O torneio online exige conta verificada");
+    }
     if (!verificador) return true;
     try {
       // `verificar(undefined)` já recusa com o motivo `sem-token`: a ausência de credencial é
@@ -1094,6 +1268,7 @@ export class KingRoom extends Room<{
     }
 
     const identidade = identidadeDe(client.auth);
+    if (this.#torneio) return this.#entrarNaMesaDoTorneio(client, identidade, options);
 
     /**
      * UMA IDENTIDADE PERMANENTE, UM ASSENTO POR MESA.
@@ -1208,6 +1383,8 @@ export class KingRoom extends Room<{
     // Socket obsoleto (já substituído por uma conexão mais nova): não mexe em nada.
     if (this.#conexaoAtiva.get(dados.playerId) !== client) return;
 
+    if (this.#torneio) return this.#quedaNaMesaDoTorneio(client, dados, code);
+
     if (code === CloseCode.CONSENTED && this.state.status === "lobby") {
       this.#liberarAssento(dados);
       return;
@@ -1244,8 +1421,28 @@ export class KingRoom extends Room<{
     }
   }
 
+  /**
+   * Queda numa mesa de torneio: o assento NUNCA é liberado e a sala não morre órfã. Quem caiu tem
+   * uma janela de reconexão pelo token da sala; passada ela, volta entrando de novo com a conta
+   * (`#entrarNaMesaDoTorneio`). Enquanto isso, a regra de sempre: no primeiro prazo estourado o
+   * assento passa a ASSISTIDO e o servidor joga por ele.
+   */
+  async #quedaNaMesaDoTorneio(client: ClienteDoKing, dados: DadosDaConexao, code?: number): Promise<void> {
+    this.state.seats[dados.seat].connected = false;
+    difundir(this, "PLAYER_CONNECTION", { seat: dados.seat, connected: false });
+    if (this.#pendencia?.tipo === "READY") this.#reagendar();
+    if (code === CloseCode.CONSENTED) return; // saiu de propósito ("Voltar à chave"): volta pela conta
+    try {
+      await this.allowReconnection(client, 120);
+    } catch {
+      // A janela fechou. O assento continua dele; nada a liberar.
+    }
+  }
+
   /** Sala sem nenhuma conexão viva morre — senão reconexões pendentes a manteriam para sempre. */
   #armarTimerDeSalaOrfa(): void {
+    // Mesa de torneio vai até o fim da partida, assistida se preciso, e morre pelo próprio descarte.
+    if (this.#torneio) return;
     this.#timerOrfa?.clear();
     this.#timerOrfa = null;
     if (this.clients.length > 0) return;
@@ -1290,6 +1487,8 @@ export class KingRoom extends Room<{
     });
     // estado ATUAL, nunca o de antes da queda
     this.#publicarPara(client, "RECONNECTED");
+    // Mesa de torneio ainda esperando os humanos: quem voltou pode ser o último que faltava.
+    if (this.#torneio && this.state.status === "lobby") this.#iniciarMesaDoTorneio(false);
   }
 
   /** Só é chamado quando a saída é definitiva. */
@@ -1297,6 +1496,18 @@ export class KingRoom extends Room<{
     const dados = client.userData;
     if (!dados) return;
     if (this.#conexaoAtiva.get(dados.playerId) !== client) return; // socket obsoleto
+    if (this.#torneio) {
+      // Mesa de torneio: o assento é dele até o fim. Só a conexão deixa de existir.
+      this.#conexaoAtiva.delete(dados.playerId);
+      const assento = this.state.seats[dados.seat];
+      if (assento.connected) {
+        assento.connected = false;
+        difundir(this, "PLAYER_CONNECTION", { seat: dados.seat, connected: false });
+      }
+      // Partida encerrada e ninguém mais olhando o Placar: a sala já cumpriu o papel.
+      if (this.state.status === "finished" && this.clients.length === 0) void this.disconnect();
+      return;
+    }
     this.#liberarAssento(dados);
   }
 
@@ -1423,6 +1634,13 @@ export class KingRoom extends Room<{
   }
 
   onDispose(): void {
+    if (this.#mesaForjada) return; // nunca existiu de fato
+    // Mesa de torneio que morre sem ter reportado (derrubada, encerrada pelo torneio): o coordenador
+    // decide se reabre — do início, com a mesma semente — ou se já não importa.
+    this.#timerDeChegada?.clear();
+    if (this.#torneio && !this.#resultadoReportado) {
+      try { this.#torneio.aoPerder(); } catch { /* o coordenador não derruba o descarte */ }
+    }
     esquecerSala(this);
     // a sala morreu: nada de estado autoritativo sobrevivendo ao processo
     this.autoridade = new AutoridadeDaPartida();

@@ -10,6 +10,8 @@ import { RotateGate } from "./ui/RotateGate.js";
 import { useBotaoVoltar } from "./ui/useBotaoVoltar.js";
 import { servidorConfigurado } from "./net/servidor.js";
 import { lerRecuperacao } from "./net/recuperacao.js";
+import { identidadeConfigurada } from "./auth/identidade.js";
+import { torneioOnlineLigado, type AmbienteDoTorneio } from "./torneio/online/disponibilidade.js";
 import type { Entrada } from "./modos.js";
 import type { Convite } from "./net/convite.js";
 import { anunciarAbertura } from "./analytics/iniciar.js";
@@ -47,6 +49,27 @@ const ModoOnline = lazy(() => import("./ModoOnline.js"));
  * a Home precisa saber, sem abrir nada, se há um torneio para continuar.
  */
 const ModoTorneio = lazy(() => import("./torneio/ModoTorneio.js"));
+/**
+ * O MINI-TORNEIO ONLINE entra por `lazy()` como o multiplayer: é o caminho que fala com a sala de
+ * torneio do servidor, e quem nunca o abre não baixa nada dele.
+ */
+const ModoTorneioOnline = lazy(() => import("./torneio/online/ModoTorneioOnline.js"));
+
+/**
+ * O torneio online aparece? Interruptor de publicação () E identidade.
+ * Ver torneio/online/disponibilidade.ts — é o que permite fazer o merge antes de ligar o recurso.
+ */
+function torneioOnlineDisponivel(): boolean {
+  return torneioOnlineLigado(import.meta.env as AmbienteDoTorneio, identidadeConfigurada().configurado);
+}
+
+/** O código de um convite de torneio na URL (`?torneio=123456`), lido uma vez na abertura. */
+function codigoDeTorneioDaUrl(): string | null {
+  try {
+    const c = new URLSearchParams(window.location.search).get("torneio") ?? "";
+    return /^d{6}$/.test(c) ? c : null;
+  } catch { return null; }
+}
 
 const Tutorial = lazy(() => import("./tutorial/Tutorial.js").then((m) => ({ default: m.Tutorial })));
 
@@ -56,7 +79,8 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
   // O QUE A HOME ABRE PRONTO: o convite do link (código preenchido, ou o aviso de link inválido)
   // e, depois, a volta de uma entrada que falhou (apelido e código mantidos, com o motivo). Vale
   // UMA vez: a Home avisa que leu, e voltar de uma partida depois disso abre a Home de sempre.
-  const [preparo, setPreparo] = useState<PreparoDaHome | null>(() => preparoDoConvite(convite));
+  const [preparo, setPreparo] = useState<PreparoDaHome | null>(() => preparoDoConvite(convite)
+    ?? (codigoDeTorneioDaUrl() ? { aviso: `Convite para o torneio ${codigoDeTorneioDaUrl()}: toque em "Mini-torneio online".` } : null));
   // O TUTORIAL NUNCA SE ABRE SOZINHO. Quem abre o KING cai na Home, sempre — mesmo na primeira
   // vez, mesmo com armazenamento zerado. O APRENDA KING é um convite na Home ("Aprenda KING" /
   // "Rever como se joga"), e só o toque nele monta o tutorial. O progresso salvo continua valendo:
@@ -64,6 +88,9 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
   const [tutorialAberto, setTutorialAberto] = useState(false);
   // O MINI-TORNEIO ABERTO: novo (com o avatar recém-escolhido na Home) ou a continuação do salvo.
   const [torneioAberto, setTorneioAberto] = useState<{ continuar: boolean; avatar?: Avatar } | null>(null);
+  // O MINI-TORNEIO ONLINE aberto, com o apelido e o bicho escolhidos na Home.
+  const [torneioOnline, setTorneioOnline] = useState<{ nick: string; avatar: Avatar } | null>(null);
+  const [conviteDeTorneio] = useState(codigoDeTorneioDaUrl);
   const [tutorialConcluido, setTutorialConcluido] = useState(() => armazenamentoLocal.ler().concluido);
 
   // Uma abertura por página: a trava mora no módulo, e não num ref, para que nem uma remontagem
@@ -110,10 +137,18 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
     onContinuar: () => setTorneioAberto({ continuar: true }),
   };
   const fecharTorneio = useCallback(() => setTorneioAberto(null), []);
+  const fecharTorneioOnline = useCallback(() => setTorneioOnline(null), []);
 
   return (
     <>
-      {torneioAberto ? (
+      {torneioOnline ? (
+        <Suspense fallback={<Carregando texto="Conectando ao torneio…" />}>
+          <ModoTorneioOnline
+            nick={torneioOnline.nick} avatar={torneioOnline.avatar} codigoInicial={conviteDeTorneio}
+            onSair={fecharTorneioOnline} onOpenAudio={abrirAudio}
+          />
+        </Suspense>
+      ) : torneioAberto ? (
         <Suspense fallback={<Carregando texto="Montando a chave…" />}>
           <ModoTorneio
             continuar={torneioAberto.continuar} avatar={torneioAberto.avatar}
@@ -127,6 +162,7 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
       ) : entrada === null ? (
         <ModoLocal
           onOpenAudio={abrirAudio} onIrParaOnline={setEntrada} tutorial={tutorial} torneio={torneio}
+          onTorneioOnline={(nick, avatar) => setTorneioOnline({ nick, avatar })}
           preparo={preparo} onPreparoLido={preparoLido} versaoDoPreparo={versaoDoPreparo}
         />
       ) : (
@@ -153,9 +189,11 @@ function Carregando({ texto }: { texto: string }) {
 // ─────────────────────────────── MODO LOCAL / BOTS ───────────────────────────────
 
 function ModoLocal({
-  onOpenAudio, onIrParaOnline, tutorial, preparo, onPreparoLido, versaoDoPreparo = 0, torneio,
+  onOpenAudio, onIrParaOnline, tutorial, preparo, onPreparoLido, versaoDoPreparo = 0, torneio, onTorneioOnline,
 }: {
   onOpenAudio: () => void;
+  /** O mini-torneio ONLINE (amigos + bots), oferecido no painel de amigos. */
+  onTorneioOnline?: (nick: string, avatar: Avatar) => void;
   /** O mini-torneio na Home (Entrega B). */
   torneio?: TorneioDaHome;
   onIrParaOnline: (e: Entrada) => void;
@@ -196,6 +234,9 @@ function ModoLocal({
     onCriar: (nick, avatar) => onIrParaOnline({ tipo: "criar", nick, avatar }),
     onEntrar: (codigo, nick, avatar) => onIrParaOnline({ tipo: "entrar", codigo, nick, avatar }),
     onVoltar: () => onIrParaOnline({ tipo: "voltar" }),
+    // O torneio online exige CONTA verificada: só é oferecido onde há provedor de identidade (a
+    // publicação com Supabase, ou o build de teste com o emissor local).
+    onTorneioOnline: servidor.ok && torneioOnlineDisponivel() ? onTorneioOnline : undefined,
     preparo,
     onPreparoLido,
   };

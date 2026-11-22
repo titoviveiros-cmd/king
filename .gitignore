@@ -4,6 +4,7 @@ dist-e2e-progresso/
 dist-e2e-analytics/
 dist-e2e-sequencia/
 dist-e2e-nativo/
+dist-e2e-torneio/
 build/
 *.log
 .DS_Store

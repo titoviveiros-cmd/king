@@ -8,10 +8,10 @@
 // aqui é função de entrada → saída, e o estado é imutável — cada registro devolve um torneio novo.
 // É isso que deixa testar a chave inteira em milissegundos, e o que faz o registro ser idempotente:
 // registrar duas vezes a mesma mesa devolve o MESMO objeto, sem resultado duplicado.
-import { HAND_CONTRACTS, TOTAL_HANDS } from "@king/engine";
+import { TOTAL_HANDS, cruzarClassificados, fatosValidos } from "@king/engine";
 import type { Avatar } from "../ui/avatares.js";
 import {
-  CLASSIFICADOS_POR_MESA, ASSENTOS_POR_MESA, FORMATOS, mesasNaFase, ultimaFase, type FormatoId,
+  CLASSIFICADOS_POR_MESA, FORMATOS, mesasNaFase, ultimaFase, type FormatoId,
 } from "./formatos.js";
 import { sortearParticipantes, mesasIniciais, type Participante } from "./participantes.js";
 import { classificar, type Classificacao, type FatosDaMesa } from "./desempate.js";
@@ -158,38 +158,11 @@ export function situacao(t: Torneio): Situacao {
 
 // ───────────────────────────── escrita ─────────────────────────────
 
-/** As mãos jogadas por uma partida que começou em `maoInicial`. */
-const maosJogadas = (maoInicial: number): number[] =>
-  Array.from({ length: TOTAL_HANDS - maoInicial + 1 }, (_, i) => maoInicial + i);
-
 /**
- * Os fatos fecham com as regras oficiais? Não é paranoia: é o que barra um save adulterado (ou
- * um defeito futuro) de virar "vitória". A conta usa os totais de mão do PRÓPRIO motor:
- *   • a soma das pontuações é a soma dos totais das mãos jogadas (−1300 + 1300 = 0 na partida
- *     inteira — os checksums oficiais);
- *   • a soma das negativas é a soma das mãos negativas jogadas;
- *   • o que cada um fez nas positivas (total − negativas) é ≥ 0 e múltiplo de 25 (uma vaza);
- *   • ilesas fica entre 0 e o número de negativas jogadas.
+ * Os fatos fecham com as regras oficiais? A conta mora em `@king/engine` (`fatosValidos`): é a
+ * MESMA que o servidor do torneio online usa para recusar resultado que não fecha.
  */
-export function fatosValidos(f: unknown, maoInicial: number): f is FatosDaMesa {
-  if (!f || typeof f !== "object") return false;
-  const o = f as Record<string, unknown>;
-  const lista = (v: unknown): v is number[] =>
-    Array.isArray(v) && v.length === ASSENTOS_POR_MESA && v.every((x) => Number.isSafeInteger(x));
-  if (!lista(o.pontos) || !lista(o.negativas) || !lista(o.ilesas)) return false;
-  const maos = maosJogadas(maoInicial);
-  const negJogadas = maos.filter((h) => !HAND_CONTRACTS[h].isPositive);
-  const somaTotal = maos.reduce((s, h) => s + HAND_CONTRACTS[h].handTotal, 0);
-  const somaNeg = negJogadas.reduce((s, h) => s + HAND_CONTRACTS[h].handTotal, 0);
-  const soma = (v: number[]) => v.reduce((s, x) => s + x, 0);
-  if (soma(o.pontos) !== somaTotal || soma(o.negativas) !== somaNeg) return false;
-  for (let i = 0; i < ASSENTOS_POR_MESA; i++) {
-    const pos = o.pontos[i] - o.negativas[i];
-    if (o.negativas[i] > 0 || pos < 0 || pos % 25 !== 0) return false;
-    if (o.ilesas[i] < 0 || o.ilesas[i] > negJogadas.length) return false;
-  }
-  return true;
-}
+export { fatosValidos };
 
 /**
  * Registra o resultado de uma mesa. IDEMPOTENTE: uma mesa que já tem resultado devolve o mesmo
@@ -226,7 +199,7 @@ export function avancarFase(t: Torneio): Torneio {
   for (let k = 0; k < mesasNaFase(formato, f + 1); k++) {
     const a = atuais[2 * k].resultado!.classificacao.ordem;
     const b = atuais[2 * k + 1].resultado!.classificacao.ordem;
-    novas.push(novaMesa(t, f + 1, k, [a[0], b[1], b[0], a[1]]));
+    novas.push(novaMesa(t, f + 1, k, cruzarClassificados(a, b)));
   }
   return { ...t, mesas: [...t.mesas, ...novas] };
 }

@@ -91,6 +91,23 @@ export const CODIGO = {
    * jamais vê 4005.
    */
   CREDENCIAL_AUSENTE: 4005,
+  // ── MINI-TORNEIO ONLINE (aditivos: o cliente antigo nunca entra numa sala de torneio) ──
+  /** O torneio online exige conta verificada — o servidor sem provedor de identidade não o oferece. */
+  TORNEIO_EXIGE_CONTA: 4006,
+  /** Esta mesa de torneio é de outros participantes. */
+  NAO_E_DESTA_MESA: 4007,
+  /** Pedido de mesa de torneio sem bilhete válido do coordenador (ver `torneio/mesasDoTorneio.ts`). */
+  MESA_DE_TORNEIO_DESCONHECIDA: 4008,
+  /** O torneio já começou (o elenco fechou) ou já acabou. */
+  TORNEIO_JA_COMECOU: 4009,
+  /** O torneio já tem todos os participantes. */
+  TORNEIO_CHEIO: 4010,
+  /** Limite de capacidade ou de ritmo: torneios demais no servidor, ou criados demais por esta conta. */
+  TORNEIO_LIMITE: 4011,
+  /** A conta já disputa outro torneio ativo. */
+  JA_EM_OUTRO_TORNEIO: 4012,
+  /** Código de torneio inexistente ou formato desconhecido. */
+  TORNEIO_INVALIDO: 4013,
 } as const;
 export type Codigo = (typeof CODIGO)[keyof typeof CODIGO];
 
@@ -394,4 +411,63 @@ export interface AcaoAutomatica {
   tipo: TipoDeDecisao;
   /** O assento está em assistência contínua (jogador ausente), não só um estouro isolado. */
   assistido: boolean;
+}
+
+// ═══════════════════════════════ MINI-TORNEIO ONLINE (sala `torneio`) ═══════════════════════════════
+//
+// Protocolo PRÓPRIO da sala do torneio, aditivo: nenhuma mensagem da mesa muda, e o cliente antigo
+// nunca entra numa sala de torneio. As partidas do torneio acontecem em KingRooms comuns (mesmo
+// protocolo de sempre), abertas pelo coordenador e anunciadas por `TORNEIO_SUA_MESA`.
+//
+// O estado sincronizado da sala (participantes, mesas, fase) NÃO traz conta de ninguém: cada
+// participante aparece pelo índice na chave. Quem é "você" chega só para você, em `TORNEIO_VOCE`.
+
+export type FormatoDoTorneio = "mini16" | "copa32";
+export type StatusDoTorneioPublico = "lobby" | "andamento" | "encerrado" | "interrompido";
+
+/** Opções de criação/entrada na sala do torneio. */
+export interface OpcoesDoTorneio {
+  protocolVersion: number;
+  accessToken?: string;
+  nick?: string;
+  avatar?: string;
+  /** Só na criação. */
+  formato?: FormatoDoTorneio;
+}
+
+export interface DefinirConfirmacao {
+  confirmado: boolean;
+}
+
+export interface ClienteParaServidorTorneio {
+  TORNEIO_AVATAR: DefinirAvatar;
+  TORNEIO_CONFIRMAR: DefinirConfirmacao;
+  TORNEIO_INICIAR: Record<string, never>;
+  TORNEIO_SAIR: Record<string, never>;
+}
+
+export interface VoceNoTorneio {
+  /** No lobby, o número de inscrição; com o torneio iniciado, o id na chave. */
+  participanteId: number;
+  anfitriao: boolean;
+  /** Credencial de reconexão rápida desta sala (`roomId:token`). */
+  recoveryToken: string;
+}
+
+export interface SuaMesa {
+  mesaId: string;
+  fase: number;
+  /** O código (roomId) da KingRoom desta mesa. Entrar exige a MESMA conta. */
+  codigo: string;
+}
+
+export interface RecusaDoTorneio {
+  code: string;
+  message: string;
+}
+
+export interface ServidorParaClienteTorneio {
+  TORNEIO_VOCE: VoceNoTorneio;
+  TORNEIO_SUA_MESA: SuaMesa;
+  TORNEIO_RECUSA: RecusaDoTorneio;
 }
