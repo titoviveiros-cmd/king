@@ -53,6 +53,11 @@ export interface OnlineDaHome {
   onCriar: (nick: string, avatar: Avatar) => void;
   onEntrar: (codigo: string, nick: string, avatar: Avatar) => void;
   onVoltar: () => void;
+  /**
+   * O MINI-TORNEIO ONLINE (amigos + bots na mesma chave). Fica no painel de amigos, separado do
+   * "Jogar mini-torneio" da fileira principal, que é o torneio SOLO. Ausente = build sem ele.
+   */
+  onTorneioOnline?: (nick: string, avatar: Avatar) => void;
   /** O painel pronto (convite ou volta de uma entrada que falhou). Lido UMA vez, na montagem. */
   preparo?: PreparoDaHome | null;
   /** Avisa que o preparo já foi lido — voltar à Home depois disso abre a Home de sempre. */
@@ -295,6 +300,17 @@ export function Home({
             >
               Entrar na sala
             </button>
+            {online.onTorneioOnline && (
+              <>
+                <div className="hm-ou">ou</div>
+                <button
+                  className="btn tn-home wide"
+                  onClick={() => { sfxTap(); const abrir = online.onTorneioOnline!; comAvatar((a) => abrir(nome, a)); }}
+                >
+                  🏆 Mini-torneio online
+                </button>
+              </>
+            )}
           </div>
         )
       )}

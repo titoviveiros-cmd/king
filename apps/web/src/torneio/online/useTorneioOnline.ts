@@ -1,0 +1,105 @@
+// O TORNEIO ONLINE NO CLIENTE — conexão, estado lido, "quem sou eu" e "qual é a minha mesa".
+//
+// Tudo que decide o torneio está no servidor. O hook só abre a sessão, espelha o estado sincronizado,
+// guarda o que o servidor contou SÓ para esta pessoa (`TORNEIO_VOCE`, `TORNEIO_SUA_MESA`) e manda as
+// três intenções que existem: escolher bicho, confirmar presença e (anfitrião) iniciar.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormatoDoTorneio, SuaMesa, VoceNoTorneio } from "@king/protocol";
+import { servidorConfigurado } from "../../net/servidor.js";
+import {
+  abridorDeTorneio, abrirTorneioComPrazo, guardarUltimoTorneio, mensagemDoTorneio, provedorDoTorneio,
+  type AbridorDeTorneio, type PedidoDeTorneio, type SessaoDoTorneio,
+} from "./sessao.js";
+import type { EstadoDoTorneio } from "./estado.js";
+
+export type ConexaoDoTorneio = "fora" | "conectando" | "conectado" | "reconectando" | "encerrada" | "erro";
+
+export interface TorneioOnline {
+  /** `null` quando o torneio online está disponível neste build; texto explicativo quando não está. */
+  indisponivel: string | null;
+  conexao: ConexaoDoTorneio;
+  erro: string | null;
+  estado: EstadoDoTorneio | null;
+  voce: VoceNoTorneio | null;
+  /** A mesa que o servidor abriu para mim agora (código da KingRoom). */
+  minhaMesa: SuaMesa | null;
+  /** A última recusa de uma intenção (ex.: "só o anfitrião inicia"). */
+  recusa: string | null;
+  criar(formato: FormatoDoTorneio, nick: string, avatar: string): void;
+  entrar(codigo: string, nick: string, avatar: string): void;
+  confirmar(sim: boolean): void;
+  escolherAvatar(avatar: string): void;
+  iniciar(): void;
+  sair(): void;
+}
+
+export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
+  const servidor = useMemo(() => servidorConfigurado(), []);
+  const identidade = useMemo(() => provedorDoTorneio(), []);
+  const indisponivel = !servidor.ok
+    ? "Torneio online indisponível nesta publicação: o servidor do jogo não está configurado."
+    : !identidade && !abridor
+      ? "O torneio online precisa de conta. Ele está disponível na versão publicada do KING."
+      : null;
+  const abrir = useMemo<AbridorDeTorneio | null>(
+    () => abridor ?? (servidor.ok && identidade ? abridorDeTorneio(servidor.url, identidade) : null),
+    [abridor, servidor, identidade],
+  );
+
+  const sessao = useRef<SessaoDoTorneio | null>(null);
+  const [conexao, setConexao] = useState<ConexaoDoTorneio>("fora");
+  const [erro, setErro] = useState<string | null>(null);
+  const [estado, setEstado] = useState<EstadoDoTorneio | null>(null);
+  const [voce, setVoce] = useState<VoceNoTorneio | null>(null);
+  const [minhaMesa, setMinhaMesa] = useState<SuaMesa | null>(null);
+  const [recusa, setRecusa] = useState<string | null>(null);
+
+  const conectar = useCallback(async (pedido: PedidoDeTorneio) => {
+    if (!abrir || sessao.current || conexao === "conectando") return;
+    setErro(null);
+    setConexao("conectando");
+    try {
+      const s = await abrirTorneioComPrazo(abrir, pedido);
+      sessao.current = s;
+      guardarUltimoTorneio(s.codigo);
+      s.aoMudarEstado((e) => setEstado(e));
+      s.ao("TORNEIO_VOCE", (v) => setVoce(v));
+      s.ao("TORNEIO_SUA_MESA", (m) => setMinhaMesa(m));
+      s.ao("TORNEIO_RECUSA", (r) => setRecusa(r.message));
+      s.aoCair(() => setConexao("reconectando"));
+      s.aoVoltar(() => setConexao("conectado"));
+      s.aoSair(() => { sessao.current = null; setConexao("encerrada"); });
+      setEstado(s.estado());
+      setConexao("conectado");
+    } catch (e) {
+      setErro(mensagemDoTorneio(e));
+      setConexao("erro");
+    }
+  }, [abrir, conexao]);
+
+  useEffect(() => () => { sessao.current?.sair(); sessao.current = null; }, []);
+
+  const enviar = sessao.current;
+  return {
+    indisponivel,
+    conexao,
+    erro,
+    estado,
+    voce,
+    minhaMesa,
+    recusa,
+    criar: (formato, nick, avatar) => { void conectar({ tipo: "criar", formato, nick, avatar }); },
+    entrar: (codigo, nick, avatar) => { void conectar({ tipo: "entrar", codigo: codigo.replace(/\D/g, ""), nick, avatar }); },
+    confirmar: (sim) => { setRecusa(null); enviar?.enviar("TORNEIO_CONFIRMAR", { confirmado: sim }); },
+    escolherAvatar: (avatar) => { setRecusa(null); enviar?.enviar("TORNEIO_AVATAR", { avatar }); },
+    iniciar: () => { setRecusa(null); enviar?.enviar("TORNEIO_INICIAR", {}); },
+    sair: () => {
+      sessao.current?.sair();
+      sessao.current = null;
+      setEstado(null);
+      setVoce(null);
+      setMinhaMesa(null);
+      setConexao("fora");
+    },
+  };
+}
