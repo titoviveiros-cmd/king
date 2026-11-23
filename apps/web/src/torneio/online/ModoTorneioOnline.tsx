@@ -6,7 +6,8 @@
 //
 // A TELA NÃO DECIDE NADA. Quem passou, quem caiu, a fase e o campeão vêm prontos do servidor; o
 // texto de cada situação é escrito a partir do estado lido, sem conta nenhuma no cliente.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { sfxTap } from "../../audio/sounds.js";
 import { AVATARES, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
 import { ORIGEM_DO_CONVITE } from "../../net/convite.js";
@@ -54,21 +55,43 @@ export default function ModoTorneioOnline({
     setMesaAberta(null);
   }, [mesaAberta, mesasFechadas]);
 
+  // A consulta à chave durante a partida: o código da mesa sobre a qual ela foi aberta, ou nada.
+  const [consultaEm, setConsultaEm] = useState<string | null>(null);
+  const fecharConsulta = useCallback(() => setConsultaEm(null), []);
+
   if (t.indisponivel) {
     return <Moldura titulo="Mini-torneio online" onSair={onSair}><p className="tn-aviso" role="status">{t.indisponivel}</p></Moldura>;
   }
 
   if (designada && mesaAberta === designada.mesaId && t.estado) {
+    // CONSULTAR A CHAVE SEM SAIR DA PARTIDA. O painel é um IRMÃO da Mesa, depois dela no mesmo
+    // fragmento: abrir e fechar não muda a posição nem a `key` da Mesa, então o React não a
+    // desmonta — a sala, o socket, o relógio e a mão seguem exatamente onde estavam. A consulta
+    // vale para ESTA mesa (o código dela): se o servidor abrir outra mesa, ela some sozinha.
     return (
-      <MesaDoTorneioOnline
-        key={designada.codigo}
-        codigo={designada.codigo}
-        nick={nick}
-        avatar={avatar}
-        titulo={nomeDaMesaOnline(t.estado, t.estado.mesas.find((m) => m.id === designada.mesaId) ?? { fase: designada.fase, indice: 0 })}
-        onVoltarAChave={fecharMesa}
-        onOpenAudio={onOpenAudio}
-      />
+      <>
+        <MesaDoTorneioOnline
+          key={designada.codigo}
+          codigo={designada.codigo}
+          nick={nick}
+          avatar={avatar}
+          titulo={nomeDaMesaOnline(t.estado, t.estado.mesas.find((m) => m.id === designada.mesaId) ?? { fase: designada.fase, indice: 0 })}
+          onVoltarAChave={fecharMesa}
+          onOpenAudio={onOpenAudio}
+          onConsultarChave={() => setConsultaEm(designada.codigo)}
+          consultaAberta={consultaEm === designada.codigo}
+          onFecharConsulta={fecharConsulta}
+        />
+        {consultaEm === designada.codigo && (
+          <ConsultaDaChave
+            e={t.estado}
+            eu={t.voce?.participanteId ?? null}
+            atual={designada.mesaId}
+            reconectando={t.conexao === "reconectando"}
+            onFechar={fecharConsulta}
+          />
+        )}
+      </>
     );
   }
 
@@ -291,7 +314,12 @@ function TelaAndamento({ e, eu, designada, onAbrirMesa }: {
 }
 
 /** A chave ao vivo: todas as fases, cada mesa com estado, quem passou (✓) e os pontos do servidor. */
-export function ChaveOnline({ e, eu }: { e: EstadoDoTorneio; eu: number | null }) {
+export function ChaveOnline({ e, eu, atual = null }: {
+  e: EstadoDoTorneio;
+  eu: number | null;
+  /** A mesa em que a pessoa está jogando AGORA (na consulta durante a partida), em destaque. */
+  atual?: string | null;
+}) {
   const f = FORMATOS[e.formato];
   return (
     <div className="tn-chave" role="region" aria-label={`Chave ${f.doNome}`} tabIndex={0}>
@@ -305,7 +333,7 @@ export function ChaveOnline({ e, eu }: { e: EstadoDoTorneio; eu: number | null }
               {Array.from({ length: vagas }, (_, i) => {
                 const m = mesas.find((x) => x.indice === i);
                 const nome = nomeDaMesaOnline(e, { fase, indice: i });
-                return m ? <CartaoDaMesaOnline key={i} e={e} m={m} eu={eu} /> : (
+                return m ? <CartaoDaMesaOnline key={i} e={e} m={m} eu={eu} agora={m.id === atual} /> : (
                   <div key={i} className="tn-mesa tn-mesa-vaga" aria-label={`${nome}: a definir`}>
                     <span className="tn-mesa-nome">{nome}</span>
                     <span className="tn-vaga">a definir</span>
@@ -320,14 +348,95 @@ export function ChaveOnline({ e, eu }: { e: EstadoDoTorneio; eu: number | null }
   );
 }
 
+/** O aviso fixo da consulta: o servidor não espera por quem está olhando a chave. */
+export const AVISO_DA_CONSULTA = "O tempo da partida continua enquanto você consulta a chave.";
+
+/**
+ * A CHAVE POR CIMA DA PARTIDA — consulta, não pausa.
+ *
+ * Mostra a MESMA `ChaveOnline` da tela do torneio, lida do MESMO estado sincronizado (`t.estado`):
+ * nenhuma conexão nova, nenhum pedido ao servidor, nenhum dado além do que a chave já mostra — nomes,
+ * bichos, estado de cada mesa e, só nas mesas ENCERRADAS, os pontos e quem avançou. Nada de cartas,
+ * nem de placar parcial de mesa em jogo. Quando o servidor muda a chave, ela muda aqui, aberta.
+ *
+ * Enquanto está aberta, o teclado é DELA: a Mesa por baixo escuta o `window` e jogaria carta com
+ * Enter/setas — a consulta segura as teclas na captura (Tab, Enter e Espaço seguem funcionando nos
+ * próprios botões, que são ação padrão do navegador). O VOLTAR do Android fecha a consulta em vez de
+ * sair da mesa — quem decide isso é a MesaDoTorneioOnline, dona do VOLTAR da mesa (`consultaAberta`):
+ * um segundo ouvinte de `popstate` aqui não roda antes do dela. Ao fechar, o foco volta para quem a
+ * abriu (o "🏆 Chave").
+ */
+export function ConsultaDaChave({ e, eu, atual, reconectando, onFechar }: {
+  e: EstadoDoTorneio;
+  eu: number | null;
+  atual: string | null;
+  reconectando: boolean;
+  onFechar: () => void;
+}) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const voltar = useRef<HTMLButtonElement>(null);
+  const fechar = useRef(onFechar);
+  fechar.current = onFechar;
+
+  useEffect(() => {
+    const quemAbriu = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    voltar.current?.focus();
+    caixa.current?.querySelector(".tno-mesa-agora")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+
+    const teclas = (ev: KeyboardEvent) => {
+      ev.stopPropagation();
+      if (ev.key === "Escape") { ev.preventDefault(); fechar.current(); return; }
+      if (ev.key !== "Tab" || !caixa.current) return;
+      const focaveis = [...caixa.current.querySelectorAll<HTMLElement>("button, [tabindex]:not([tabindex='-1'])")];
+      if (!focaveis.length) return;
+      const [primeiro, ultimo] = [focaveis[0], focaveis[focaveis.length - 1]];
+      const dentro = caixa.current.contains(document.activeElement);
+      if (ev.shiftKey && (document.activeElement === primeiro || !dentro)) { ev.preventDefault(); ultimo.focus(); }
+      else if (!ev.shiftKey && (document.activeElement === ultimo || !dentro)) { ev.preventDefault(); primeiro.focus(); }
+    };
+    window.addEventListener("keydown", teclas, true);
+    return () => {
+      window.removeEventListener("keydown", teclas, true);
+      if (quemAbriu?.isConnected) quemAbriu.focus();
+    };
+  }, []);
+
+  const sair = () => { sfxTap(); fechar.current(); };
+  const painel = (
+    <div className="tno-consulta-scrim" onClick={sair}>
+      <div
+        ref={caixa}
+        className="tno-consulta"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tno-consulta-titulo"
+        onClick={(ev) => ev.stopPropagation()}
+      >
+        <div className="tno-consulta-topo">
+          <h2 id="tno-consulta-titulo">🏆 Chave {FORMATOS[e.formato].doNome}</h2>
+          <button ref={voltar} className="btn gold tno-consulta-voltar" onClick={sair}>Voltar ao jogo</button>
+        </div>
+        <p className="tno-consulta-aviso">{AVISO_DA_CONSULTA}</p>
+        {reconectando && <p className="tn-aviso" role="status">Reconectando ao torneio…</p>}
+        <ChaveOnline e={e} eu={eu} atual={atual} />
+      </div>
+    </div>
+  );
+  return typeof document === "undefined" ? painel : createPortal(painel, document.body);
+}
+
 const ESTADO_DA_MESA: Record<MesaLida["estado"], string> = { pendente: "aguardando", jogando: "em jogo", encerrada: "encerrada" };
 
-function CartaoDaMesaOnline({ e, m, eu }: { e: EstadoDoTorneio; m: MesaLida; eu: number | null }) {
+function CartaoDaMesaOnline({ e, m, eu, agora = false }: { e: EstadoDoTorneio; m: MesaLida; eu: number | null; agora?: boolean }) {
   const minha = eu !== null && m.assentos.includes(eu);
   const final = ehFinal(e, m);
   const ordem = m.ordem.length ? m.ordem : m.assentos;
   return (
-    <div className={`tn-mesa ${minha ? "tn-meu-caminho" : ""}`} aria-label={`${nomeDaMesaOnline(e, m)}${minha ? " — a sua mesa" : ""}, ${ESTADO_DA_MESA[m.estado]}`}>
+    <div
+      className={`tn-mesa ${minha ? "tn-meu-caminho" : ""} ${agora ? "tno-mesa-agora" : ""}`}
+      aria-current={agora ? "true" : undefined}
+      aria-label={`${nomeDaMesaOnline(e, m)}${agora ? " — a mesa em que você está jogando" : minha ? " — a sua mesa" : ""}, ${ESTADO_DA_MESA[m.estado]}`}
+    >
       <span className="tn-mesa-nome">{nomeDaMesaOnline(e, m)} <em className={`tno-mesa-${m.estado}`}>· {ESTADO_DA_MESA[m.estado]}</em></span>
       <ol className="tn-mesa-lista">
         {ordem.map((id) => {

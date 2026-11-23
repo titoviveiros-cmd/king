@@ -86,15 +86,22 @@ for (const tela of [{ width: 852, height: 300 }, { width: 740, height: 320 }, { 
     await page.goto("/?sala=0315");
     await expect(page.locator(".hm-online .hm-regra")).toHaveText(AMIGOS);
     await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(300);
-    const m = await page.evaluate(() => {
+    // A Home leva o "Entrar" à vista e depois devolve a fileira ao topo (dois quadros de rolagem).
+    // Sob carga (13 telas em paralelo) isso passava dos 300 ms que este teste esperava às cegas:
+    // espera-se a CONDIÇÃO. E o "Entrar" admite MENOS DE 1px de resíduo: o `scrollTop` é inteiro, e
+    // um botão de borda fracionária fica 0,2px além da tela em 852×330 (medido) — invisível com
+    // densidade 1. A fileira do topo segue sem tolerância nenhuma (foi lá que o defeito real de 13px apareceu).
+    const RESIDUO = 0.99;
+    const medir = () => page.evaluate(() => {
       const caixa = (e: Element) => e.getBoundingClientRect();
       const entrar = [...document.querySelectorAll(".hm-online button")].find((b) => b.textContent!.includes("Entrar"))!;
       return { fileira: caixa(document.querySelector(".home .row")!).top, regra: caixa(document.querySelector(".hm-regra")!).top, entrar: caixa(entrar).bottom, h: innerHeight };
     });
+    await expect.poll(async () => { const x = await medir(); return x.fileira >= 0 && x.entrar <= x.h + RESIDUO; }, { timeout: 5_000 }).toBe(true);
+    const m = await medir();
     expect(m.fileira, "a fileira de ações inteira na tela").toBeGreaterThanOrEqual(0);
     expect(m.regra, "a regra abaixo da fileira, na tela").toBeGreaterThan(m.fileira);
-    expect(m.entrar, "Entrar na sala inteiro na tela").toBeLessThanOrEqual(m.h);
+    expect(m.entrar, "Entrar na sala inteiro na tela").toBeLessThanOrEqual(m.h + RESIDUO);
     expect(await semSobreposicao(page)).toEqual({ rolagemLateral: false, colisoes: [] });
   });
 }

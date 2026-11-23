@@ -358,9 +358,19 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    começa em x=395 no pior caso e não encosta no HUD, no card de trunfo nem no adversário da
    direita. Não havia largura sendo roubada de ninguém — havia uma suposição.
    O rótulo fica. Quem garante que continua cabendo é o teste de geometria, não este comentário. */
-.topvaza{display:inline-flex;align-items:center;gap:.4em;min-height:34px;}
-.topvaza b{font-size:calc(var(--ui)*1.05);line-height:1;}
-.topvaza i{font-style:normal;}
+.topvaza,.topchave{display:inline-flex;align-items:center;gap:.4em;min-height:34px;}
+.topvaza b,.topchave b{font-size:calc(var(--ui)*1.05);line-height:1;}
+.topvaza i,.topchave i{font-style:normal;}
+/* 🏆 CHAVE — só na partida do mini-torneio online, mesma família da Última vaza, pendurado SOB ela
+   (ver o comentário no Mesa.tsx). Fora do fluxo da fileira: a fileira não muda de largura nem de
+   altura. Quem garante que não encosta no adversário de cima nem no relógio é o teste de geometria
+   do torneio (tests-torneio/consultaDaChave.spec.ts), nas cinco telas. */
+.topconsulta{position:relative;display:inline-flex;}
+.topchave{position:absolute;top:calc(100% + 5px);right:0;white-space:nowrap;}
+/* Abaixo de 800px de largura, só o troféu (o nome segue no aria-label e no title). O card do
+   adversário de cima pode ir até 66vw (centro + max-width 32vw / 2) conforme o NOME sorteado: com o
+   rótulo, o botão começava antes disso em 667 e 740 de largura. */
+@media (max-width:799px){ .topchave i{display:none;} }
 .topvaza:disabled{opacity:.38;cursor:default;}
 
 /* ══════════════════ ÚLTIMA MÃO DO JOGO ══════════════════

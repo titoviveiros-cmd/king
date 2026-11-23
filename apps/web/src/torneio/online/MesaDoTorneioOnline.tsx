@@ -5,7 +5,10 @@
 //   • não há lobby da sala: enquanto os humanos da mesa chegam, aparece "aguardando a mesa";
 //   • a credencial desta mesa NÃO vai para o "Voltar para a minha sala" da Home (a volta é pelo
 //     torneio, com a conta);
-//   • "Início" e o fim da partida levam de volta à CHAVE, e não à Home.
+//   • "Início" e o fim da partida levam de volta à CHAVE, e não à Home;
+//   • o "🏆 Chave" do topo CONSULTA a chave sem sair: só repassa o toque a quem a desenha
+//     (`onConsultarChave`, do ModoTorneioOnline). Este arquivo não importa a chave — o painel é
+//     montado AO LADO desta Mesa, que segue de pé, na mesma sala e com o mesmo relógio.
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useKingOnline } from "../../game/useKingOnline.js";
 import { Mesa, type MesaMultiplayer } from "../../ui/Mesa.js";
@@ -16,7 +19,7 @@ import { sfxTap } from "../../audio/sounds.js";
 import { provedorDoTorneio } from "./sessao.js";
 
 export function MesaDoTorneioOnline({
-  codigo, nick, avatar, titulo, onVoltarAChave, onOpenAudio,
+  codigo, nick, avatar, titulo, onVoltarAChave, onOpenAudio, onConsultarChave, consultaAberta = false, onFecharConsulta,
 }: {
   codigo: string;
   nick: string;
@@ -24,6 +27,11 @@ export function MesaDoTorneioOnline({
   titulo: string;
   onVoltarAChave: () => void;
   onOpenAudio: () => void;
+  /** Abre a consulta à chave POR CIMA da partida. Nunca sai da sala. */
+  onConsultarChave?: () => void;
+  /** A consulta está aberta agora: o VOLTAR do aparelho a fecha em vez de sair da mesa. */
+  consultaAberta?: boolean;
+  onFecharConsulta?: () => void;
 }) {
   const abridor = useMemo(() => {
     const s = servidorConfigurado();
@@ -39,7 +47,18 @@ export function MesaDoTorneioOnline({
   }, [codigo, nick, avatar, entrarNaSala]);
 
   const voltar = useCallback(() => { sairDaSala(); onVoltarAChave(); }, [sairDaSala, onVoltarAChave]);
-  useBotaoVoltar(g.screen === "mesa", voltar);
+  // O VOLTAR do aparelho com a consulta à chave aberta FECHA A CONSULTA — não sai da mesa. O
+  // `popstate` já consumiu a entrada da Mesa no histórico: ela é reposta, para o próximo VOLTAR
+  // continuar valendo para a Mesa (e a limpeza do `useBotaoVoltar` seguir achando a dela).
+  const aoVoltarDoAparelho = useCallback(() => {
+    if (consultaAberta && onFecharConsulta) {
+      window.history.pushState({ king: "mesa" }, "");
+      onFecharConsulta();
+      return;
+    }
+    voltar();
+  }, [consultaAberta, onFecharConsulta, voltar]);
+  useBotaoVoltar(g.screen === "mesa", aoVoltarDoAparelho);
 
   if (g.screen !== "mesa" || !g.game) {
     const falhou = g.conexao === "erro" && !!g.erro;
@@ -100,6 +119,7 @@ export function MesaDoTorneioOnline({
       onOpenAudio={onOpenAudio}
       suspender={g.suspender}
       mp={mp}
+      onConsultarChave={onConsultarChave}
     />
   );
 }
