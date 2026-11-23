@@ -2355,6 +2355,13 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .home .kw { font-size: clamp(1.8rem, min(7vw, 11vh), 3rem); }
   .home .tg { display: none; }
   .hm-online { gap: 5px; }
+  /* A REGRA DOS 2 HUMANOS (.hm-regra) custa uma linha no topo do painel. Com convite, em 852×300,
+     ela empurrava "Entrar na sala" e a fileira de ações saía pelo topo (medido: −13 px). Quem paga
+     é o ESPAÇAMENTO do painel — a margem de cima (o gap da Home já separa) e o respiro dos campos —
+     nunca o texto nem a ação. */
+  .hm-online { margin-top: 0; }
+  .hm-regra { line-height: 1.15; }
+  .hm-online .hm-campo input { padding-block: .4em; }
 
   /* MESA — quem cede é o JOGADOR, nunca a carta.
      Medido a 852x300 e 740x320: o card do adversário do topo invadia as cartas da vaza em 9px.

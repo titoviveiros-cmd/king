@@ -74,3 +74,27 @@ for (const tela of TELAS) {
     expect(await semSobreposicao(page)).toEqual({ rolagemLateral: false, colisoes: [] });
   });
 }
+
+/**
+ * O CASO DIFÍCIL: convite nas alturas compactas. A linha da regra empurrava "Entrar na sala" e, em
+ * 852×300, a fileira de ações saía 13 px pelo topo (CI 45099738912). Aqui a exigência é a fileira
+ * INTEIRA na tela (topo ≥ 0), a regra visível e o "Entrar" alcançável — sem a tolerância de −1 px.
+ */
+for (const tela of [{ width: 852, height: 300 }, { width: 740, height: 320 }, { width: 852, height: 330 }]) {
+  test(`${tela.width}×${tela.height} (compacta): convite com a regra, a fileira inteira e o Entrar na tela`, async ({ page }) => {
+    await page.setViewportSize(tela);
+    await page.goto("/?sala=0315");
+    await expect(page.locator(".hm-online .hm-regra")).toHaveText(AMIGOS);
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(300);
+    const m = await page.evaluate(() => {
+      const caixa = (e: Element) => e.getBoundingClientRect();
+      const entrar = [...document.querySelectorAll(".hm-online button")].find((b) => b.textContent!.includes("Entrar"))!;
+      return { fileira: caixa(document.querySelector(".home .row")!).top, regra: caixa(document.querySelector(".hm-regra")!).top, entrar: caixa(entrar).bottom, h: innerHeight };
+    });
+    expect(m.fileira, "a fileira de ações inteira na tela").toBeGreaterThanOrEqual(0);
+    expect(m.regra, "a regra abaixo da fileira, na tela").toBeGreaterThan(m.fileira);
+    expect(m.entrar, "Entrar na sala inteiro na tela").toBeLessThanOrEqual(m.h);
+    expect(await semSobreposicao(page)).toEqual({ rolagemLateral: false, colisoes: [] });
+  });
+}

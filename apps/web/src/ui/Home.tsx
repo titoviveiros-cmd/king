@@ -146,7 +146,9 @@ export function Home({
       const topo = home.getBoundingClientRect().top;
       const acima = topo - fileira.getBoundingClientRect().top;
       const folga = home.clientHeight - (entrar.getBoundingClientRect().bottom - topo);
-      if (acima > 0 && folga > 0) home.scrollTop -= Math.min(acima, folga);
+      // Em PIXELS INTEIROS: o scrollTop arredonda, e "voltar 0,3 px" não voltava nada — a fileira
+      // ficava 0,3 px acima do topo. Sobe o necessário arredondado para cima, sem passar da folga.
+      if (acima > 0 && folga >= 1) home.scrollTop -= Math.min(Math.ceil(acima), Math.floor(folga));
     };
     void globalThis.document?.fonts?.ready.then(manterAcoes);
   }, []);
