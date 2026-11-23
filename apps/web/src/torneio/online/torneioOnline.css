@@ -1,8 +1,15 @@
 /* MINI-TORNEIO ONLINE — só o que o torneio solo não tem: código, inscritos do lobby, estado das
    mesas ao vivo e a faixa da situação de quem joga. O resto é o `torneio.css` de sempre (tn-*). */
 .tno .tn-corpo{gap:clamp(6px,1.4vh,12px);}
-.tno-entrar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:center;gap:10px;}
-.tno-entrar .hm-campo input{width:9ch;text-align:center;letter-spacing:.2em;}
+/* ENTRADA: código → "Entrar no torneio" → "Voltar ao torneio" numa linha só, alinhados pela base do
+   campo (o rótulo fica acima dele, no mesmo grupo). O `.hm-campo` da Home tem `width:100%` e, aqui,
+   empurrava os botões para a linha de baixo. Os três controles têm a mesma altura (alvo de toque de
+   44px): base alinhada = centro alinhado. Onde a linha não cabe (celular em pé), o flex quebra
+   centralizado — nada é cortado. O campo tem largura para os 6 dígitos com o espaçamento. */
+.tno-entrar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:center;gap:10px 12px;}
+.tno-entrar .hm-campo{width:auto;flex:0 0 auto;}
+.tno-entrar .hm-campo input{width:calc(8.4ch + 1.9em);height:44px;text-align:center;letter-spacing:.2em;}
+.tno-entrar > button{height:44px;white-space:nowrap;}
 .tno-codigo{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;}
 .tno-codigo-rotulo{font-size:clamp(.7rem,1.8vh,.85rem);color:var(--muted,#c9b8e8);text-transform:uppercase;letter-spacing:.06em;}
 .tno-codigo-num{font-family:var(--disp);font-weight:900;font-size:clamp(1.3rem,4.4vh,2rem);letter-spacing:.18em;color:var(--gold);}
