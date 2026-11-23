@@ -121,6 +121,46 @@ test("dois amigos e 14 bots: lobby, mesas reais, chave ao vivo e campeão único
       await expect(p.locator(".tn-col").last().locator(".tn-selo[aria-label='campeão']")).toHaveCount(1);
       await semRolagemLateral(p);
     }
+
+    // ── o PÓDIO: os quatro da mesa final, na ordem oficial, iguais nos dois aparelhos ──
+    const podio = async (p: Page) => {
+      await expect(p.locator(".tno-podio > li")).toHaveCount(4);
+      return p.locator(".tno-podio > li").evaluateAll((ls) => ls.map((l) => ({
+        classe: [...l.classList].filter((c) => c.startsWith("tno-lugar-")).join(),
+        nome: (l.querySelector(".tno-lugar-nome")?.textContent ?? "").replace(" (você)", ""),
+        pts: l.querySelector(".tno-lugar-pts")?.textContent ?? null,
+      })));
+    };
+    const [pa, pb] = [await podio(a.page), await podio(b.page)];
+    expect(pa, "os dois aparelhos veem o mesmo pódio").toEqual(pb);
+    expect(pa.map((l) => l.classe)).toEqual(["tno-lugar-1", "tno-lugar-2", "tno-lugar-3", "tno-lugar-4"]);
+    expect(new Set(pa.map((l) => l.nome)).size, "quatro pessoas distintas").toBe(4);
+    for (const p of [a.page, b.page]) {
+      // o 1º do pódio é o ♛ da final, e o pódio segue a ORDEM da mesa final da chave (o servidor)
+      const final = p.locator(".tn-col").last().locator(".tn-linha");
+      const ordemDaFinal = (await final.locator(".tn-nome").allTextContents()).map((t) => t.replace(/ bot$/, "").replace(/bot$/, "").trim());
+      expect(pa.map((l) => l.nome.replace(/ bot$/, "").trim()), "pódio ≠ ordem da mesa final").toEqual(ordemDaFinal);
+      expect(await final.first().locator(".tn-selo[aria-label='campeão']").count(), "o 1º da final é o campeão").toBe(1);
+      await expect(p.locator(".tno-lugar-1")).toHaveCount(1);
+    }
+
+    // telas: o pódio cabe sem rolar de lado e sem se sobrepor (e a chave continua lá)
+    const telas = info.project.name === "800x360"
+      ? [viewport, { width: 852, height: 300 }, { width: 740, height: 320 }, { width: 375, height: 812 }]
+      : [viewport];
+    for (const t of telas) {
+      await a.page.setViewportSize(t);
+      await a.page.waitForTimeout(250);
+      const m = await a.page.evaluate(() => {
+        const cx = [...document.querySelectorAll(".tno-podio > li")].map((e) => e.getBoundingClientRect());
+        const toca = cx.some((x, i) => cx.some((y, j) => i < j && x.left < y.right - 0.5 && y.left < x.right - 0.5 && x.top < y.bottom - 0.5 && y.top < x.bottom - 0.5));
+        return { toca, fora: cx.some((x) => x.left < -0.5 || x.right > innerWidth + 0.5), chave: !!document.querySelector(".tn-chave") };
+      });
+      expect(m, `${t.width}×${t.height}: pódio`).toEqual({ toca: false, fora: false, chave: true });
+      await semRolagemLateral(a.page);
+      const pasta = process.env.KING_SHOTS;
+      if (pasta) await a.page.screenshot({ path: `${pasta}/podio-${t.width}x${t.height}.png` });
+    }
   } finally {
     await a.ctx.close();
     await b.ctx.close();

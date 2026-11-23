@@ -15,7 +15,7 @@ import { FORMATOS, mesasNaFase, type FormatoId } from "../formatos.js";
 import { contracao } from "../telas.js";
 import { useTorneioOnline, type TorneioOnline } from "./useTorneioOnline.js";
 import {
-  contagem, ehFinal, mesasDaFaseLidas, minhaSituacao, nomeDaMesaOnline, participante, passou,
+  contagem, ehFinal, mesasDaFaseLidas, minhaSituacao, nomeDaMesaOnline, participante, passou, podioOficial,
   type EstadoDoTorneio, type MesaLida,
 } from "./estado.js";
 import { MesaDoTorneioOnline } from "./MesaDoTorneioOnline.js";
@@ -309,8 +309,43 @@ function TelaAndamento({ e, eu, designada, onAbrirMesa }: {
           ♛ Campeão: <b>{campeao?.nome ?? "—"}</b>{campeao && !campeao.humano ? " (bot)" : ""}
         </p>
       )}
+      <PodioOnline e={e} eu={eu} />
       <ChaveOnline e={e} eu={eu} />
     </>
+  );
+}
+
+const MEDALHA = { 1: "🥇", 2: "🥈", 3: "🥉", 4: "🏅" } as const;
+const TITULO_DO_LUGAR = { 1: "Campeão", 2: "Vice-campeão", 3: "3º lugar", 4: "4º lugar" } as const;
+
+/**
+ * O PÓDIO — os quatro da mesa final, na ordem oficial do servidor (`podioOficial`). Igual para todo
+ * participante: só o destaque "(você)" muda. Sem pódio coerente, não desenha nada — a chave continua.
+ */
+export function PodioOnline({ e, eu }: { e: EstadoDoTorneio; eu: number | null }) {
+  const podio = podioOficial(e);
+  if (!podio) return null;
+  return (
+    <ol className="tno-podio" aria-label="Pódio final">
+      {podio.map((l) => {
+        const d = desenhoDoAvatar(l.participante?.avatar);
+        const nome = l.participante?.nome ?? "?";
+        const bot = l.participante ? !l.participante.humano : false;
+        return (
+          <li
+            key={l.id}
+            className={["tno-lugar", `tno-lugar-${l.posicao}`, l.id === eu && "tn-eu"].filter(Boolean).join(" ")}
+            aria-label={`${l.posicao}º lugar${l.posicao === 1 ? ", campeão" : ""}: ${nome}${bot ? " (bot)" : ""}${l.id === eu ? " — você" : ""}${l.pontos !== null ? `, ${l.pontos} pontos na final` : ""}`}
+          >
+            <span className="tno-medalha" aria-hidden>{MEDALHA[l.posicao]}</span>
+            <span className="tno-lugar-titulo" aria-hidden>{TITULO_DO_LUGAR[l.posicao]}</span>
+            <span className="tn-av" aria-hidden>{d.glifo}</span>
+            <span className="tno-lugar-nome" aria-hidden>{nome}{bot && <span className="tn-bot"> bot</span>}{l.id === eu && " (você)"}</span>
+            {l.pontos !== null && <span className="tno-lugar-pts" aria-hidden>{l.pontos}</span>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

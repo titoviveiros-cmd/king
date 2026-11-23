@@ -50,3 +50,28 @@
 .tno-consulta .tn-chave:focus-visible,.tno-consulta-voltar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
 .tn-mesa.tno-mesa-agora{border-color:var(--gold);border-width:2.5px;background:linear-gradient(180deg,rgba(92,62,20,.55),rgba(45,26,86,.92));}
 @media (max-height:340px){ .tno-consulta-aviso{line-height:1.15;} .tno-consulta-voltar{min-height:32px;} }
+
+/* ── PÓDIO FINAL: os quatro da mesa final, na ordem oficial ──
+   Uma linha de quatro cartões no celular deitado (o 1º maior, em ouro; prata, bronze e o 4º em
+   violeta); em tela estreita, dois por linha. Nada rola de lado. */
+.tno-podio{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1.25fr 1fr 1fr 1fr;gap:clamp(6px,1.2vw,12px);
+  width:min(100%,820px);flex:0 0 auto;align-items:end;}
+.tno-lugar{display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"medalha titulo pts" "av nome nome";
+  align-items:center;column-gap:6px;row-gap:2px;min-width:0;padding:6px 9px;border-radius:14px;text-align:left;
+  background:linear-gradient(180deg,rgba(45,26,86,.92),rgba(30,17,58,.92));border:1.5px solid var(--line);
+  font-size:calc(var(--ui)*.8);animation:tnSobe .45s cubic-bezier(.34,1.4,.64,1) both;}
+.tno-lugar-2{animation-delay:.08s;} .tno-lugar-3{animation-delay:.16s;} .tno-lugar-4{animation-delay:.24s;}
+.tno-medalha{grid-area:medalha;font-size:1.35em;line-height:1;}
+.tno-lugar-titulo{grid-area:titulo;font-family:var(--disp);font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:.78em;color:var(--muted);}
+.tno-lugar .tn-av{grid-area:av;width:1.9em;height:1.9em;font-size:1em;}
+.tno-lugar-nome{grid-area:nome;font-weight:800;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tno-lugar-pts{grid-area:pts;font-variant-numeric:tabular-nums;font-weight:800;color:var(--muted);}
+.tno-lugar-1{padding:9px 11px;font-size:calc(var(--ui)*.92);border-color:var(--gold);
+  background:linear-gradient(180deg,rgba(120,84,18,.55),rgba(45,26,86,.95));box-shadow:0 0 0 1px rgba(244,197,66,.4),0 0 22px -4px rgba(244,197,66,.6);}
+.tno-lugar-1 .tno-lugar-titulo,.tno-lugar-1 .tno-lugar-nome{color:var(--gold);}
+.tno-lugar-1 .tno-medalha{font-size:1.6em;}
+.tno-lugar-2{border-color:#c9d3e0;} .tno-lugar-2 .tno-lugar-titulo{color:#dfe6ef;}
+.tno-lugar-3{border-color:#d08a4e;} .tno-lugar-3 .tno-lugar-titulo{color:#e9a56c;}
+.tno-lugar-4{border-color:rgba(180,150,255,.7);} .tno-lugar-4 .tno-lugar-titulo{color:var(--violet,#b49bff);}
+.tno-lugar.tn-eu{box-shadow:0 0 0 2px var(--gold);}
+@media (max-width:560px){ .tno-podio{grid-template-columns:1fr 1fr;} }

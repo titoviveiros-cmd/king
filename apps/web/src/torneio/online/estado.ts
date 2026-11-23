@@ -158,3 +158,35 @@ export function contagem(e: EstadoDoTorneio): { humanos: number; bots: number } 
     : e.participantes.filter((p) => p.humano).length;
   return { humanos, bots: e.capacidade - humanos };
 }
+
+/** Um lugar do pódio, como o servidor decidiu: a posição na mesa final e os pontos dela. */
+export interface LugarNoPodio {
+  posicao: 1 | 2 | 3 | 4;
+  participante: ParticipanteLido | undefined;
+  id: number;
+  /** Pontos da mesa FINAL (os mesmos que a chave mostra nela). */
+  pontos: number | null;
+}
+
+/**
+ * O PÓDIO DOS QUATRO — lido, nunca calculado.
+ *
+ * Os quatro da mesa final, na ordem que o SERVIDOR deu (`classificacao.ordem`, a mesma cadeia de
+ * desempate do torneio solo, no motor). 1º = campeão. Nada é desempatado aqui.
+ *
+ * Só existe com o torneio ENCERRADO e com tudo coerente: mesa final encerrada, 4 posições distintas
+ * e o 1º igual ao `campeao` do estado. Qualquer incoerência → sem pódio (a chave segue mostrando o
+ * que houver). Interrompido ou em andamento → sem pódio.
+ */
+export function podioOficial(e: EstadoDoTorneio): LugarNoPodio[] | null {
+  if (e.status !== "encerrado" || e.campeao === null) return null;
+  const finais = e.mesas.filter((m) => ehFinal(e, m));
+  if (finais.length !== 1) return null;
+  const f = finais[0];
+  if (f.estado !== "encerrada" || f.ordem.length !== 4 || new Set(f.ordem).size !== 4) return null;
+  if (f.ordem[0] !== e.campeao || f.ordem.some((id) => !f.assentos.includes(id))) return null;
+  return f.ordem.map((id, i) => {
+    const pts = f.pontos[f.assentos.indexOf(id)];
+    return { posicao: (i + 1) as LugarNoPodio["posicao"], id, participante: participante(e, id), pontos: typeof pts === "number" ? pts : null };
+  });
+}
