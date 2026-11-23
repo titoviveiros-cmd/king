@@ -1,0 +1,206 @@
+// POLÍTICA DE XP POR MODALIDADE — PROPOSTA, DESLIGADA.
+//
+// ══ ESTADO ══
+// Nada aqui está em uso. Os NÚMEROS são PROVISÓRIOS (`POLITICA_PROVISORIA.aprovada = false`) e só o dono
+// do produto os aprova. Enquanto `politicaAtiva()` for falso — o padrão, e o único estado possível
+// sem a aprovação gravada no código E a variável de ambiente —, vale o que já vale em produção:
+//   • partida online tradicional: regra v2 do BANCO (`king_private.xp_da_regra_v2`), intocada;
+//   • torneio online: ZERO XP (KingRoom: `if (this.#torneio) return`);
+//   • jogo individual: ZERO XP (roda no aparelho; não há servidor que decida o resultado).
+//
+// ══ A ORDEM OBRIGATÓRIA (do maior para o menor, com o MESMO desempenho) ══
+//   1. torneio 32 com 2 humanos   2. torneio 16 com 2 humanos   3. torneio 32 com 1 humano
+//   4. torneio 16 com 1 humano    5. partida tradicional com 2 humanos   6. jogo individual
+//
+// ══ O MODELO: XP = BASE DA MODALIDADE × FATOR DA COLOCAÇÃO ══
+// "Mesmo desempenho" = a mesma COLOCAÇÃO: 1º, 2º, 3º, 4º (a final do torneio ou a posição na partida)
+// ou, no torneio, a fase em que a pessoa caiu (semifinal, quartas, primeira fase). O fator da colocação
+// é o MESMO para todas as modalidades; a base decresce estritamente na ordem obrigatória. Assim a ordem
+// vale para toda colocação, inclusive depois do arredondamento e da redução diária (provado em teste).
+//
+// A partida tradicional tem base 100 e fatores 150/130/115/100: 100 × fator / 100 = o BRUTO DA v2 de
+// hoje. Captura do Rei (−60) e a redução da 7ª partida do dia (÷4) continuam só nela — é a v2, intocada.
+//
+// Por que NÃO somar o XP de cada mesa do torneio: o campeão da Copa (32) joga 4 mesas e o do mini (16)
+// joga 3. Somando, o campeão de 32 com 1 humano passaria o de 16 com 2 humanos — a ordem quebraria na
+// mesma colocação. Pela colocação final, não quebra.
+//
+// O banco continua sendo a autoridade do crédito: este módulo é a ESPECIFICAÇÃO executável (e testada)
+// que a função SQL proposta repete (docs/xp-proporcional/migration-proposta.sql). Nenhum valor vem do
+// cliente: só fatos que o servidor decidiu (posição em cada mesa, participação, fim oficial).
+
+/** As seis modalidades, na ORDEM OBRIGATÓRIA (índice 0 = a que mais rende). */
+export const ORDEM_OBRIGATORIA = [
+  "torneio32_2h",
+  "torneio16_2h",
+  "torneio32_1h",
+  "torneio16_1h",
+  "tradicional_2h",
+  "individual",
+] as const;
+export type Modalidade = (typeof ORDEM_OBRIGATORIA)[number];
+export type ModalidadeDeTorneio = Extract<Modalidade, `torneio${string}`>;
+
+export type Colocacao = 1 | 2 | 3 | 4;
+/** A colocação final: 1º–4º (final do torneio / posição da partida) ou a fase em que caiu no torneio. */
+export type Faixa = Colocacao | "semifinal" | "quartas" | "primeira_fase";
+export const FAIXAS: readonly Faixa[] = [1, 2, 3, 4, "semifinal", "quartas", "primeira_fase"];
+
+export interface Politica {
+  /** Só o dono aprova. Com `false`, a política não liga — nem com a variável de ambiente. */
+  readonly aprovada: boolean;
+  /** Base de cada modalidade (100 = a partida tradicional de hoje). */
+  readonly base: Readonly<Record<Modalidade, number>>;
+  /** Fator da colocação, em PORCENTO inteiro, comum a todas as modalidades. */
+  readonly fatorPct: Readonly<Record<Faixa, number>>;
+  /** Teto por torneio, depois de tudo. */
+  readonly tetoPorTorneio: number;
+  /** Torneios creditados por conta por dia (Brasília) com XP cheio; dali em diante, ÷ `divisor`. */
+  readonly torneiosCheiosPorDia: Readonly<{ doisHumanos: number; umHumano: number }>;
+  readonly divisor: number;
+}
+
+/**
+ * VALORES PROVISÓRIOS — NÃO APROVADOS. Justificativa (economia atual: vitória tradicional = 150 XP;
+ * nível n começa em 25·(n−1)·(n+2) XP, ex.: nível 10 = 2.700):
+ *   • tradicional: base 100, fatores 150/130/115/100 — é a v2 exata, ninguém perde nada;
+ *   • torneios: 16/1h 220 · 32/1h 250 · 16/2h 280 · 32/2h 320 — o campeão da Copa com 2 humanos leva
+ *     480 (= 3,2 vitórias tradicionais) por um evento de 4 mesas: rende MAIS por evento e um pouco
+ *     MENOS por minuto que a tradicional, para o torneio não virar a máquina de XP do jogo;
+ *   • quem cai na primeira fase (fator 50) ainda leva mais que o 4º de uma tradicional (16/1h: 110 > 100);
+ *   • teto 500 por torneio (folga sobre o máximo de 480);
+ *   • anti-farm: 1 humano + bots é a modalidade mais repetível → 2 torneios cheios por dia (2 humanos: 3);
+ *     dali em diante ÷4 — a mesma redução que a v2 aplica da 7ª partida em diante;
+ *   • individual = 0: pagar XP ao jogo individual seria aceitar resultado do cliente. 0 mantém a ordem.
+ */
+export const POLITICA_PROVISORIA: Politica = Object.freeze({
+  aprovada: false,
+  base: Object.freeze({
+    torneio32_2h: 320,
+    torneio16_2h: 280,
+    torneio32_1h: 250,
+    torneio16_1h: 220,
+    tradicional_2h: 100,
+    individual: 0,
+  }),
+  fatorPct: Object.freeze({ 1: 150, 2: 130, 3: 115, 4: 100, semifinal: 80, quartas: 65, primeira_fase: 50 }),
+  tetoPorTorneio: 500,
+  torneiosCheiosPorDia: Object.freeze({ doisHumanos: 3, umHumano: 2 }),
+  divisor: 4,
+});
+
+/** Liga SÓ com as duas chaves: aprovação no código (dono) e `KING_XP_PROPORCIONAL=1` no ambiente. */
+export function politicaAtiva(p: Politica = POLITICA_PROVISORIA, env: Record<string, string | undefined> = process.env): boolean {
+  return p.aprovada === true && env.KING_XP_PROPORCIONAL === "1";
+}
+
+/** Base × fator, truncado — o núcleo comum às modalidades. */
+export const xpDaColocacao = (m: Modalidade, f: Faixa, p: Politica = POLITICA_PROVISORIA): number =>
+  Math.trunc((p.base[m] * p.fatorPct[f]) / 100);
+
+// ─────────────────────────────── a partida (tradicional = v2) ───────────────────────────────
+
+export interface FatosDaPartida {
+  posicao: Colocacao;
+  /** Decidido pelo servidor: conectado no fim e ≥ 60% das próprias jogadas (`progresso/resultado.ts`). */
+  participou: boolean;
+  sobreposta: boolean;
+  /** Lançamentos positivos da conta no mesmo dia (Brasília), antes deste. */
+  anterioresNoDia: number;
+  capturouRei: boolean;
+}
+
+/** O XP de uma partida avulsa. Tradicional = `king_private.xp_da_regra_v2`; individual = 0. */
+export function xpDaPartida(m: "tradicional_2h" | "individual", f: FatosDaPartida, p: Politica = POLITICA_PROVISORIA): number {
+  if (m === "individual" || !f.participou || f.sobreposta) return 0;
+  const bruto = xpDaColocacao(m, f.posicao, p);
+  const base = bruto - (f.capturouRei && bruto > 0 ? 60 : 0);
+  return Math.trunc(base / (f.anterioresNoDia >= 6 ? 4 : 1));
+}
+
+// ─────────────────────────────── o torneio ───────────────────────────────
+
+/** A modalidade pelo formato e pelos humanos do elenco fechado. 3+ humanos: sem categoria aprovada → `null`. */
+export function modalidadeDoTorneio(formato: "mini16" | "copa32", humanos: number): ModalidadeDeTorneio | null {
+  if (humanos === 2) return formato === "copa32" ? "torneio32_2h" : "torneio16_2h";
+  if (humanos === 1) return formato === "copa32" ? "torneio32_1h" : "torneio16_1h";
+  return null;
+}
+
+export interface FatosDoTorneioParaXp {
+  /** Só `encerrado` (campeão oficial) paga. Interrompido, expirado ou em andamento: zero. */
+  status: "lobby" | "andamento" | "encerrado" | "interrompido";
+  modalidade: ModalidadeDeTorneio | null;
+  totalDeFases: number;
+  /** Cada mesa que ESTA conta jogou, em ordem de fase, com os fatos que o servidor decidiu. */
+  mesas: { fase: number; posicao: Colocacao; participou: boolean }[];
+  /** Torneios já creditados a esta conta hoje (Brasília), antes deste, na mesma faixa de humanos. */
+  torneiosNoDia: number;
+}
+
+/** A colocação final pela ÚLTIMA mesa jogada: a final dá 1º–4º; antes dela, a fase em que caiu. */
+export function faixaFinal(totalDeFases: number, ultima: { fase: number; posicao: Colocacao }): Faixa {
+  const restantes = totalDeFases - 1 - ultima.fase;
+  if (restantes === 0) return ultima.posicao;
+  if (restantes === 1) return "semifinal";
+  if (restantes === 2 && totalDeFases === 4) return "quartas";
+  return "primeira_fase";
+}
+
+/**
+ * Participação elegível no torneio: jogou de verdade a ÚLTIMA mesa (onde a colocação se decidiu) e
+ * pelo menos metade das mesas. Mesa assistida pelo servidor não conta como jogada.
+ */
+export function participacaoElegivel(mesas: FatosDoTorneioParaXp["mesas"]): boolean {
+  if (mesas.length === 0 || !mesas[mesas.length - 1].participou) return false;
+  return mesas.filter((x) => x.participou).length * 2 >= mesas.length;
+}
+
+export interface XpDoTorneio {
+  faixa: Faixa | null;
+  bruto: number;
+  liquido: number;
+  motivoZero: null | "nao_encerrado" | "sem_modalidade" | "sem_participacao";
+}
+
+export function xpDoTorneio(f: FatosDoTorneioParaXp, p: Politica = POLITICA_PROVISORIA): XpDoTorneio {
+  const zero = (motivoZero: XpDoTorneio["motivoZero"]): XpDoTorneio => ({ faixa: null, bruto: 0, liquido: 0, motivoZero });
+  if (f.status !== "encerrado") return zero("nao_encerrado");
+  if (f.modalidade === null) return zero("sem_modalidade");
+  if (!participacaoElegivel(f.mesas)) return zero("sem_participacao");
+  const faixa = faixaFinal(f.totalDeFases, f.mesas[f.mesas.length - 1]);
+  const bruto = xpDaColocacao(f.modalidade, faixa, p);
+  const limite = f.modalidade.endsWith("_1h") ? p.torneiosCheiosPorDia.umHumano : p.torneiosCheiosPorDia.doisHumanos;
+  const reduzido = f.torneiosNoDia >= limite ? Math.trunc(bruto / p.divisor) : bruto;
+  return { faixa, bruto, liquido: Math.min(reduzido, p.tetoPorTorneio), motivoZero: null };
+}
+
+/**
+ * A ORDEM OBRIGATÓRIA vale para esta política? Para cada colocação, cheia e reduzida (÷divisor), cada
+ * modalidade rende ESTRITAMENTE mais que a seguinte. Faixas que só existem no torneio (semifinal,
+ * quartas, primeira fase) são comparadas com o 4º da partida tradicional — a pior colocação dela.
+ * Devolve as violações (vazio = ok).
+ */
+export function violacoesDaOrdem(p: Politica = POLITICA_PROVISORIA): string[] {
+  const erros: string[] = [];
+  const tradicional = (faixa: Faixa, reduzido: boolean) => {
+    const pos: Colocacao = typeof faixa === "number" ? faixa : 4;
+    return xpDaPartida("tradicional_2h", { posicao: pos, participou: true, sobreposta: false, anterioresNoDia: reduzido ? 6 : 0, capturouRei: false }, p);
+  };
+  const torneio = (m: ModalidadeDeTorneio, faixa: Faixa, reduzido: boolean) => {
+    const x = xpDaColocacao(m, faixa, p);
+    return Math.min(reduzido ? Math.trunc(x / p.divisor) : x, p.tetoPorTorneio);
+  };
+  for (const faixa of FAIXAS) {
+    for (const reduzido of [false, true]) {
+      const valores = ORDEM_OBRIGATORIA.map((m) =>
+        m === "tradicional_2h" ? tradicional(faixa, reduzido) : m === "individual" ? 0 : torneio(m, faixa, reduzido));
+      for (let i = 0; i + 1 < valores.length; i++) {
+        if (!(valores[i] > valores[i + 1])) {
+          erros.push(`${String(faixa)}${reduzido ? " (reduzido)" : ""}: ${ORDEM_OBRIGATORIA[i]}=${valores[i]} não é > ${ORDEM_OBRIGATORIA[i + 1]}=${valores[i + 1]}`);
+        }
+      }
+    }
+  }
+  return erros;
+}
