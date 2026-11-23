@@ -98,7 +98,7 @@ export function mensagemDoTorneio(e: unknown): string {
   if (/4012/.test(m)) return "Você já está em outro torneio. Termine (ou saia de) aquele antes de entrar em outro.";
   if (/4013/.test(m)) return "Torneio inválido.";
   if (/4001/.test(m)) return "O app está desatualizado em relação ao servidor. Atualize o KING para jogar.";
-  if (/not found|não encontrad|4212|invalid room|room .* not found/i.test(m)) return "Código de torneio não encontrado.";
+  if (torneioInexistente(e) || /not found|não encontrad|4212|invalid room|room .* not found/i.test(m)) return "Código de torneio não encontrado.";
   return "Não foi possível conectar ao torneio. Confira o código e a sua internet.";
 }
 
@@ -119,3 +119,32 @@ export function guardarUltimoTorneio(codigo: string): void {
 export function esquecerUltimoTorneio(): void {
   try { localStorage.removeItem(CHAVE_DO_ULTIMO); } catch { /* idem */ }
 }
+
+/** O código de "sala inválida" do matchmaker do Colyseus 0.17 (`ErrorCode.MATCHMAKE_INVALID_ROOM_ID`). */
+const SALA_INVALIDA = 522;
+
+/**
+ * O SERVIDOR CONFIRMOU QUE O TORNEIO NÃO EXISTE MAIS — e só isso.
+ *
+ * O matchmaker usa o mesmo 522 para três casos: "not found" e "has been disposed" (a sala acabou)
+ * e "is locked" (a sala EXISTE, só está trancada). Só os dois primeiros autorizam esquecer o "Voltar
+ * ao torneio". Prazo esgotado, rede caída, 5xx, recusa da sala (4xxx) ou qualquer resposta sem esse
+ * código e essa frase = NÃO é inexistência: a retomada fica.
+ */
+export function torneioInexistente(e: unknown): boolean {
+  const codigo = (e as { code?: unknown } | null)?.code;
+  const texto = (e as { message?: unknown } | null)?.message;
+  return codigo === SALA_INVALIDA && typeof texto === "string" && /\b(not found|has been disposed)\b/i.test(texto);
+}
+
+/**
+ * Depois de uma entrada que falhou: o "Voltar ao torneio" deve ser esquecido?
+ *
+ * Só quando o servidor confirmou a inexistência DO MESMO código que está guardado — se outra aba já
+ * guardou um torneio novo nesse meio-tempo, ele é preservado.
+ */
+export function deveEsquecerOUltimo(pedido: PedidoDeTorneio, erro: unknown, guardado: string | null): boolean {
+  return pedido.tipo === "entrar" && guardado !== null && pedido.codigo === guardado && torneioInexistente(erro);
+}
+
+export const AVISO_DO_TORNEIO_ANTERIOR = "O torneio anterior não está mais disponível. Crie um novo ou entre com outro código.";

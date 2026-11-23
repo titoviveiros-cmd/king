@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormatoDoTorneio, SuaMesa, VoceNoTorneio } from "@king/protocol";
 import { servidorConfigurado } from "../../net/servidor.js";
 import {
-  abridorDeTorneio, abrirTorneioComPrazo, guardarUltimoTorneio, mensagemDoTorneio, provedorDoTorneio,
+  abridorDeTorneio, abrirTorneioComPrazo, AVISO_DO_TORNEIO_ANTERIOR, deveEsquecerOUltimo, esquecerUltimoTorneio,
+  guardarUltimoTorneio, lerUltimoTorneio, mensagemDoTorneio, provedorDoTorneio,
   type AbridorDeTorneio, type PedidoDeTorneio, type SessaoDoTorneio,
 } from "./sessao.js";
 import type { EstadoDoTorneio } from "./estado.js";
@@ -25,6 +26,8 @@ export interface TorneioOnline {
   minhaMesa: SuaMesa | null;
   /** A última recusa de uma intenção (ex.: "só o anfitrião inicia"). */
   recusa: string | null;
+  /** O torneio do "Voltar ao torneio" — some quando o servidor confirma que ele não existe mais. */
+  ultimo: string | null;
   criar(formato: FormatoDoTorneio, nick: string, avatar: string): void;
   entrar(codigo: string, nick: string, avatar: string): void;
   confirmar(sim: boolean): void;
@@ -53,6 +56,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
   const [voce, setVoce] = useState<VoceNoTorneio | null>(null);
   const [minhaMesa, setMinhaMesa] = useState<SuaMesa | null>(null);
   const [recusa, setRecusa] = useState<string | null>(null);
+  const [ultimo, setUltimo] = useState<string | null>(() => lerUltimoTorneio());
 
   const conectar = useCallback(async (pedido: PedidoDeTorneio) => {
     if (!abrir || sessao.current || conexao === "conectando") return;
@@ -62,6 +66,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
       const s = await abrirTorneioComPrazo(abrir, pedido);
       sessao.current = s;
       guardarUltimoTorneio(s.codigo);
+      setUltimo(s.codigo);
       s.aoMudarEstado((e) => setEstado(e));
       s.ao("TORNEIO_VOCE", (v) => setVoce(v));
       s.ao("TORNEIO_SUA_MESA", (m) => setMinhaMesa(m));
@@ -72,7 +77,15 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
       setEstado(s.estado());
       setConexao("conectado");
     } catch (e) {
-      setErro(mensagemDoTorneio(e));
+      // O "Voltar ao torneio" some SÓ quando o servidor confirma que aquele torneio não existe mais
+      // (ver `deveEsquecerOUltimo`). Prazo, rede, 5xx ou recusa: a retomada fica para a próxima.
+      if (deveEsquecerOUltimo(pedido, e, lerUltimoTorneio())) {
+        esquecerUltimoTorneio();
+        setUltimo(null);
+        setErro(AVISO_DO_TORNEIO_ANTERIOR);
+      } else {
+        setErro(mensagemDoTorneio(e));
+      }
       setConexao("erro");
     }
   }, [abrir, conexao]);
@@ -88,6 +101,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     voce,
     minhaMesa,
     recusa,
+    ultimo,
     criar: (formato, nick, avatar) => { void conectar({ tipo: "criar", formato, nick, avatar }); },
     entrar: (codigo, nick, avatar) => { void conectar({ tipo: "entrar", codigo: codigo.replace(/\D/g, ""), nick, avatar }); },
     confirmar: (sim) => { setRecusa(null); enviar?.enviar("TORNEIO_CONFIRMAR", { confirmado: sim }); },

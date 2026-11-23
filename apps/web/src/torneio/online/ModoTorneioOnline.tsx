@@ -6,7 +6,7 @@
 //
 // A TELA NÃO DECIDE NADA. Quem passou, quem caiu, a fase e o campeão vêm prontos do servidor; o
 // texto de cada situação é escrito a partir do estado lido, sem conta nenhuma no cliente.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { sfxTap } from "../../audio/sounds.js";
 import { AVATARES, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
@@ -14,7 +14,6 @@ import { ORIGEM_DO_CONVITE } from "../../net/convite.js";
 import { FORMATOS, mesasNaFase, type FormatoId } from "../formatos.js";
 import { contracao } from "../telas.js";
 import { useTorneioOnline, type TorneioOnline } from "./useTorneioOnline.js";
-import { lerUltimoTorneio } from "./sessao.js";
 import {
   contagem, ehFinal, mesasDaFaseLidas, minhaSituacao, nomeDaMesaOnline, participante, passou,
   type EstadoDoTorneio, type MesaLida,
@@ -135,7 +134,9 @@ function TelaEntrada({ t, nick, avatar, codigoInicial, onSair }: {
   t: TorneioOnline; nick: string; avatar: Avatar; codigoInicial?: string | null; onSair: () => void;
 }) {
   const [codigo, setCodigo] = useState(codigoInicial ?? "");
-  const ultimo = useMemo(() => lerUltimoTorneio(), []);
+  // Vem do hook, e não de uma leitura única: quando o servidor confirma que o torneio guardado não
+  // existe mais, o "Voltar ao torneio" some na hora, sem recarregar.
+  const ultimo = t.ultimo;
   const ocupado = t.conexao === "conectando";
   return (
     <Moldura titulo="Mini-torneio online" onSair={onSair}>
