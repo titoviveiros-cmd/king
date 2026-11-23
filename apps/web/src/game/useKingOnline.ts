@@ -63,7 +63,13 @@ export interface AutoAcaoRecebida extends AcaoAutomatica {
   nonce: number;
 }
 
-export function useKingOnline(abridor?: AbridorDeSessao) {
+/**
+ * `guardarRecuperacao: false` — a MESA DO TORNEIO ONLINE: a volta a ela é pela conta (o torneio
+ * reabre a mesa certa), e a credencial dela não pode ocupar o "Voltar para a minha sala" da Home,
+ * que é da sala privada.
+ */
+export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecuperacao?: boolean } = {}) {
+  const guardaRecuperacao = opcoes.guardarRecuperacao !== false;
   const ap = useApresentacao();
   const { bump, afterPlay, emLeitura, emPausa, pausaAte, limpar } = ap;
   const suspenderDaMesa = ap.suspender;
@@ -236,7 +242,7 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
     s.ao("SERVER_WELCOME", (w) => {
       assento.current = w.you.seat;
       // A credencial ROTACIONA a cada retorno: guardar sempre, não só na primeira vez.
-      guardarRecuperacao(w.you.recoveryToken);
+      if (guardaRecuperacao) guardarRecuperacao(w.you.recoveryToken);
       setConexao("conectado");
       setErro(null);
       setSala(s.estado());
@@ -314,7 +320,7 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
     s.aoVoltar(() => { setConexao("conectado"); analytics.track("reconnect", { modo: "online" }); });
     s.aoSair(() => { setConexao("encerrada"); sessao.current = null; });
     s.aoErro((_codigo, motivo) => { setErro(motivo ?? "Erro de conexão"); setConexao("erro"); });
-  }, [bump, cancelarDreno, limpar, saltarPara]);
+  }, [bump, cancelarDreno, limpar, saltarPara, guardaRecuperacao]);
 
   // ─────────────────────────── abertura e encerramento da sessão ───────────────────────────
 
@@ -435,10 +441,10 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
   const sairDaSala = useCallback(() => {
     sfxTap();
     limparSessao();
-    esquecerRecuperacao();
+    if (guardaRecuperacao) esquecerRecuperacao();
     setConexao("ocioso");
     setScreen("home");
-  }, [limparSessao]);
+  }, [limparSessao, guardaRecuperacao]);
 
   // A sala morre com o componente: sem isto, sair da aba deixaria o assento preso até o TTL. A
   // tentativa sobe junto, para que uma entrada ainda em curso feche a sessão quando chegar.

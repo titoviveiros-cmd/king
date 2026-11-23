@@ -276,6 +276,22 @@ if [ "$MODO" = "permanent" ]; then
   node scripts/verificar-artefato-isolado.mjs 2598 || abortar "o contrato reprovou no artefato novo isolado"
 fi
 
+echo "=== TORNEIO ONLINE: PERSISTENCIA OBRIGATORIA, ANTES DO RESTART ==="
+# Sob o PM2 o servidor novo grava os torneios em /var/lib/king/torneios e CONFERE o diretorio no
+# boot: ausente, com outro dono, permissao diferente de 0700 ou sem gravacao, ele sai com 78. Este
+# portao faz a MESMA conferencia (com o proprio artefato) antes de tocar o processo vivo — e o
+# deploy aborta com o servidor antigo intacto. Rode o deploy com o mesmo usuario do PM2.
+# O diretorio e criado UMA vez, fora do deploy (ver docs/KING-TORNEIO-ONLINE.md, secao 6).
+TORNEIO=""
+conferir_artefato "apps/server/dist/torneio/configuracao.js" \
+  "\"/var/lib/king/torneios\"" "diretorio de producao dos torneios = /var/lib/king/torneios" || TORNEIO="$TORNEIO caminho"
+conferir_artefato "apps/server/dist/index.js" \
+  "verificarDiretorio\(" "boot confere o diretorio dos torneios antes de escutar" || TORNEIO="$TORNEIO boot"
+conferir_artefato "apps/server/dist/torneio/armazem.js" \
+  "fsyncSync\(" "gravacao dos torneios com fsync" || TORNEIO="$TORNEIO fsync"
+[ -z "$TORNEIO" ] || abortar "artefato nao carrega a persistencia do torneio:$TORNEIO"
+node scripts/conferir-torneios.mjs || abortar "diretorio dos torneios reprovado - o processo vivo NAO foi tocado"
+
 echo "=== REINICIAR ==="
 JA_REINICIOU=1
 reiniciar || abortar "o servidor nao voltou online"

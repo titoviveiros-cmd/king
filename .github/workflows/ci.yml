@@ -118,6 +118,7 @@ jobs:
           - { nome: "aparelho real 3/3", playwright: "--grep @aparelho-real --shard=3/3" }
           - { nome: "progresso + analytics", extras: true }
           - { nome: "android simulado", nativo: true }
+          - { nome: "torneio online", torneio: true }
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -141,7 +142,7 @@ jobs:
       # O bundle é construído aqui, do código deste commit: nenhum shard testa um build herdado.
       # Antes, a seleção precisa ter teste: com `--shard`, uma seleção vazia sairia VERDE.
       - name: Playwright — ${{ matrix.nome }}
-        if: ${{ !matrix.extras && !matrix.nativo }}
+        if: ${{ !matrix.extras && !matrix.nativo && !matrix.torneio }}
         working-directory: apps/web
         run: |
           total=$(npx playwright test --list ${{ matrix.playwright }} | sed -nE 's/^Total: ([0-9]+) tests? in .*/\1/p')
@@ -163,6 +164,14 @@ jobs:
         if: ${{ matrix.nativo }}
         working-directory: apps/web
         run: npm run test:e2e:nativo
+
+      # O MINI-TORNEIO ONLINE de ponta a ponta: dois navegadores com contas diferentes, o servidor
+      # compilado deste commit (prazos de bot/ausente acelerados) e um emissor local de identidade.
+      # Nenhum segredo: o emissor gera a própria chave a cada execução (tests-torneio/emissor.mjs).
+      - name: Playwright — torneio online
+        if: ${{ matrix.torneio }}
+        working-directory: apps/web
+        run: npm run test:e2e:torneio
 
       # Só quando algo falha: sobe relatório + screenshots como artefato de diagnóstico.
       - name: Artefatos de diagnóstico (só em falha)

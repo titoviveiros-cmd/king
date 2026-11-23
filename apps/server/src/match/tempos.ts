@@ -87,6 +87,14 @@ export interface Tempos {
   lobbyReservaAposQueda: number;
   /** Sala sem nenhuma conexão viva morre depois disto. Evita sala órfã eterna. */
   salaOrfa: number;
+  /**
+   * MESA DE TORNEIO ONLINE: quanto a mesa espera os humanos dela chegarem antes de começar assim
+   * mesmo — quem não chegou entra com o assento ASSISTIDO (o servidor joga por ele) e assume ao
+   * conectar. Sem isto, um participante que fechou o app travaria a mesa e a fase inteira.
+   */
+  chegadaNaMesaDoTorneio: number;
+  /** MESA DE TORNEIO ONLINE: quanto a sala encerrada fica de pé para o Placar Final ser lido. */
+  descarteDaMesaDoTorneio: number;
 }
 
 /** Valores de produto congelados na Fase 7A (decisões D2, D4, D5, D6). */
@@ -115,6 +123,8 @@ export const TEMPOS_PADRAO: Readonly<Tempos> = Object.freeze({
   passoDaApresentacao: 520,
   lobbyReservaAposQueda: 60_000,
   salaOrfa: 120_000,
+  chegadaNaMesaDoTorneio: 60_000,
+  descarteDaMesaDoTorneio: 5 * 60_000,
 });
 
 export const TEMPOS: Tempos = { ...TEMPOS_PADRAO };

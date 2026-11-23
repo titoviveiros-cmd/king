@@ -10,3 +10,4 @@ export * from "./bot.js";
 export * from "./botView.js";
 export * from "./playerView.js";
 export * from "./botNormal.js";
+export * from "./torneio.js";

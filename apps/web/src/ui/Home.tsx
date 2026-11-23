@@ -40,6 +40,20 @@ export interface PreparoDaHome {
 
 export const AVISO_DE_LINK_INVALIDO = "Esse link de convite não é válido. Digite o código da sala.";
 
+/**
+ * QUANTOS JOGADORES CADA MODALIDADE PEDE — um texto por estado, nunca dois ao mesmo tempo.
+ *
+ * O rodapé dizia "1 jogador + 3 bots" com o painel "Jogar com amigos" aberto, e a sala multiplayer
+ * exige 2 humanos (`MIN_HUMANOS` da KingRoom). Agora:
+ *   • painel fechado → o rodapé fala do "Jogar agora" (`REGRA_SOLO`);
+ *   • painel aberto → a regra dos amigos é a PRIMEIRA linha do painel (`REGRA_AMIGOS`), porque nas
+ *     telas baixas (667×375, 800×360, 852×393) o rodapé fica abaixo da dobra e não seria visto ao
+ *     abrir o painel; e o rodapé fica só com a Privacidade, para não repetir nem contradizer.
+ * A regra do servidor não muda aqui: isto é só o que a tela promete.
+ */
+export const REGRA_SOLO = "1 jogador + 3 bots · 10 mãos";
+export const REGRA_AMIGOS = "Mínimo de 2 jogadores humanos · bots completam a mesa · 10 mãos";
+
 /** O convite lido da URL, do jeito que a Home abre. */
 export function preparoDoConvite(c: Convite | null): PreparoDaHome | null {
   if (!c) return null;
@@ -53,6 +67,11 @@ export interface OnlineDaHome {
   onCriar: (nick: string, avatar: Avatar) => void;
   onEntrar: (codigo: string, nick: string, avatar: Avatar) => void;
   onVoltar: () => void;
+  /**
+   * O MINI-TORNEIO ONLINE (amigos + bots na mesma chave). Fica no painel de amigos, separado do
+   * "Jogar mini-torneio" da fileira principal, que é o torneio SOLO. Ausente = build sem ele.
+   */
+  onTorneioOnline?: (nick: string, avatar: Avatar) => void;
   /** O painel pronto (convite ou volta de uma entrada que falhou). Lido UMA vez, na montagem. */
   preparo?: PreparoDaHome | null;
   /** Avisa que o preparo já foi lido — voltar à Home depois disso abre a Home de sempre. */
@@ -127,7 +146,9 @@ export function Home({
       const topo = home.getBoundingClientRect().top;
       const acima = topo - fileira.getBoundingClientRect().top;
       const folga = home.clientHeight - (entrar.getBoundingClientRect().bottom - topo);
-      if (acima > 0 && folga > 0) home.scrollTop -= Math.min(acima, folga);
+      // Em PIXELS INTEIROS: o scrollTop arredonda, e "voltar 0,3 px" não voltava nada — a fileira
+      // ficava 0,3 px acima do topo. Sobe o necessário arredondado para cima, sem passar da folga.
+      if (acima > 0 && folga >= 1) home.scrollTop -= Math.min(Math.ceil(acima), Math.floor(folga));
     };
     void globalThis.document?.fonts?.ready.then(manterAcoes);
   }, []);
@@ -254,6 +275,7 @@ export function Home({
           <div className="hm-online"><p className="hm-aviso" role="status">{online.indisponivel}</p></div>
         ) : (
           <div className="hm-online">
+            <p className="hm-regra">{REGRA_AMIGOS}</p>
             {online.podeVoltar && (
               <button className="btn gold wide" onClick={() => { sfxTap(); online.onVoltar(); }}>
                 ↩ Voltar para a minha sala
@@ -295,6 +317,17 @@ export function Home({
             >
               Entrar na sala
             </button>
+            {online.onTorneioOnline && (
+              <>
+                <div className="hm-ou">ou</div>
+                <button
+                  className="btn tn-home wide"
+                  onClick={() => { sfxTap(); const abrir = online.onTorneioOnline!; comAvatar((a) => abrir(nome, a)); }}
+                >
+                  🏆 Mini-torneio online
+                </button>
+              </>
+            )}
           </div>
         )
       )}
@@ -344,7 +377,7 @@ export function Home({
           altura a uma Home que precisa caber em 852×300. Aponta para o arquivo (e não para a URL
           limpa `/privacidade`) porque é o único caminho que existe igual na web e dentro do app. */}
       <div className="foot">
-        1 jogador + 3 bots · 4 jogadores · 10 mãos · base jogável (motor real) ·{" "}
+        {!(online && painel) && <>{REGRA_SOLO} ·{" "}</>}
         <a className="hm-privacidade" href="/privacidade.html">Privacidade</a>
       </div>
 

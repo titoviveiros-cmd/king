@@ -3,7 +3,7 @@
 // Tudo sai da semente do torneio e do avatar que o humano escolheu. Nada aqui é guardado: a
 // persistência refaz esta lista a partir dessas duas coisas, e é por isso que um save adulterado
 // não consegue trocar o nome ou o bicho de ninguém.
-import { createRng, shuffle } from "@king/engine";
+import { createRng, shuffle, NOMES_EXTRAS_DO_TORNEIO } from "@king/engine";
 import { AVATARES, type Avatar } from "../ui/avatares.js";
 import { NOMES_DE_BOT, NOME_DO_HUMANO } from "../game/adversarios.js";
 import type { Formato } from "./formatos.js";
@@ -25,32 +25,7 @@ export interface Participante {
  * Mesma regra dos nomes da mesa: dar cara ao oponente sem fingir que ele é gente — a interface
  * continua marcando cada um como bot. Todos cabem em 14 caracteres, o limite do apelido.
  */
-export const NOMES_DO_TORNEIO: readonly string[] = [
-  ...NOMES_DE_BOT,
-  "Duquesa",
-  "Barão de Paus",
-  "Capitã Copas",
-  "Lorde Espadas",
-  "Vaza Certa",
-  "Mestre Corte",
-  "Tia Rainha",
-  "Conde Trinca",
-  "Sete Belo",
-  "Marquesa",
-  "Ás Calado",
-  "Bispo do Blefe",
-  "Lady Trunfo",
-  "Cartola",
-  "Seu Valete",
-  "Joia Real",
-  "Príncipe Ouros",
-  "Corte Fino",
-  "Dona Sorte",
-  "Mão de Seda",
-  "Rei Posto",
-  "Naipe Novo",
-  "Barulhento",
-];
+export const NOMES_DO_TORNEIO: readonly string[] = [...NOMES_DE_BOT, ...NOMES_EXTRAS_DO_TORNEIO];
 
 /**
  * Os participantes, já na ORDEM DO SORTEIO: os índices 0–3 formam a mesa 0 da primeira fase, 4–7
