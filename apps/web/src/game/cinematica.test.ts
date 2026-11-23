@@ -3,7 +3,9 @@
 // ══ O QUE MUDOU, E O QUE NÃO PODIA MUDAR ══
 //
 // As duas cenas ficaram mais longas: a do Rei foi de 2s para 5s (e a pausa do King de 3,4s para
-// 6,5s), o anúncio da Última Mão de ~3,7s para 6s. O que NÃO podia mudar é o que torna isso seguro:
+// 6,5s), o anúncio da Última Mão de ~3,7s para 6s. Depois do teste visual do dono, um ajuste
+// moderado: Rei 4,2s (pausa 5,7s, piso do Placar 10,7s) e Última Mão 5,2s (4,78s + 0,42s).
+// O que NÃO podia mudar é o que torna isso seguro:
 //
 //   • nenhum bot age por trás de uma cena, no solo ou online;
 //   • nenhum jogador paga com o próprio prazo o tempo em que estava vendo uma cena;
@@ -81,11 +83,11 @@ function finsDasAnimacoes(css: string): { decl: string; fim: number }[] {
 describe("O REI FOI CAPTURADO — a cena e a pausa que a abriga", () => {
   const SAIDA = constante(FONTE_REI, "SAIDA_MS");
 
-  it("a cena fica VISÍVEL ao menos 4,5s — e não passa de 5,5s", () => {
-    expect(TEMPOS.cenaDoRei).toBeGreaterThanOrEqual(4500);
-    expect(TEMPOS.cenaDoRei).toBeLessThanOrEqual(5500);
+  it("a cena fica VISÍVEL ao menos 4s — e não passa de 4,5s (ajuste aprovado: 4,2s)", () => {
+    expect(TEMPOS.cenaDoRei).toBeGreaterThanOrEqual(4000);
+    expect(TEMPOS.cenaDoRei).toBeLessThanOrEqual(4500);
     // a permanência (antes de começar a sair) é a cena menos a saída, e a saída é curta
-    expect(TEMPOS.cenaDoRei - SAIDA).toBeGreaterThanOrEqual(4500);
+    expect(TEMPOS.cenaDoRei - SAIDA).toBeGreaterThanOrEqual(3800);
     expect(SAIDA).toBeLessThanOrEqual(500);
   });
 
@@ -198,8 +200,8 @@ describe("a cena retoma de onde parou se a Mesa remontar — e nunca passa da pa
 /**
  * A PAUSA DO KING É TERMINAL — o fato que permite a ela ser longa.
  *
- * Se depois da pausa do King viesse a vez de alguém, 6,5s de cena sairiam do prazo dessa pessoa
- * (online) ou seriam 6,5s de bots represados (fila). Não vem: capturar o K♥ encerra a mão 5. Aqui
+ * Se depois da pausa do King viesse a vez de alguém, 5,7s de cena sairiam do prazo dessa pessoa
+ * (online) ou seriam 5,7s de bots represados (fila). Não vem: capturar o K♥ encerra a mão 5. Aqui
  * isso é PROVADO, não suposto — partidas inteiras pelo motor, e toda vez que qualquer um dos dois
  * lados decide a pausa do King, a mão tem de estar encerrada e sem decisão de jogada pendente.
  */
@@ -256,7 +258,7 @@ describe("a pausa do King só acontece na vaza que ENCERRA a mão", () => {
 /**
  * O PLACAR DA MÃO DO REI FICA PARA SER LIDO.
  *
- * O piso geral (8s) conta do fim da mão, e na mão 5 a mesa passa 6,5s na cena: sobrava ~1,5s de
+ * O piso geral (8s) conta do fim da mão, e na mão 5 a mesa passava 6,5s na cena: sobrava ~1,5s de
  * Placar. A meta é 4,6s REAIS de Placar depois da cena — no solo (cliente) e online (servidor),
  * com o MESMO número dos dois lados. As outras nove mãos não mudam.
  */
@@ -340,10 +342,12 @@ describe("ÚLTIMA MÃO — o anúncio e o respiro do servidor", () => {
   const DURACAO = constante(FONTE_UM, "DURACAO_MS");
   const SAIDA = constante(FONTE_UM, "SAIDA_MS");
 
-  it("~6s de presença: entre 5,5s e 6,5s, com ao menos 5s antes de começar a sair", () => {
-    expect(DURACAO + SAIDA).toBeGreaterThanOrEqual(5500);
-    expect(DURACAO + SAIDA).toBeLessThanOrEqual(6500);
-    expect(DURACAO).toBeGreaterThanOrEqual(5000);
+  it("~5,2s de presença: entre 5s e 5,5s, com ao menos 4,5s antes de começar a sair", () => {
+    expect(DURACAO + SAIDA).toBeGreaterThanOrEqual(5000);
+    expect(DURACAO + SAIDA).toBeLessThanOrEqual(5500);
+    expect(DURACAO).toBeGreaterThanOrEqual(4500);
+    // o fade de saída não mudou
+    expect(SAIDA).toBe(420);
   });
 
   it("o servidor segura bots e estende o prazo exatamente pelo tempo do anúncio", () => {

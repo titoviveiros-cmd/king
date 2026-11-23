@@ -1,12 +1,12 @@
 // O PLACAR DA MÃO DO REI — o tempo mínimo de leitura depois da cena "O REI FOI CAPTURADO".
 //
-// A captura do K♥ encerra a mão 5 e a mesa fica 6,5s parada na cena (`leituraDaVazaKing`). Só
+// A captura do K♥ encerra a mão 5 e a mesa fica 5,7s parada na cena (`leituraDaVazaKing`). Só
 // depois o Placar entra. Nas outras nove mãos ninguém espera nada aqui: o solo avança quando o
 // jogador toca, o online quando o servidor libera (piso geral de 8s, do servidor).
 //
 // QUEM SEGURA:
 //   • SOLO — este arquivo. "Próxima mão" não responde antes de `leituraDoPlacarDoRei()` de Placar
-//     na tela (5s = 11,5s − 6,5s): o botão nasce desabilitado e o hook ignora o pedido cedo.
+//     na tela (5s = 10,7s − 5,7s): o botão nasce desabilitado e o hook ignora o pedido cedo.
 //   • ONLINE — o servidor (`apps/server/src/match/pisoDoPlacar.ts`), com o MESMO número. O cliente
 //     online não segura nada: "Estou pronto" é um voto, e votar cedo não encurta o piso. Por isso um
 //     cliente ANTIGO, que não conhece esta regra, recebe o mesmo comportamento de um novo.

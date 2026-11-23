@@ -41,7 +41,7 @@ export function ehSalto(causa: Causa): boolean {
  * crescer um pouco, ou um tique cair do lado errado da borda, para voltar a descartar carta. O
  * teste de cadência recalcula esse piso a partir dos dois arquivos e reprova se a folga sumir.
  *
- * O Rei de Copas cresceu depois para 6500ms (a cena "O REI FOI CAPTURADO") e saiu da conta: a
+ * O Rei de Copas cresceu depois para 6500ms (hoje 5700ms; a cena "O REI FOI CAPTURADO") e saiu da conta: a
  * captura do K♥ ENCERRA a mão 5, então nenhuma jogada é produzida durante a pausa dele — o que
  * vem depois é o Placar. Isso é provado com o motor em `cinematica.test.ts`. A maior pausa com
  * jogo por baixo hoje é a da bucha (2700ms → piso 3), e o 5 ficou com mais folga, não menos.

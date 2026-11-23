@@ -82,7 +82,7 @@ const PROTOCOL_VERSION = 3;
 /** Precisa bater com `TEMPOS_PADRAO` em apps/server/src/match/tempos.ts. */
 const CORTESIA_DO_BOT = 900;
 const TURNO = 25_000;
-const RESPIRO = 6_000; // aberturaDaUltimaMao (era 3_720 antes da cinemática longa)
+const RESPIRO = 5_200; // aberturaDaUltimaMao (era 6_000 até 21/11; 3_720 antes da cinemática longa)
 
 const falhas = [];
 const ok = (t) => console.log("  ✓ " + t);
