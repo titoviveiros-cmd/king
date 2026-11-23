@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parse, type HTMLElement } from "node-html-parser";
-import { AVISO_DE_LINK_INVALIDO, Home, preparoDoConvite, type OnlineDaHome } from "./Home.js";
+import { AVISO_DE_LINK_INVALIDO, Home, preparoDoConvite, REGRA_AMIGOS, REGRA_SOLO, type OnlineDaHome } from "./Home.js";
 import { AVATAR_PADRAO, AVATARES, desenhoDoAvatar } from "./avatares.js";
 
 const noop = () => {};
@@ -128,5 +128,58 @@ describe("o painel pronto (convite por link ou entrada que falhou)", () => {
     const codigo = FONTE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     expect(codigo.match(/online\.onEntrar\(/g)).toHaveLength(1);
     expect(codigo).toMatch(/onClick=\{\(\) => \{ sfxTap\(\); comAvatar\(\(a\) => online\.onEntrar\(codigo, nome, a\)\); \}\}/);
+  });
+});
+
+/**
+ * QUANTOS JOGADORES CADA MODALIDADE PEDE. O rodapé dizia "1 jogador + 3 bots" com o painel
+ * "Jogar com amigos" aberto — e a sala multiplayer exige 2 humanos. Um texto por estado, nunca os dois.
+ * (Abrir e fechar o painel por clique é conferido no navegador: tests/rodapeDaHome.spec.ts.)
+ */
+describe("a regra de jogadores na Home", () => {
+  const rodape = (root: HTMLElement) => root.querySelector(".foot")!.text.replace(/\s+/g, " ").trim();
+  const regra = (root: HTMLElement) => root.querySelectorAll(".hm-regra").map((p) => p.text);
+
+  it("os textos são os combinados", () => {
+    expect(REGRA_SOLO).toBe("1 jogador + 3 bots · 10 mãos");
+    expect(REGRA_AMIGOS).toBe("Mínimo de 2 jogadores humanos · bots completam a mesa · 10 mãos");
+  });
+
+  it("modo solo (painel fechado): o rodapé fala do Jogar agora, com a Privacidade", () => {
+    for (const root of [render(), render({})]) {
+      expect(rodape(root)).toBe(`${REGRA_SOLO} · Privacidade`);
+      expect(root.querySelector(".foot .hm-privacidade")!.getAttribute("href")).toBe("/privacidade.html");
+      expect(regra(root)).toEqual([]);
+    }
+  });
+
+  it("painel de amigos aberto: a regra dos 2 humanos no topo do painel, e o rodapé não diz 1 + 3 bots", () => {
+    const root = render({ preparo: { codigo: "" } });
+    expect(regra(root)).toEqual([REGRA_AMIGOS]);
+    // é a primeira coisa do painel — à vista assim que ele abre, mesmo nas telas baixas
+    expect(root.querySelector(".hm-online")!.firstElementChild!.classList.contains("hm-regra")).toBe(true);
+    expect(rodape(root)).toBe("Privacidade");
+    expect(root.text).not.toContain("3 bots");
+    expect(root.text.split(REGRA_AMIGOS)).toHaveLength(2); // uma vez só
+  });
+
+  it("entrada por link de convite: o mesmo texto correto", () => {
+    for (const preparo of [{ codigo: "0315" }, preparoDoConvite({ invalido: true })!]) {
+      const root = render({ preparo });
+      expect(regra(root)).toEqual([REGRA_AMIGOS]);
+      expect(rodape(root)).toBe("Privacidade");
+      expect(root.text).not.toContain("3 bots");
+    }
+  });
+
+  it("servidor indisponível com o painel aberto: nada de 1 + 3 bots no rodapé", () => {
+    const root = render({ preparo: { codigo: "" }, indisponivel: "Multiplayer indisponível agora." });
+    expect(rodape(root)).toBe("Privacidade");
+    expect(root.text).not.toContain("3 bots");
+  });
+
+  it("fechar o painel devolve o texto do Jogar agora: o rodapé depende só do painel aberto", () => {
+    expect(FONTE).toContain("{!(online && painel) && <>{REGRA_SOLO} ·{\" \"}</>}");
+    expect(FONTE).toContain("setPainel((v) => !v)");
   });
 });
