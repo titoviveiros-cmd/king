@@ -83,3 +83,8 @@ Caminho seguro, em ordem:
 6. **Custo:** carga no servidor (uma sala por partida individual), a medir antes, na VPS.
 
 Até lá: o jogo individual continua 100% local e com zero XP. É o que vale hoje.
+
+## G. Decisão pendente D6 — XP de torneio e a SEQUÊNCIA diária
+- **Hoje:** a sequência (dias seguidos jogando online) só conta lançamentos com motivo `partida_concluida`. O XP de torneio entra com `torneio_concluido`, então **não mantém a sequência**.
+- **O que isso garante:** é seguro e coerente com o discriminador atual (teste S19 de `scripts/testar-progresso-sql.mjs`, revisado no S18).
+- **Se o dono quiser que torneio conte para a sequência:** é uma mudança da migration da sequência, com teste próprio, numa rodada separada. Não fazer junto com a ativação.
