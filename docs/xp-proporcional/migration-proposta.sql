@@ -1,17 +1,22 @@
--- PROPOSTA — NÃO APLICAR. XP do torneio online (política por modalidade).
+-- PROPOSTA — NÃO APLICAR. XP do torneio online (política por modalidade), decisões D1–D5 de 23/11/2026.
 --
--- Fora de supabase/migrations DE PROPÓSITO: nenhum `db push` a leva. Não foi executada em banco algum
+-- Fora de supabase/migrations DE PROPÓSITO: nenhum `db push` a leva. NÃO FOI EXECUTADA EM BANCO ALGUM
 -- (não há Postgres no ambiente local nem na CI). Os números repetem POLITICA_PROVISORIA de
--- apps/server/src/progresso/politicaDeXp.ts — o teste politicaDeXp.migration.test.ts confere a
--- igualdade textual. Antes de virar migration: valores aprovados pelo dono, revisão, teste num
--- Postgres descartável e autorização expressa para produção.
+-- apps/server/src/progresso/politicaDeXp.ts — politicaDeXp.migration.test.ts confere a igualdade textual.
+-- Antes de virar migration: valores aprovados, teste num Postgres DESCARTÁVEL (aplicar, creditar,
+-- recreditar, concorrência, rollback) e autorização expressa para produção.
 --
 -- DESENHO (o mesmo da v2):
---   • o servidor manda FATOS (posição por mesa, participação, captura, pódio); o banco calcula o XP;
+--   • o servidor manda FATOS por conta (mesas: fase, posição oficial, participação da sala); o banco
+--     calcula o XP — ninguém, nem a credencial do servidor, escolhe quanto XP alguém ganha;
 --   • `king_server` ganha EXECUTE em UMA função nova e nada mais;
---   • idempotente por (torneio, conta): retry/reconexão/restart devolvem o que já foi gravado;
---   • DUAS chaves para ligar: a variável do servidor e `king_private.politica_xp.torneio_ativo`
---     (padrão FALSE). Com o padrão, a função recusa e nada é creditado — exatamente como hoje.
+--   • idempotente por torneio (PK) e por (torneio, conta) (índice único): retry, reconexão, restart e
+--     reprocessamento devolvem o que já foi gravado;
+--   • concorrência: FOR UPDATE em progresso, como na v2; a contagem do dia (anti-farm) é feita com as
+--     linhas travadas;
+--   • TRÊS chaves para ligar: código aprovado + `KING_XP_PROPORCIONAL=1` no servidor + a chave
+--     `king_private.politica_xp.torneio_ativo` (padrão FALSE). Com o padrão, a função RECUSA.
+--   • A v2 (partida tradicional) não muda: mesmo teto 150, mesmo motivo, mesma função.
 
 begin;
 
@@ -25,8 +30,9 @@ insert into king_private.politica_xp (id) values (true);
 create table king_private.torneios (
   id           uuid primary key,
   formato      text not null check (formato in ('mini16', 'copa32')),
-  humanos      smallint not null check (humanos in (1, 2)),   -- 3+ humanos: sem categoria aprovada
-  encerrado_em timestamptz not null
+  humanos      smallint not null check (humanos between 1 and 32),   -- D3: 2 ou mais = "2+"
+  encerrado_em timestamptz not null,
+  creditado_em timestamptz not null default now()
 );
 
 -- Um livro só: o lançamento do torneio mora em xp_eventos, com origem explícita.
@@ -56,8 +62,8 @@ set search_path = ''
 as $$
 declare
   v_base     integer := case
-                          when p_formato = 'copa32' and p_humanos = 2 then 320
-                          when p_formato = 'mini16' and p_humanos = 2 then 280
+                          when p_formato = 'copa32' and p_humanos >= 2 then 320
+                          when p_formato = 'mini16' and p_humanos >= 2 then 280
                           when p_formato = 'copa32' and p_humanos = 1 then 250
                           when p_formato = 'mini16' and p_humanos = 1 then 220
                         end;
@@ -72,7 +78,7 @@ declare
 begin
   if v_base is null or v_total = 0 then return 0; end if;
   v_ultima := p_mesas -> (v_total - 1);
-  -- participação elegível: a última mesa jogada de verdade e ao menos metade das mesas
+  -- D4: participação elegível = a última mesa jogada de verdade e ao menos metade das mesas
   select count(*) into v_jogadas from jsonb_array_elements(p_mesas) as e (value) where (e.value ->> 'participou')::boolean;
   if not (v_ultima ->> 'participou')::boolean or v_jogadas * 2 < v_total then return 0; end if;
   v_restam := v_fases - 1 - (v_ultima ->> 'fase')::integer;
@@ -87,11 +93,110 @@ begin
   return least(v_xp, 500);
 end $$;
 
--- creditar_torneio_v1: valida (torneio ENCERRADO pelo servidor, 1–2 humanos, uuids, sem repetição),
--- grava king_private.torneios ON CONFLICT DO NOTHING (idempotência: se já existe, devolve os lançamentos
--- já gravados), conta os torneios do dia (Brasília) de cada conta, chama xp_do_torneio_v1 e lança em
--- xp_eventos + progresso com o mesmo padrão de bloqueio da v2 (FOR UPDATE em progresso, contas excluídas).
--- Recusa com erro se king_private.politica_xp.torneio_ativo = false.
--- (Corpo completo a escrever junto com a fiação do servidor, depois da aprovação dos valores.)
+-- O CRÉDITO. p_contas: [{ "player_id": uuid, "mesas": [...] }, ...] — só humanos com conta.
+create function king_private.creditar_torneio_v1(
+  p_torneio uuid, p_formato text, p_humanos smallint, p_encerrado timestamptz, p_contas jsonb
+) returns table (player_id uuid, xp_delta integer, novo boolean)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_conta     jsonb;
+  v_id        uuid;
+  v_ids       uuid[] := '{}';
+  v_dia       date;
+  v_no_dia    integer;
+  v_xp        integer;
+  v_ultima    jsonb;
+begin
+  -- 1. a terceira chave
+  if not (select torneio_ativo from king_private.politica_xp where id) then
+    raise exception 'XP de torneio desligado' using errcode = '55000';
+  end if;
+  -- 2. formato dos fatos (o servidor já validou; o banco valida de novo)
+  if p_torneio is null or p_formato not in ('mini16', 'copa32') or p_humanos is null or p_humanos < 1
+     or p_humanos > case p_formato when 'copa32' then 32 else 16 end or p_encerrado is null
+     or jsonb_typeof(p_contas) <> 'array' or jsonb_array_length(p_contas) < 1
+     or jsonb_array_length(p_contas) > p_humanos then
+    raise exception 'crédito de torneio inválido' using errcode = '22023';
+  end if;
+  for v_conta in select value from jsonb_array_elements(p_contas) loop
+    if (v_conta ->> 'player_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       or jsonb_typeof(v_conta -> 'mesas') <> 'array' or jsonb_array_length(v_conta -> 'mesas') < 1 then
+      raise exception 'conta inválida no crédito de torneio' using errcode = '22023';
+    end if;
+    v_ids := v_ids || (v_conta ->> 'player_id')::uuid;
+  end loop;
+  if cardinality(v_ids) <> (select count(distinct x) from unnest(v_ids) as x) then
+    raise exception 'conta repetida no crédito de torneio' using errcode = '22023';
+  end if;
+
+  -- 3. idempotência: o torneio entra UMA vez; se já entrou, devolve o que foi gravado
+  insert into king_private.torneios (id, formato, humanos, encerrado_em)
+  values (p_torneio, p_formato, p_humanos, p_encerrado)
+  on conflict (id) do nothing;
+  if not found then
+    return query select e.player_id, e.xp_delta, false from public.xp_eventos as e
+      where e.torneio_id = p_torneio and e.motivo = 'torneio_concluido' order by e.player_id;
+    return;
+  end if;
+
+  -- 4. progresso das contas (conta excluída no meio: pula, como na v2) e trava em ordem fixa
+  insert into public.progresso (player_id)
+    select x from unnest(v_ids) as x
+    where exists (select 1 from public.players as p where p.id = x)
+  on conflict (player_id) do nothing;
+  perform 1 from public.progresso as g where g.player_id = any (v_ids) order by g.player_id for update;
+
+  v_dia := (p_encerrado at time zone 'America/Sao_Paulo')::date;
+  for v_conta in select value from jsonb_array_elements(p_contas) loop
+    v_id := (v_conta ->> 'player_id')::uuid;
+    continue when not exists (select 1 from public.progresso as g where g.player_id = v_id);
+    -- anti-farm: torneios JÁ creditados a esta conta no dia, na mesma faixa (1 humano × 2+)
+    select count(*) into v_no_dia
+      from public.xp_eventos as e
+      join king_private.torneios as t on t.id = e.torneio_id
+     where e.player_id = v_id and e.motivo = 'torneio_concluido' and e.xp_delta > 0 and t.id <> p_torneio
+       and (t.encerrado_em at time zone 'America/Sao_Paulo')::date = v_dia
+       and (t.humanos = 1) = (p_humanos = 1);
+    v_xp := king_private.xp_do_torneio_v1(p_formato, p_humanos, v_conta -> 'mesas', v_no_dia);
+    v_ultima := (v_conta -> 'mesas') -> (jsonb_array_length(v_conta -> 'mesas') - 1);
+    insert into public.xp_eventos (player_id, torneio_id, partida_id, motivo, posicao, xp_delta)
+    values (v_id, p_torneio, null, 'torneio_concluido', (v_ultima ->> 'posicao')::smallint, v_xp)
+    on conflict (torneio_id, player_id) where motivo = 'torneio_concluido' do nothing;
+    if found then
+      update public.progresso as g set xp_total = g.xp_total + v_xp, atualizado_em = now() where g.player_id = v_id;
+      player_id := v_id; xp_delta := v_xp; novo := true;
+      return next;
+    end if;
+  end loop;
+end $$;
+
+-- 5. permissões: o servidor só EXECUTA; ninguém mais
+alter function king_private.xp_do_torneio_v1(text, smallint, jsonb, integer) owner to king_progress_owner;
+alter function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb) owner to king_progress_owner;
+alter table king_private.torneios owner to king_progress_owner;
+alter table king_private.politica_xp owner to king_progress_owner;
+revoke all on table king_private.torneios, king_private.politica_xp from public, anon, authenticated;
+revoke all on function king_private.xp_do_torneio_v1(text, smallint, jsonb, integer) from public, anon, authenticated;
+revoke all on function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb) from public, anon, authenticated;
+grant execute on function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb) to king_server;
 
 commit;
+
+-- ROLLBACK (só se NENHUM crédito de torneio tiver sido gravado; com créditos, a decisão é do dono):
+--   begin;
+--   revoke execute on function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb) from king_server;
+--   drop function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb);
+--   drop function king_private.xp_do_torneio_v1(text, smallint, jsonb, integer);
+--   drop index public.xp_eventos_torneio_uma_vez;
+--   alter table public.xp_eventos drop constraint xp_eventos_delta, drop constraint xp_eventos_origem, drop constraint xp_eventos_motivo;
+--   alter table public.xp_eventos add constraint xp_eventos_motivo check (motivo in ('partida_concluida'));
+--   alter table public.xp_eventos add constraint xp_eventos_delta check (xp_delta between 0 and 150);
+--   alter table public.xp_eventos drop column torneio_id;
+--   alter table public.xp_eventos alter column partida_id set not null;
+--   drop table king_private.torneios; drop table king_private.politica_xp;
+--   commit;
+-- Desligar SEM rollback (o normal): update king_private.politica_xp set torneio_ativo = false;

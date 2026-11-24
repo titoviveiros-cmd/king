@@ -10,8 +10,8 @@ const sql = readFileSync(new URL("docs/xp-proporcional/migration-proposta.sql", 
 
 describe("migration-proposta.sql", () => {
   it("as bases das 4 modalidades de torneio são as da política", () => {
-    expect(sql).toContain(`p_formato = 'copa32' and p_humanos = 2 then ${P.base.torneio32_2h}`);
-    expect(sql).toContain(`p_formato = 'mini16' and p_humanos = 2 then ${P.base.torneio16_2h}`);
+    expect(sql).toContain(`p_formato = 'copa32' and p_humanos >= 2 then ${P.base.torneio32_2h}`);
+    expect(sql).toContain(`p_formato = 'mini16' and p_humanos >= 2 then ${P.base.torneio16_2h}`);
     expect(sql).toContain(`p_formato = 'copa32' and p_humanos = 1 then ${P.base.torneio32_1h}`);
     expect(sql).toContain(`p_formato = 'mini16' and p_humanos = 1 then ${P.base.torneio16_1h}`);
   });
@@ -28,9 +28,17 @@ describe("migration-proposta.sql", () => {
     expect(sql).toContain(`xp_delta between 0 and ${P.tetoPorTorneio}`);
   });
 
-  it("nasce DESLIGADA no banco e só aceita 1 ou 2 humanos", () => {
+  it("nasce DESLIGADA no banco (e a função recusa) e aceita de 1 a 32 humanos (D3: 2+ = uma faixa)", () => {
     expect(sql).toContain("torneio_ativo  boolean not null default false");
-    expect(sql).toContain("check (humanos in (1, 2))");
+    expect(sql).toContain("raise exception 'XP de torneio desligado'");
+    expect(sql).toContain("check (humanos between 1 and 32)");
+  });
+
+  it("idempotente por torneio e por conta; o servidor só EXECUTA", () => {
+    expect(sql).toContain("on conflict (id) do nothing");
+    expect(sql).toContain("create unique index xp_eventos_torneio_uma_vez on public.xp_eventos (torneio_id, player_id)");
+    expect(sql).toMatch(/grant execute on function king_private\.creditar_torneio_v1\([^)]*\) to king_server;/);
+    expect(sql).not.toMatch(/grant (select|insert|update|delete)[^;]*king_server/i);
   });
 
   it("a v2 da partida tradicional não muda: mesmo teto de 150 para 'partida_concluida'", () => {

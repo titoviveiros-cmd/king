@@ -8,6 +8,15 @@
 //   • torneio online: ZERO XP (KingRoom: `if (this.#torneio) return`);
 //   • jogo individual: ZERO XP (roda no aparelho; não há servidor que decida o resultado).
 //
+// ══ DECISÕES DO DONO (23/11/2026, rodada 2) — valores CANDIDATOS, não ativação ══
+//   D1 bases 320/280/250/220/100/50 · fatores 150/130/115/100/80/65/50 % (só os que a modalidade tem).
+//   D2 torneio com 1 humano permitido (atrás de `KING_TORNEIO_UM_HUMANO=1`, ver torneio/coordenador.ts).
+//   D3 3 ou mais humanos contam como "2 ou mais" (as modalidades `_2h` são "2+").
+//   D4 participação: última mesa jogada de verdade (≥ 60% das próprias jogadas, conectado no fim) e
+//      ≥ 50% das mesas em que foi escalado. Jogada automática não conta (`jogadasProprias`).
+//   D5 individual: base 50 prevista, mas DESATIVADO (`individualValidado = false`) — o resultado é do
+//      cliente. Ligar exige o jogo individual rodar no servidor: pendência registrada, não inventada.
+//
 // ══ A ORDEM OBRIGATÓRIA (do maior para o menor, com o MESMO desempenho) ══
 //   1. torneio 32 com 2 humanos   2. torneio 16 com 2 humanos   3. torneio 32 com 1 humano
 //   4. torneio 16 com 1 humano    5. partida tradicional com 2 humanos   6. jogo individual
@@ -55,6 +64,8 @@ export interface Politica {
   readonly fatorPct: Readonly<Record<Faixa, number>>;
   /** Teto por torneio, depois de tudo. */
   readonly tetoPorTorneio: number;
+  /** D5: o jogo individual só rende com resultado validado pelo SERVIDOR. Hoje não há: `false`. */
+  readonly individualValidado: boolean;
   /** Torneios creditados por conta por dia (Brasília) com XP cheio; dali em diante, ÷ `divisor`. */
   readonly torneiosCheiosPorDia: Readonly<{ doisHumanos: number; umHumano: number }>;
   readonly divisor: number;
@@ -71,7 +82,7 @@ export interface Politica {
  *   • teto 500 por torneio (folga sobre o máximo de 480);
  *   • anti-farm: 1 humano + bots é a modalidade mais repetível → 2 torneios cheios por dia (2 humanos: 3);
  *     dali em diante ÷4 — a mesma redução que a v2 aplica da 7ª partida em diante;
- *   • individual = 0: pagar XP ao jogo individual seria aceitar resultado do cliente. 0 mantém a ordem.
+ *   • individual: base 50 (D1), mas `individualValidado = false` (D5) — rende 0 até rodar no servidor.
  */
 export const POLITICA_PROVISORIA: Politica = Object.freeze({
   aprovada: false,
@@ -81,8 +92,9 @@ export const POLITICA_PROVISORIA: Politica = Object.freeze({
     torneio32_1h: 250,
     torneio16_1h: 220,
     tradicional_2h: 100,
-    individual: 0,
+    individual: 50,
   }),
+  individualValidado: false,
   fatorPct: Object.freeze({ 1: 150, 2: 130, 3: 115, 4: 100, semifinal: 80, quartas: 65, primeira_fase: 50 }),
   tetoPorTorneio: 500,
   torneiosCheiosPorDia: Object.freeze({ doisHumanos: 3, umHumano: 2 }),
@@ -90,7 +102,14 @@ export const POLITICA_PROVISORIA: Politica = Object.freeze({
 });
 
 /** Liga SÓ com as duas chaves: aprovação no código (dono) e `KING_XP_PROPORCIONAL=1` no ambiente. */
-export function politicaAtiva(p: Politica = POLITICA_PROVISORIA, env: Record<string, string | undefined> = process.env): boolean {
+let politicaEmUso: Politica = POLITICA_PROVISORIA;
+/** A política que o servidor consulta. Só testes trocam (`configurarPoliticaDeXp`). */
+export const politicaDeXpEmUso = (): Politica => politicaEmUso;
+/** Só para testes. */
+export function configurarPoliticaDeXp(p: Politica): void { politicaEmUso = p; }
+export function restaurarPoliticaDeXp(): void { politicaEmUso = POLITICA_PROVISORIA; }
+
+export function politicaAtiva(p: Politica = politicaEmUso, env: Record<string, string | undefined> = process.env): boolean {
   return p.aprovada === true && env.KING_XP_PROPORCIONAL === "1";
 }
 
@@ -110,9 +129,16 @@ export interface FatosDaPartida {
   capturouRei: boolean;
 }
 
-/** O XP de uma partida avulsa. Tradicional = `king_private.xp_da_regra_v2`; individual = 0. */
+/**
+ * O XP de uma partida avulsa. Tradicional = `king_private.xp_da_regra_v2`. Individual: base 50 × fator,
+ * ÷4 da 7ª do dia (sem a penalidade do Rei), e SÓ com `individualValidado` — hoje, sempre 0.
+ */
 export function xpDaPartida(m: "tradicional_2h" | "individual", f: FatosDaPartida, p: Politica = POLITICA_PROVISORIA): number {
-  if (m === "individual" || !f.participou || f.sobreposta) return 0;
+  if (!f.participou || f.sobreposta) return 0;
+  if (m === "individual") {
+    if (!p.individualValidado) return 0;
+    return Math.trunc(xpDaColocacao(m, f.posicao, p) / (f.anterioresNoDia >= 6 ? 4 : 1));
+  }
   const bruto = xpDaColocacao(m, f.posicao, p);
   const base = bruto - (f.capturouRei && bruto > 0 ? 60 : 0);
   return Math.trunc(base / (f.anterioresNoDia >= 6 ? 4 : 1));
@@ -120,11 +146,11 @@ export function xpDaPartida(m: "tradicional_2h" | "individual", f: FatosDaPartid
 
 // ─────────────────────────────── o torneio ───────────────────────────────
 
-/** A modalidade pelo formato e pelos humanos do elenco fechado. 3+ humanos: sem categoria aprovada → `null`. */
+/** A modalidade pelo formato e pelos humanos do elenco fechado (D3: 3 ou mais contam como "2 ou mais"). */
 export function modalidadeDoTorneio(formato: "mini16" | "copa32", humanos: number): ModalidadeDeTorneio | null {
-  if (humanos === 2) return formato === "copa32" ? "torneio32_2h" : "torneio16_2h";
-  if (humanos === 1) return formato === "copa32" ? "torneio32_1h" : "torneio16_1h";
-  return null;
+  if (!Number.isInteger(humanos) || humanos < 1) return null;
+  if (humanos >= 2) return formato === "copa32" ? "torneio32_2h" : "torneio16_2h";
+  return formato === "copa32" ? "torneio32_1h" : "torneio16_1h";
 }
 
 export interface FatosDoTorneioParaXp {
@@ -183,6 +209,12 @@ export function xpDoTorneio(f: FatosDoTorneioParaXp, p: Politica = POLITICA_PROV
  */
 export function violacoesDaOrdem(p: Politica = POLITICA_PROVISORIA): string[] {
   const erros: string[] = [];
+  // O individual entra COMO SE estivesse validado: a ordem tem de valer também no dia em que ligar.
+  const comIndividual: Politica = { ...p, individualValidado: true };
+  const individual = (faixa: Faixa, reduzido: boolean) => {
+    const pos: Colocacao = typeof faixa === "number" ? faixa : 4;
+    return xpDaPartida("individual", { posicao: pos, participou: true, sobreposta: false, anterioresNoDia: reduzido ? 6 : 0, capturouRei: false }, comIndividual);
+  };
   const tradicional = (faixa: Faixa, reduzido: boolean) => {
     const pos: Colocacao = typeof faixa === "number" ? faixa : 4;
     return xpDaPartida("tradicional_2h", { posicao: pos, participou: true, sobreposta: false, anterioresNoDia: reduzido ? 6 : 0, capturouRei: false }, p);
@@ -194,7 +226,7 @@ export function violacoesDaOrdem(p: Politica = POLITICA_PROVISORIA): string[] {
   for (const faixa of FAIXAS) {
     for (const reduzido of [false, true]) {
       const valores = ORDEM_OBRIGATORIA.map((m) =>
-        m === "tradicional_2h" ? tradicional(faixa, reduzido) : m === "individual" ? 0 : torneio(m, faixa, reduzido));
+        m === "tradicional_2h" ? tradicional(faixa, reduzido) : m === "individual" ? individual(faixa, reduzido) : torneio(m, faixa, reduzido));
       for (let i = 0; i + 1 < valores.length; i++) {
         if (!(valores[i] > valores[i + 1])) {
           erros.push(`${String(faixa)}${reduzido ? " (reduzido)" : ""}: ${ORDEM_OBRIGATORIA[i]}=${valores[i]} não é > ${ORDEM_OBRIGATORIA[i + 1]}=${valores[i + 1]}`);

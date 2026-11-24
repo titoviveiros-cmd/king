@@ -47,9 +47,9 @@ describe("a ordem obrigatória", () => {
       xpDoTorneio(campeao32({ modalidade: "torneio32_1h" })).liquido,
       xpDoTorneio(campeao16({ modalidade: "torneio16_1h" })).liquido,
       xpDaPartida("tradicional_2h", P(1)),
-      xpDaPartida("individual", P(1)),
+      xpDaPartida("individual", P(1), { ...POLITICA_PROVISORIA, individualValidado: true }),
     ];
-    expect(valores).toEqual([480, 420, 375, 330, 150, 0]);
+    expect(valores).toEqual([480, 420, 375, 330, 150, 75]);
   });
 
   it("o verificador PEGA uma política que inverte ou empata dois degraus", () => {
@@ -79,8 +79,16 @@ describe("a partida tradicional continua sendo a v2 (base 100)", () => {
     expect(sql).toContain("case when p_anteriores_no_dia >= 6 then 4 else 1 end");
   });
 
-  it("o jogo individual não rende XP: roda no aparelho, sem servidor que decida o resultado", () => {
+  it("D5 — jogo individual: base 50 prevista, mas DESATIVADO (resultado do cliente) → 0", () => {
+    expect(POLITICA_PROVISORIA.base.individual).toBe(50);
+    expect(POLITICA_PROVISORIA.individualValidado).toBe(false);
     for (const p of [1, 2, 3, 4] as const) expect(xpDaPartida("individual", P(p))).toBe(0);
+  });
+
+  it("D5 — no dia em que for validado pelo servidor: 75/65/57/50, sempre abaixo da tradicional", () => {
+    const validado = { ...POLITICA_PROVISORIA, individualValidado: true };
+    expect([1, 2, 3, 4].map((p) => xpDaPartida("individual", P(p as 1), validado))).toEqual([75, 65, 57, 50]);
+    expect(xpDaPartida("individual", P(4, { anterioresNoDia: 6 }), validado)).toBe(12);
   });
 });
 
@@ -111,10 +119,12 @@ describe("o torneio", () => {
     }
   });
 
-  it("3+ humanos: sem categoria aprovada → zero (decisão do dono)", () => {
-    expect(modalidadeDoTorneio("copa32", 3)).toBeNull();
+  it("D3 — 3 ou mais humanos contam como \"2 ou mais\"; 1 humano tem modalidade própria; 0 humanos, nenhuma", () => {
+    expect(modalidadeDoTorneio("copa32", 3)).toBe("torneio32_2h");
+    expect(modalidadeDoTorneio("mini16", 16)).toBe("torneio16_2h");
     expect(modalidadeDoTorneio("copa32", 2)).toBe("torneio32_2h");
     expect(modalidadeDoTorneio("mini16", 1)).toBe("torneio16_1h");
+    expect(modalidadeDoTorneio("mini16", 0)).toBeNull();
     expect(xpDoTorneio(campeao32({ modalidade: null }))).toMatchObject({ liquido: 0, motivoZero: "sem_modalidade" });
   });
 
@@ -154,12 +164,11 @@ describe("desligada por padrão", () => {
     expect(politicaAtiva(aprovada, { KING_XP_PROPORCIONAL: "1" })).toBe(true);
   });
 
-  it("nada do jogo chama a política: torneio segue com zero XP e a tradicional segue no banco", () => {
+  it("a mesa de torneio continua SEM crédito de partida; o torneio só credita com a política ligada", () => {
     const kingRoom = readFileSync(new URL("../rooms/KingRoom.ts", import.meta.url), "utf8");
     expect(kingRoom).toContain("if (this.#torneio) return this.#reportarAoTorneio();");
     expect(kingRoom).not.toContain("politicaDeXp");
     const torneioRoom = readFileSync(new URL("../rooms/TorneioRoom.ts", import.meta.url), "utf8");
-    expect(torneioRoom).not.toContain("politicaDeXp");
-    expect(torneioRoom).not.toContain("xpDoTorneio");
+    expect(torneioRoom).toMatch(/#creditarSeLigado\(\): void \{\s*if \(!politicaAtiva\(\)\) return;/);
   });
 });

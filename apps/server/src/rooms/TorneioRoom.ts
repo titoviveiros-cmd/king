@@ -32,6 +32,9 @@ import {
 } from "../torneio/coordenador.js";
 import { armazemEmUso } from "../torneio/armazem.js";
 import { depositarMesa } from "../torneio/mesasDoTorneio.js";
+import { creditoDoTorneio } from "../torneio/xpDoTorneio.js";
+import { politicaAtiva } from "../progresso/politicaDeXp.js";
+import { progressoEmUso } from "../progresso/servico.js";
 import { SALA_KING } from "./nomesDasSalas.js";
 import { ehFormato } from "@king/engine";
 
@@ -271,6 +274,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       } else if (this.#t.status === "encerrado" || this.#t.status === "interrompido") {
         // A chave final fica visível só pelo que resta da retenção.
         this.#encerrando = true;
+        // Reinício depois do fim: o crédito é reenviado (idempotente no banco por torneio + conta).
+        this.#creditarSeLigado();
         const resta = (this.#t.encerradoEm ?? Date.now()) + CAPACIDADE_DO_SERVIDOR.retencaoAposFimMs - Date.now();
         this.clock.setTimeout(() => this.#encerrarDeVez(), Math.max(1_000, resta));
       }
@@ -476,7 +481,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
           const p = t.participantes[id];
           return { playerId: p.humano ? p.playerId : null, nick: p.nome, avatar: p.avatar };
         }),
-        aoTerminar: (r) => this.#registrar(m.id, chave, r.partidaId, r.fatos),
+        aoTerminar: (r) => this.#registrar(m.id, chave, r.partidaId, r.fatos, r.participacao),
         aoPerder: () => this.#mesaPerdida(m.id, chave),
       });
       const sala = await matchMaker.createRoom(SALA_KING, { mesaDoTorneio: bilhete });
@@ -514,9 +519,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   }
 
   /** O ÚNICO caminho de um resultado para dentro do torneio. Quem chama é a sala que jogou (ou o motor). */
-  #registrar(mesaId: string, chave: string, partidaId: string, fatos: FatosDaMesa): void {
+  #registrar(mesaId: string, chave: string, partidaId: string, fatos: FatosDaMesa, participacao?: boolean[]): void {
     if (!this.#vivo) return;
-    const r = registrarResultado(this.#t, { mesaId, chave, partidaId, fatos, agora: Date.now() });
+    const r = registrarResultado(this.#t, { mesaId, chave, partidaId, fatos, agora: Date.now(), participacao });
     if (r.efeito !== "registrado") {
       if (r.efeito !== "duplicado") console.warn(`[torneio] resultado da mesa ${mesaId} recusado: ${r.efeito}`);
       return;
@@ -554,12 +559,29 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   #aoTerminar(): void {
     this.#encerrando = true;
     this.#salvar();
+    this.#creditarSeLigado();
     this.#refletir();
     for (const roomId of this.#salasDasMesas.values()) void matchMaker.getLocalRoomById(roomId)?.disconnect();
     this.#salasDasMesas.clear();
     // A chave final fica visível por um tempo; depois a sala some (e o arquivo com ela).
     this.autoDispose = true;
     this.clock.setTimeout(() => this.#encerrarDeVez(), CAPACIDADE_DO_SERVIDOR.retencaoAposFimMs);
+  }
+
+  /**
+   * XP DO TORNEIO — SÓ com a política de XP por modalidade LIGADA (aprovada no código + variável no
+   * servidor) e SÓ com o fim oficial coerente (`creditoDoTorneio` devolve `null` para interrompido,
+   * expirado ou incoerente). Desligada — o padrão —, nada acontece: torneio continua com zero XP.
+   * Nunca derruba a sala: qualquer falha fica no registrador (outbox de torneios + reenvio).
+   */
+  #creditarSeLigado(): void {
+    if (!politicaAtiva()) return;
+    try {
+      const c = creditoDoTorneio(this.#t);
+      if (c) progressoEmUso().torneioEncerrado?.(c);
+    } catch (e) {
+      console.error(`[torneio] crédito do torneio não enviado (${(e as Error)?.name ?? "erro"})`);
+    }
   }
 
   /** De minuto em minuto: lobby esquecido e torneio além do teto são encerrados — honestamente. */

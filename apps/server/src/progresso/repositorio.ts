@@ -19,6 +19,7 @@
 // é para ela que vai todo resultado SEM o fato (o outbox gravado antes desta entrega). Banco ainda sem a
 // v2 responde 42883 (função inexistente): o crédito é repetido na v1, pela regra antiga, e o jogo segue —
 // o banco é quem diz qual regra conhece, e grava a versão usada em `partidas.versao_regra`.
+import type { CreditoDoTorneio } from "./creditoDoTorneio.js";
 import pg from "pg";
 import { mascarar, type LancamentoConfirmado, type ResultadoDaPartida } from "./tipos.js";
 
@@ -36,7 +37,21 @@ export interface RepositorioDeProgresso {
    * o PRAZO (720 h) e a decisão são do banco.
    */
   expurgarLapides(marcador: string, protegidas: string[]): Promise<BalancoDasLapides>;
+  /**
+   * O crédito de um TORNEIO (política por modalidade). Opcional: só existe com a migration aplicada e a
+   * política ligada. O XP é calculado no banco; o servidor manda os fatos.
+   */
+  creditarTorneio?(c: CreditoDoTorneio): Promise<{ playerId: string; xpDelta: number; novo: boolean }[]>;
   encerrar(): Promise<void>;
+}
+
+/** A porta do crédito de torneio (migration proposta em docs/xp-proporcional — ainda NÃO aplicada). */
+export const CHAMADA_DE_CREDITO_DO_TORNEIO =
+  "select player_id, xp_delta, novo from king_private.creditar_torneio_v1(" +
+  "$1::uuid, $2::text, $3::smallint, $4::timestamptz, $5::jsonb)";
+
+export function parametrosDoCreditoDoTorneio(c: CreditoDoTorneio): unknown[] {
+  return [c.torneioId, c.formato, c.humanos, c.encerradoEm, JSON.stringify(c.contas)];
 }
 
 export interface BalancoDasLapides {
@@ -147,6 +162,11 @@ export function repositorioPg(origem: { connectionString: string; ca: string } |
   return {
     async sondar() {
       await pool.query("select 1");
+    },
+    async creditarTorneio(c) {
+      const { rows } = await pool.query(CHAMADA_DE_CREDITO_DO_TORNEIO, parametrosDoCreditoDoTorneio(c));
+      return (rows as { player_id: string; xp_delta: number; novo: boolean }[])
+        .map((r) => ({ playerId: r.player_id, xpDelta: r.xp_delta, novo: r.novo }));
     },
     async creditar(r) {
       const placares = parametrosDosPlacares(r);
