@@ -1,10 +1,22 @@
--- PROPOSTA — NÃO APLICAR. XP do torneio online (política por modalidade), decisões D1–D5 de 23/11/2026.
+-- XP DE TORNEIO — APLICAR. COLAR ESTE ARQUIVO INTEIRO NO SQL EDITOR E RODAR UMA VEZ (com autorização).
 --
--- Fora de supabase/migrations DE PROPÓSITO: nenhum `db push` a leva. NÃO aplicada em ambiente compartilhado.
--- TESTADA em PostgreSQL 17 REAL descartável: `npm run test:xp-torneio-sql` (19/19, scripts/testar-xp-torneio-sql.mjs). Os números repetem POLITICA_PROVISORIA de
--- apps/server/src/progresso/politicaDeXp.ts — politicaDeXp.migration.test.ts confere a igualdade textual.
--- Antes de virar migration: valores aprovados, teste num Postgres DESCARTÁVEL (aplicar, creditar,
--- recreditar, concorrência, rollback) e autorização expressa para produção.
+-- ARQUIVO GERADO por scripts/montar-rollout-xp-torneio.mjs — não editar à mão.
+-- Migração dentro dele, com o texto idêntico ao do repositório:
+--   supabase/migrations/20261124120000_xp_torneio.sql  sha256 1b004f73c89ca3a7d6dcb01c12b2d775cb12e533d3adbc6b2321a69fb5a6defe
+--
+-- Antes: supabase/rollout/xp-torneio-checkpoint-1-antes.sql (VEREDITO = true).
+-- Depois: supabase/rollout/xp-torneio-checkpoint-3-depois.sql (VEREDITO = true).
+-- A política NASCE DESLIGADA. Ligar é outro passo: xp-torneio-ativar.sql.
+
+begin;
+
+-- XP DO TORNEIO ONLINE — política por modalidade (PR #20). Valores-base APROVADOS pelo dono em 24/11/2026:
+--   320 / 280 / 250 / 220 / 100 / 50 (torneio 32·2+, 16·2+, 32·1, 16·1, tradicional, individual).
+--
+-- NASCE DESLIGADA: king_private.politica_xp.torneio_ativo = false. Com ela desligada, creditar_torneio_v1
+-- RECUSA (55000) e nada é gravado. Aplicar SÓ pelo rollout (supabase/rollout/xp-torneio-aplicar.sql, uma
+-- transação, com conferências) e SÓ com autorização expressa. Rollback: supabase/rollback/20261124120000_xp_torneio_rollback.sql.
+-- Testada em PostgreSQL 17 real descartável: npm run test:xp-torneio-sql (scripts/testar-xp-torneio-sql.mjs).
 --
 -- DESENHO (o mesmo da v2):
 --   • o servidor manda FATOS por conta (mesas: fase, posição oficial, participação da sala); o banco
@@ -18,7 +30,6 @@
 --     `king_private.politica_xp.torneio_ativo` (padrão FALSE). Com o padrão, a função RECUSA.
 --   • A v2 (partida tradicional) não muda: mesmo teto 150, mesmo motivo, mesma função.
 
-begin;
 
 create table king_private.politica_xp (
   id             boolean primary key default true check (id),
@@ -222,19 +233,27 @@ revoke all on function king_private.xp_do_torneio_v1(text, smallint, jsonb, inte
 revoke all on function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb) from public, anon, authenticated;
 grant execute on function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb) to king_server;
 
-commit;
 
--- ROLLBACK (só se NENHUM crédito de torneio tiver sido gravado; com créditos, a decisão é do dono):
---   begin;
---   revoke execute on function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb) from king_server;
---   drop function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb);
---   drop function king_private.xp_do_torneio_v1(text, smallint, jsonb, integer);
---   drop index public.xp_eventos_torneio_uma_vez;
---   alter table public.xp_eventos drop constraint xp_eventos_delta, drop constraint xp_eventos_origem, drop constraint xp_eventos_motivo;
---   alter table public.xp_eventos add constraint xp_eventos_motivo check (motivo in ('partida_concluida'));
---   alter table public.xp_eventos add constraint xp_eventos_delta check (xp_delta between 0 and 150);
---   alter table public.xp_eventos drop column torneio_id;
---   alter table public.xp_eventos alter column partida_id set not null;
---   drop table king_private.torneios; drop table king_private.politica_xp;
---   commit;
--- Desligar SEM rollback (o normal): update king_private.politica_xp set torneio_ativo = false;
+do $conferencias$
+begin
+  if (select torneio_ativo from king_private.politica_xp where id) then
+    raise exception 'xp-torneio: a política nasceu LIGADA — abortado';
+  end if;
+  if not has_function_privilege('king_server', 'king_private.creditar_torneio_v1(uuid,text,smallint,timestamptz,jsonb)', 'execute') then
+    raise exception 'xp-torneio: king_server sem EXECUTE na função de crédito — abortado';
+  end if;
+  if has_function_privilege('authenticated', 'king_private.creditar_torneio_v1(uuid,text,smallint,timestamptz,jsonb)', 'execute')
+     or has_function_privilege('anon', 'king_private.creditar_torneio_v1(uuid,text,smallint,timestamptz,jsonb)', 'execute') then
+    raise exception 'xp-torneio: cliente com EXECUTE na função de crédito — abortado';
+  end if;
+  if has_table_privilege('king_server', 'king_private.torneios', 'select') then
+    raise exception 'xp-torneio: king_server lê king_private.torneios — abortado';
+  end if;
+  if not (select prosecdef from pg_proc where oid = 'king_private.creditar_torneio_v1(uuid,text,smallint,timestamptz,jsonb)'::regprocedure) then
+    raise exception 'xp-torneio: a função de crédito não é SECURITY DEFINER — abortado';
+  end if;
+  raise notice 'xp-torneio: aplicado e conferido (política DESLIGADA)';
+end
+$conferencias$;
+
+commit;

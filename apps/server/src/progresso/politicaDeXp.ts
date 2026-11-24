@@ -35,7 +35,7 @@
 // mesma colocação. Pela colocação final, não quebra.
 //
 // O banco continua sendo a autoridade do crédito: este módulo é a ESPECIFICAÇÃO executável (e testada)
-// que a função SQL proposta repete (docs/xp-proporcional/migration-proposta.sql). Nenhum valor vem do
+// que a função SQL proposta repete (supabase/migrations/20261124120000_xp_torneio.sql). Nenhum valor vem do
 // cliente: só fatos que o servidor decidiu (posição em cada mesa, participação, fim oficial).
 
 /** As seis modalidades, na ORDEM OBRIGATÓRIA (índice 0 = a que mais rende). */
@@ -56,7 +56,10 @@ export type Faixa = Colocacao | "semifinal" | "quartas" | "primeira_fase";
 export const FAIXAS: readonly Faixa[] = [1, 2, 3, 4, "semifinal", "quartas", "primeira_fase"];
 
 export interface Politica {
-  /** Só o dono aprova. Com `false`, a política não liga — nem com a variável de ambiente. */
+  /**
+   * ATIVAÇÃO autorizada pelo dono (chave do CÓDIGO). Os VALORES foram aprovados em 24/11/2026; a ATIVAÇÃO
+   * não — é outra autorização. Com `false`, a política não liga, nem com a variável de ambiente.
+   */
   readonly aprovada: boolean;
   /** Base de cada modalidade (100 = a partida tradicional de hoje). */
   readonly base: Readonly<Record<Modalidade, number>>;
@@ -72,7 +75,8 @@ export interface Politica {
 }
 
 /**
- * VALORES PROVISÓRIOS — NÃO APROVADOS. Justificativa (economia atual: vitória tradicional = 150 XP;
+ * VALORES-BASE APROVADOS PELO DONO em 24/11/2026: 320 / 280 / 250 / 220 / 100 / 50. ATIVAÇÃO: NÃO autorizada
+ * (`aprovada: false`). Justificativa (economia atual: vitória tradicional = 150 XP;
  * nível n começa em 25·(n−1)·(n+2) XP, ex.: nível 10 = 2.700):
  *   • tradicional: base 100, fatores 150/130/115/100 — é a v2 exata, ninguém perde nada;
  *   • torneios: 16/1h 220 · 32/1h 250 · 16/2h 280 · 32/2h 320 — o campeão da Copa com 2 humanos leva

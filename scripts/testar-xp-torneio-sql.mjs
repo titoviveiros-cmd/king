@@ -3,7 +3,7 @@
 // Sobe um Postgres 17 embutido (`embedded-postgres`, devDependency do projeto) num diretório temporário FORA
 // do repositório, ouvindo só em 127.0.0.1 numa porta livre, aplica o bootstrap que emula o mínimo do Supabase,
 // TODAS as migrações reais do progresso até a v2 (Entrega C), e por cima a proposta
-// docs/xp-proporcional/migration-proposta.sql — aplicada por um papel NÃO superusuário (`supa_postgres`,
+// supabase/migrations/20261124120000_xp_torneio.sql (e o PACOTE de supabase/rollout/xp-torneio-*.sql) — aplicada por um papel NÃO superusuário (`supa_postgres`,
 // membro do dono), como o `postgres` do SQL Editor. Cada teste roda num banco próprio, clonado do modelo.
 // Contas e XP são SINTÉTICOS. Ao terminar, o banco é destruído. Nada aqui toca Supabase, VPS ou Production.
 //
@@ -30,14 +30,26 @@ const ANTES = [
 const V2 = ler("supabase/migrations/20261121120000_xp_penalidade_rei.sql");
 /** Prova RED: KING_MUTACAO_SQL={"de":"…","para":"…"} troca um trecho da proposta EM MEMÓRIA (o arquivo não muda). */
 const MUTACOES = process.env.KING_MUTACAO_SQL ? [JSON.parse(process.env.KING_MUTACAO_SQL)].flat() : [];
-const PROPOSTA_ORIGINAL = ler("docs/xp-proporcional/migration-proposta.sql");
+const PROPOSTA_ORIGINAL = ler("supabase/migrations/20261124120000_xp_torneio.sql");
 const PROPOSTA = MUTACOES.reduce((texto, m) => {
   if (texto.split(m.de).length !== 2) throw new Error("mutação: trecho não encontrado exatamente 1 vez: " + m.de.slice(0, 50));
   return texto.split(m.de).join(m.para);
 }, PROPOSTA_ORIGINAL);
-/** O rollback documentado no fim da proposta (linhas "--   ..." entre "-- ROLLBACK" e "-- Desligar"). */
-const ROLLBACK = PROPOSTA.slice(PROPOSTA.indexOf("-- ROLLBACK"), PROPOSTA.indexOf("-- Desligar")).split("\n")
-  .filter((l) => l.startsWith("--   ")).map((l) => l.slice(5)).join("\n");
+const ROLLBACK = ler("supabase/rollback/20261124120000_xp_torneio_rollback.sql");
+/** O PACOTE de implantação (supabase/rollout/xp-torneio-*.sql), testado como o dono vai usar. */
+const ROLLOUT = {
+  antes: ler("supabase/rollout/xp-torneio-checkpoint-1-antes.sql"),
+  aplicar: ler("supabase/rollout/xp-torneio-aplicar.sql"),
+  depois: ler("supabase/rollout/xp-torneio-checkpoint-3-depois.sql"),
+  ativar: ler("supabase/rollout/xp-torneio-ativar.sql"),
+  desativar: ler("supabase/rollout/xp-torneio-desativar.sql"),
+  auditoria: ler("supabase/rollout/xp-torneio-auditoria.sql"),
+};
+/** Roda um checkpoint/auditoria numa transação SÓ DE LEITURA (prova que não grava nada). */
+async function soLeitura(c, sql) {
+  await c.query("begin transaction read only");
+  try { return (await c.query(sql)).rows; } finally { await c.query("rollback"); }
+}
 
 const afirmar = (cond, msg) => { if (!cond) throw new Error(msg); };
 const igual = (a, b, msg) => afirmar(JSON.stringify(a) === JSON.stringify(b), `${msg}: esperava ${JSON.stringify(b)}, veio ${JSON.stringify(a)}`);
@@ -400,15 +412,22 @@ const TESTES = [
     await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { formato: "mini64" }), "22023", "formato");
     igual(Number((await b.admin.query("select count(*)::int n from king_private.torneios")).rows[0].n), 0, "nada gravado");
   } },
-  { id: "T18", nome: "ROLLBACK: sem créditos, volta ao esquema da v2 e a v2 segue creditando; com créditos, recusa sem perder nada", fn: async (b) => {
-    // com crédito de torneio gravado: o rollback reprova inteiro (transação) e os dados ficam
+  { id: "T18", nome: "ROLLBACK sem perda: com créditos, preserva XP, desliga e revoga o servidor; sem créditos, volta à v2", fn: async (b) => {
+    // com crédito de torneio gravado: nada é apagado — desliga, revoga a porta do servidor, XP fica
     await b.ligar();
     const s = await b.servidor();
     const [a] = await b.jogadores(1);
     await creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { humanos: 1 });
     const sup = await b.supabase();
-    await reprova(sup.query(ROLLBACK), null, "rollback com créditos");
+    await sup.query(ROLLBACK);
     igual(await total(b.admin, a), 330, "saldo intacto");
+    igual(await divergentes(b.admin), 0, "livro íntegro");
+    const depois = (await b.admin.query(`select (select torneio_ativo from king_private.politica_xp) as ativo,
+      has_function_privilege('king_server', 'king_private.creditar_torneio_v1(uuid,text,smallint,timestamptz,jsonb)', 'execute') as srv,
+      (select count(*) from public.xp_eventos where motivo = 'torneio_concluido')::int as creditos`)).rows[0];
+    igual(depois, { ativo: false, srv: false, creditos: 1 }, "desligada, porta revogada, crédito preservado");
+    await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { humanos: 1 }), "42501", "servidor não credita mais");
+    await sup.query(ROLLBACK); // rodar de novo é inofensivo
     // sem créditos (banco novo): aplica
     const b2 = await banco();
     try {
@@ -424,6 +443,52 @@ const TESTES = [
         JSON.stringify([{ player_id: x, posicao: 2, participou: true, capturou_rei: false }, { player_id: y, posicao: 4, participou: true, capturou_rei: false }])])).rows;
       igual([xpDe(linhas, x), xpDe(linhas, y)], [130, 100], "v2 depois do rollback");
     } finally { await b2.fechar(); }
+  } },
+  { id: "T20", nome: "PACOTE — checkpoint 1 (só leitura): GO no banco de hoje (v2), NO-GO se o torneio já estiver aplicado", modelo: "modelo_v2", fn: async (b) => {
+    const r = await soLeitura(b.admin, ROLLOUT.antes);
+    afirmar(r.every((x) => x.ok === true), `checkpoint 1 no banco de hoje: ${JSON.stringify(r.filter((x) => !x.ok))}`);
+    const b2 = await banco("modelo");
+    try {
+      const r2 = await soLeitura(b2.admin, ROLLOUT.antes);
+      igual(r2.find((x) => x.verificacao === "VEREDITO").ok, false, "VEREDITO com o torneio já aplicado");
+    } finally { await b2.fechar(); }
+  } },
+  { id: "T21", nome: "PACOTE — aplicar.sql (gerado) por papel sem superusuário: aplica, conferências passam, checkpoint 3 = GO; colar de novo é recusado sem estrago", modelo: "modelo_v2", fn: async (b) => {
+    const sup = await b.supabase();
+    await sup.query(ROLLOUT.aplicar);
+    const r = await soLeitura(b.admin, ROLLOUT.depois);
+    afirmar(r.every((x) => x.ok === true), `checkpoint 3: ${JSON.stringify(r.filter((x) => !x.ok))}`);
+    await reprova(sup.query(ROLLOUT.aplicar), null, "segunda aplicação");
+    const r2 = await soLeitura(b.admin, ROLLOUT.depois);
+    afirmar(r2.every((x) => x.ok === true), "estado intacto depois da segunda tentativa");
+  } },
+  { id: "T22", nome: "PACOTE — ativar libera o crédito; desativar (emergência) recusa o próximo na hora e não apaga nada", fn: async (b) => {
+    const sup = await b.supabase();
+    const s = await b.servidor();
+    const [a] = await b.jogadores(1);
+    igual((await sup.query(ROLLOUT.ativar)).rows[0].torneio_ativo, true, "ativado");
+    await creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { humanos: 1 });
+    igual((await sup.query(ROLLOUT.desativar)).rows[0].torneio_ativo, false, "desativado");
+    await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { humanos: 1 }), "55000", "crédito depois de desativar");
+    igual(await total(b.admin, a), 330, "o XP já ganho fica");
+  } },
+  { id: "T23", nome: "PACOTE — auditoria (só leitura): sem alerta no normal; acusa saldo divergente plantado", fn: async (b) => {
+    await b.ligar();
+    const s = await b.servidor();
+    const [a, c] = await b.jogadores(2);
+    await creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }, { player_id: c, mesas: [mesa(0, 3)] }]);
+    const r = await soLeitura(b.admin, ROLLOUT.auditoria);
+    afirmar(r.every((x) => x.alerta === false), `alerta no normal: ${JSON.stringify(r.filter((x) => x.alerta))}`);
+    igual(r.find((x) => x.item === "XP total de torneio").valor, "560", "XP total");
+    await b.admin.query("update public.progresso set xp_total = xp_total + 1 where player_id = $1", [a]);
+    const r2 = await soLeitura(b.admin, ROLLOUT.auditoria);
+    igual(r2.find((x) => x.item === "saldos divergentes do livro"), { item: "saldos divergentes do livro", valor: "1", alerta: true }, "divergência detectada");
+  } },
+  { id: "T24", nome: "PACOTE — rollback no banco que NUNCA teve o torneio: inofensivo (nada a fazer)", modelo: "modelo_v2", fn: async (b) => {
+    const sup = await b.supabase();
+    await sup.query(ROLLBACK);
+    const r = await soLeitura(b.admin, ROLLOUT.antes);
+    afirmar(r.every((x) => x.ok === true), "banco de hoje intacto");
   } },
   { id: "T19", nome: "a PORTA DO SERVIDOR compilado (CHAMADA_DE_CREDITO_DO_TORNEIO + parâmetros) funciona contra a função real", fn: async (b) => {
     const { CHAMADA_DE_CREDITO_DO_TORNEIO, parametrosDoCreditoDoTorneio } = await import(new URL("apps/server/dist/progresso/repositorio.js", RAIZ).href);
@@ -456,9 +521,10 @@ async function main() {
   await adm.end();
   console.log(`PostgreSQL ${versao} descartável · escuta: ${escuta} · porta ${PORTA} · dir temporário fora do repo`);
   await criarModelo("modelo");
-  console.log("modelo: bootstrap + 6 migrações + v2 (supa_postgres) + PROPOSTA (supa_postgres) aplicados");
+  await criarModelo("modelo_v2", { proposta: false });
+  console.log("modelos: 'modelo' (bootstrap + 6 migrações + v2 + XP de torneio, por supa_postgres) e 'modelo_v2' (o banco de hoje)");
   for (const t of TESTES) {
-    const b = await banco();
+    const b = await banco(t.modelo ?? "modelo");
     try { await t.fn(b); console.log(`  ok  ${t.id} ${t.nome}`); } catch (e) { falhou = true; console.error(`  XX  ${t.id} ${t.nome}\n      ${e.message}`); }
     finally { await b.fechar(); }
   }

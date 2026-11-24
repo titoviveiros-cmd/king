@@ -46,7 +46,7 @@ XP = base da modalidade × fator da colocação final ÷ 100. O fator é comum a
 | Porta `creditarTorneio` no repositório (`creditar_torneio_v1`) | feita; a função **não existe** no banco ainda |
 | D2: 1 humano (servidor + lobby web) | feito, atrás das flags, desligado |
 
-## 4. Migration (`migration-proposta.sql`) — TESTADA em PostgreSQL REAL descartável, NÃO aplicada em ambiente nenhum
+## 4. Migration (`supabase/migrations/20261124120000_xp_torneio.sql`) — TESTADA em PostgreSQL REAL descartável, NÃO aplicada em ambiente nenhum
 - **Ambiente de teste (rodada 3, 23/11/2026):** PostgreSQL **17.10** embutido (`embedded-postgres`, devDependency do projeto).
   - Escuta só em `localhost`; diretório temporário fora do repositório, destruído no fim.
   - Esquema montado com o bootstrap que emula o Supabase, as 6 migrações reais do progresso e a v2.
