@@ -96,6 +96,16 @@ jobs:
       - name: Servidor compilado sobe e responde (smoke test)
         run: npm run smoke:server
 
+      # XP DE TORNEIO (PR #20): a migração e o PACOTE de implantação contra um PostgreSQL 17 REAL,
+      # descartável (embedded-postgres, devDependency), só em localhost, num diretório temporário
+      # destruído no fim. Nenhum segredo, nenhum banco compartilhado. O arquivo de aplicação gerado
+      # precisa conferir com a migração antes.
+      - name: XP de torneio — rollout confere com a migração
+        run: node scripts/montar-rollout-xp-torneio.mjs --conferir
+
+      - name: XP de torneio — PostgreSQL real descartável (migração + pacote)
+        run: node scripts/testar-xp-torneio-sql.mjs
+
   e2e:
     name: e2e — ${{ matrix.nome }}
     needs: mudancas

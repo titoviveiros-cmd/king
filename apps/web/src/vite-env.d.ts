@@ -12,6 +12,8 @@ interface ImportMetaEnv {
   readonly VITE_KING_AMBIENTE?: string;
   /** `test` marca todo evento deste build como tráfego de teste (builds de e2e). */
   readonly VITE_KING_TRAFEGO?: string;
+  /** `1` = o lobby do torneio online aceita iniciar com UM humano (D2). O servidor confere de novo. */
+  readonly VITE_KING_TORNEIO_UM_HUMANO?: string;
 }
 
 /** O `VERCEL_ENV` do momento do build (ver `vite.config.ts`). Vazio fora da Vercel. */

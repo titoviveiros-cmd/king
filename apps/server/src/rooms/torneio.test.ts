@@ -14,6 +14,8 @@ import { classificar } from "@king/engine";
 import { configurarVerificador, restaurarVerificador } from "../auth/identidade.js";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { configurarProgresso, restaurarProgresso } from "../progresso/servico.js";
+import { configurarPoliticaDeXp, POLITICA_PROVISORIA, restaurarPoliticaDeXp, xpDoTorneio } from "../progresso/politicaDeXp.js";
+import { creditoValido, type CreditoDoTorneio } from "../progresso/creditoDoTorneio.js";
 import { servidor } from "../app.js";
 import { PROTOCOL_VERSION } from "../protocol/index.js";
 import {
@@ -28,6 +30,8 @@ import { Participante, ate, criarEmissor, lerEstado, type ClienteSdk, type Emiss
 let emissor: Emissor;
 let colyseus: ColyseusTestServer;
 const creditos: unknown[] = [];
+/** Créditos de TORNEIO (política por modalidade): só caem aqui com a política LIGADA. */
+const torneios: CreditoDoTorneio[] = [];
 
 beforeAll(async () => {
   emissor = await criarEmissor();
@@ -46,10 +50,14 @@ beforeEach(() => {
     cortesiaDoBot: 1, chegadaNaMesaDoTorneio: 3_000, descarteDaMesaDoTorneio: 100,
   });
   creditos.length = 0;
+  torneios.length = 0;
   // XP: qualquer crédito pedido por uma mesa de torneio cai aqui — e o teste exige que nada caia.
-  configurarProgresso({ estado: "closed", partidaEncerrada: (p) => { creditos.push(p); } });
+  configurarProgresso({ estado: "closed", partidaEncerrada: (p) => { creditos.push(p); }, torneioEncerrado: (c) => { torneios.push(c); } });
 });
 afterEach(async () => {
+  restaurarPoliticaDeXp();
+  delete process.env.KING_XP_PROPORCIONAL;
+  delete process.env.KING_TORNEIO_UM_HUMANO;
   restaurarTempos();
   restaurarProgresso();
   restaurarCapacidade();
@@ -237,7 +245,51 @@ describe("torneio completo, com partidas reais", () => {
     expect(hs[0].estado.campeao).toBe(t.campeao);
     expect(hs[0].estado.participantes.filter((p) => !p.eliminado).map((p) => p.id)).toEqual([t.campeao]);
     expect(creditos).toEqual([]); // nenhum XP
+    expect(torneios).toEqual([]); // política desligada (o padrão): nenhum crédito de torneio
   }, 180_000);
+
+  it("XP POR MODALIDADE LIGADO: um crédito só, no fim oficial, com a participação que as MESAS reportaram", async () => {
+    configurarPoliticaDeXp({ ...POLITICA_PROVISORIA, aprovada: true });
+    process.env.KING_XP_PROPORCIONAL = "1";
+    configurarSementeDoProximoTorneio(sementeCom("mini16", 2, true));
+    const { hs, codigo } = await lobbyCom(2);
+    hs[0].sala!.send("TORNEIO_INICIAR", {});
+    await ateCampeao(hs);
+    const t = conferirChave(codigo);
+    await ate(() => torneios.length > 0, 10_000, "crédito do torneio");
+    expect(torneios).toHaveLength(1);
+    const c = torneios[0];
+    expect(creditoValido(c)).toBe(true);
+    expect(c).toMatchObject({ torneioId: t.id, formato: "mini16", humanos: 2 });
+    expect(c.contas).toHaveLength(2);
+    // os dois humanos jogaram de verdade as próprias mesas: a sala reportou participação
+    for (const k of c.contas) expect(k.mesas.every((m) => m.participou)).toBe(true);
+    // e o crédito dá XP pela política (o banco faz a mesma conta)
+    for (const k of c.contas) {
+      const x = xpDoTorneio({ status: "encerrado", modalidade: "torneio16_2h", totalDeFases: 3, mesas: k.mesas, torneiosNoDia: 0 });
+      expect(x.liquido).toBeGreaterThan(0);
+    }
+    expect(creditos).toEqual([]); // a mesa de torneio continua SEM crédito de partida
+  }, 180_000);
+
+  it("D2 — 1 humano (KING_TORNEIO_UM_HUMANO=1) + 15 bots: inicia, termina e credita como 1 humano", async () => {
+    process.env.KING_TORNEIO_UM_HUMANO = "1";
+    configurarPoliticaDeXp({ ...POLITICA_PROVISORIA, aprovada: true });
+    process.env.KING_XP_PROPORCIONAL = "1";
+    const { hs } = await lobbyCom(1);
+    hs[0].sala!.send("TORNEIO_INICIAR", {});
+    await ateCampeao(hs);
+    await ate(() => torneios.length > 0, 10_000, "crédito do torneio");
+    expect(torneios[0]).toMatchObject({ humanos: 1 });
+    expect(torneios[0].contas).toHaveLength(1);
+  }, 180_000);
+
+  it("D2 desligada (o padrão): 1 humano NÃO inicia", async () => {
+    const { hs } = await lobbyCom(1);
+    hs[0].sala!.send("TORNEIO_INICIAR", {});
+    await ate(() => hs[0].recusas.some((r) => r.code === "HUMANOS_INSUFICIENTES"), 10_000, "recusa");
+    expect(hs[0].estado.status).toBe("lobby");
+  }, 60_000);
 
   it("mini-torneio, 3 humanos em mesas DIFERENTES: cada um joga a sua, as mesas progridem independentes", async () => {
     configurarSementeDoProximoTorneio(sementeCom("mini16", 3, false));
