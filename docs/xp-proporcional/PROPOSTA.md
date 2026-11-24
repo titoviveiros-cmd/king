@@ -46,14 +46,38 @@ XP = base da modalidade × fator da colocação final ÷ 100. O fator é comum a
 | Porta `creditarTorneio` no repositório (`creditar_torneio_v1`) | feita; a função **não existe** no banco ainda |
 | D2: 1 humano (servidor + lobby web) | feito, atrás das flags, desligado |
 
-## 4. Migration (`migration-proposta.sql`) — NÃO aplicada, NÃO executada
-- **Conteúdo:**
-  - tabelas `king_private.politica_xp` (chave, padrão FALSE) e `king_private.torneios`;
-  - `xp_eventos` ganha `torneio_id`, o motivo `torneio_concluido` e o teto de 500 só para ele. O teto de 150 da v2 fica igual;
-  - `xp_do_torneio_v1` (a mesma conta do TS) e `creditar_torneio_v1` (security definer, `FOR UPDATE` em progresso, conta excluída pulada, anti-farm contado no banco);
-  - `king_server` só EXECUTE; rollback e desligamento documentados.
-- **Teste:** não há Postgres no ambiente nem na CI. Só a igualdade textual SQL = TS está testada.
-- **Antes de aplicar:** testar num Postgres DESCARTÁVEL — aplicar, creditar, recreditar, duas chamadas concorrentes, conta excluída e rollback.
+## 4. Migration (`migration-proposta.sql`) — TESTADA em PostgreSQL REAL descartável, NÃO aplicada em ambiente nenhum
+- **Ambiente de teste (rodada 3, 23/11/2026):** PostgreSQL **17.10** embutido (`embedded-postgres`, devDependency do projeto).
+  - Escuta só em `localhost`; diretório temporário fora do repositório, destruído no fim.
+  - Esquema montado com o bootstrap que emula o Supabase, as 6 migrações reais do progresso e a v2.
+  - A proposta é aplicada por um papel **sem superusuário**, como o SQL Editor.
+  - Um banco clonado por teste; dados sintéticos.
+- **Comando:** `npm run test:xp-torneio-sql`. **Resultado: 19/19 PASS (T01–T19).**
+  - aplicação e compatibilidade;
+  - v2 intacta;
+  - desligada recusa;
+  - 16/32 com 1, 2 e 3 humanos;
+  - ordem em todas as colocações, cheia e reduzida;
+  - fail-safe;
+  - interrompido = 0;
+  - repetição;
+  - concorrência real da mesma chamada;
+  - corrida entre torneios distintos da mesma conta (trava provada com `pg_stat_activity`);
+  - retentativa após transação abortada;
+  - anti-farm pelo dia de Brasília (a virada é a meia-noite de Brasília, não a de UTC);
+  - teto e constraints;
+  - saldo = soma do livro;
+  - permissões, RLS e SECURITY DEFINER;
+  - conta excluída e conta inexistente;
+  - validação do crédito;
+  - rollback (sem créditos: volta à v2 e a v2 credita; com créditos: recusa e não perde nada);
+  - a porta do servidor compilado.
+- **Defeitos que SÓ o banco real mostrou (corrigidos):**
+  1. **NULL não era fail-safe:** `participou` nulo e `fase` ausente rendiam XP positivo (420). Prova RED: com as duas proteções removidas em memória, o T06 reprova.
+  2. `CASE … THEN` dentro de `IF … THEN` no PL/pgSQL cortava a condição: erro de sintaxe.
+  3. A função lia `public.players`, mas o dono só tem `REFERENCES`. Agora é igual à v2: conta excluída (lápide) é pulada; inexistente reprova a chamada (23503).
+  4. A porta do servidor mandava `playerId`; o banco lê `player_id`.
+- **Antes de produção:** aplicar com autorização expressa, pelo mesmo caminho da v2 (arquivo de rollout e checkpoints).
 
 ## 5. Ainda bloqueado
 - **Ligar a política:** aprovação dos valores, migration testada e aplicada, e as três chaves.

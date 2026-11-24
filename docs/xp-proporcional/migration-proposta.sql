@@ -1,7 +1,7 @@
 -- PROPOSTA — NÃO APLICAR. XP do torneio online (política por modalidade), decisões D1–D5 de 23/11/2026.
 --
--- Fora de supabase/migrations DE PROPÓSITO: nenhum `db push` a leva. NÃO FOI EXECUTADA EM BANCO ALGUM
--- (não há Postgres no ambiente local nem na CI). Os números repetem POLITICA_PROVISORIA de
+-- Fora de supabase/migrations DE PROPÓSITO: nenhum `db push` a leva. NÃO aplicada em ambiente compartilhado.
+-- TESTADA em PostgreSQL 17 REAL descartável: `npm run test:xp-torneio-sql` (19/19, scripts/testar-xp-torneio-sql.mjs). Os números repetem POLITICA_PROVISORIA de
 -- apps/server/src/progresso/politicaDeXp.ts — politicaDeXp.migration.test.ts confere a igualdade textual.
 -- Antes de virar migration: valores aprovados, teste num Postgres DESCARTÁVEL (aplicar, creditar,
 -- recreditar, concorrência, rollback) e autorização expressa para produção.
@@ -54,6 +54,11 @@ create unique index xp_eventos_torneio_uma_vez on public.xp_eventos (torneio_id,
 -- O XP de um torneio para uma conta — o MESMO cálculo de xpDoTorneio() (TS). Inteiros, divisão truncada.
 -- XP = base da modalidade × fator da colocação final / 100; ÷4 acima do limite diário; teto 500.
 -- p_mesas: [{ "fase": 0.., "posicao": 1..4, "participou": bool }, ...] em ordem de fase.
+--
+-- FAIL-SAFE: qualquer dado ausente, nulo, mal tipado ou incoerente com a estrutura do torneio dá ZERO.
+-- (Usa IS DISTINCT FROM em toda checagem: com NULL, uma comparação comum vira NULL e o IF não dispara.)
+-- Estrutura exigida: fases 0, 1, 2… consecutivas (a pessoa joga toda fase até cair); nas mesas antes da
+-- última, posição 1 ou 2 (só os dois primeiros avançam); a última, se não for a final, com posição 3 ou 4.
 create function king_private.xp_do_torneio_v1(
   p_formato text, p_humanos smallint, p_mesas jsonb, p_torneios_no_dia integer
 ) returns integer
@@ -67,23 +72,45 @@ declare
                           when p_formato = 'copa32' and p_humanos = 1 then 250
                           when p_formato = 'mini16' and p_humanos = 1 then 220
                         end;
-  v_fases    integer := case p_formato when 'copa32' then 4 else 3 end;
-  v_total    integer := jsonb_array_length(p_mesas);
-  v_jogadas  integer;
+  v_fases    integer := case p_formato when 'copa32' then 4 when 'mini16' then 3 end;
+  v_total    integer;
+  v_jogadas  integer := 0;
+  v_mesa     jsonb;
   v_ultima   jsonb;
+  v_pos      integer;
   v_restam   integer;
   v_fator    integer;
   v_xp       integer;
   v_limite   integer := case when p_humanos = 1 then 2 else 3 end;
 begin
-  if v_base is null or v_total = 0 then return 0; end if;
+  if v_base is null or v_fases is null or p_torneios_no_dia is null or p_torneios_no_dia < 0
+     or jsonb_typeof(p_mesas) is distinct from 'array' then
+    return 0;
+  end if;
+  v_total := jsonb_array_length(p_mesas);
+  if v_total < 1 or v_total > v_fases then return 0; end if;
+  for i in 0 .. v_total - 1 loop
+    v_mesa := p_mesas -> i;
+    if jsonb_typeof(v_mesa) is distinct from 'object'
+       or jsonb_typeof(v_mesa -> 'fase') is distinct from 'number'
+       or jsonb_typeof(v_mesa -> 'posicao') is distinct from 'number'
+       or jsonb_typeof(v_mesa -> 'participou') is distinct from 'boolean'
+       or (v_mesa ->> 'fase') is distinct from i::text            -- fases consecutivas a partir de 0
+       or (v_mesa ->> 'posicao') !~ '^[1-4]$' then
+      return 0;
+    end if;
+    v_pos := (v_mesa ->> 'posicao')::integer;
+    if i < v_total - 1 and v_pos > 2 then return 0; end if;       -- quem ficou em 3º/4º não avançou
+    if (v_mesa ->> 'participou')::boolean then v_jogadas := v_jogadas + 1; end if;
+  end loop;
   v_ultima := p_mesas -> (v_total - 1);
+  v_pos := (v_ultima ->> 'posicao')::integer;
+  v_restam := v_fases - v_total;                                   -- fases que faltavam depois da última
+  if v_restam > 0 and v_pos <= 2 then return 0; end if;            -- 1º/2º antes da final teria avançado
   -- D4: participação elegível = a última mesa jogada de verdade e ao menos metade das mesas
-  select count(*) into v_jogadas from jsonb_array_elements(p_mesas) as e (value) where (e.value ->> 'participou')::boolean;
-  if not (v_ultima ->> 'participou')::boolean or v_jogadas * 2 < v_total then return 0; end if;
-  v_restam := v_fases - 1 - (v_ultima ->> 'fase')::integer;
+  if (v_ultima ->> 'participou')::boolean is distinct from true or v_jogadas * 2 < v_total then return 0; end if;
   v_fator := case
-               when v_restam = 0 then case (v_ultima ->> 'posicao')::smallint when 1 then 150 when 2 then 130 when 3 then 115 else 100 end
+               when v_restam = 0 then case v_pos when 1 then 150 when 2 then 130 when 3 then 115 else 100 end
                when v_restam = 1 then 80
                when v_restam = 2 and v_fases = 4 then 65
                else 50
@@ -116,15 +143,18 @@ begin
     raise exception 'XP de torneio desligado' using errcode = '55000';
   end if;
   -- 2. formato dos fatos (o servidor já validou; o banco valida de novo)
-  if p_torneio is null or p_formato not in ('mini16', 'copa32') or p_humanos is null or p_humanos < 1
-     or p_humanos > case p_formato when 'copa32' then 32 else 16 end or p_encerrado is null
-     or jsonb_typeof(p_contas) <> 'array' or jsonb_array_length(p_contas) < 1
+  -- (toda checagem tolera NULL: coalesce / IS DISTINCT FROM — NULL nunca passa por "válido")
+  if p_torneio is null or p_formato is null or p_formato not in ('mini16', 'copa32') or p_humanos is null or p_humanos < 1
+     or p_humanos > (case p_formato when 'copa32' then 32 else 16 end) or p_encerrado is null
+     or jsonb_typeof(p_contas) is distinct from 'array' or jsonb_array_length(p_contas) < 1
      or jsonb_array_length(p_contas) > p_humanos then
     raise exception 'crédito de torneio inválido' using errcode = '22023';
   end if;
   for v_conta in select value from jsonb_array_elements(p_contas) loop
-    if (v_conta ->> 'player_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-       or jsonb_typeof(v_conta -> 'mesas') <> 'array' or jsonb_array_length(v_conta -> 'mesas') < 1 then
+    if coalesce(v_conta ->> 'player_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       or jsonb_typeof(v_conta -> 'mesas') is distinct from 'array' or jsonb_array_length(v_conta -> 'mesas') < 1
+       or jsonb_array_length(v_conta -> 'mesas') > (case p_formato when 'copa32' then 4 else 3 end)
+       or coalesce(((v_conta -> 'mesas') -> (jsonb_array_length(v_conta -> 'mesas') - 1)) ->> 'posicao', '') !~ '^[1-4]$' then
       raise exception 'conta inválida no crédito de torneio' using errcode = '22023';
     end if;
     v_ids := v_ids || (v_conta ->> 'player_id')::uuid;
@@ -143,11 +173,19 @@ begin
     return;
   end if;
 
-  -- 4. progresso das contas (conta excluída no meio: pula, como na v2) e trava em ordem fixa
-  insert into public.progresso (player_id)
-    select x from unnest(v_ids) as x
-    where exists (select 1 from public.players as p where p.id = x)
-  on conflict (player_id) do nothing;
+  -- 4. progresso das contas — EXATAMENTE como a v2: o dono não lê `players` (só tem REFERENCES); a
+  --    conta EXCLUÍDA (lápide em king_private.contas_excluidas) é pulada; a INEXISTENTE reprova a chamada
+  --    inteira (23503: erro do servidor, nada é gravado). Depois, trava em ordem fixa.
+  foreach v_id in array v_ids loop
+    begin
+      insert into public.progresso (player_id) values (v_id)
+      on conflict (player_id) do nothing;
+    exception when foreign_key_violation then
+      if not exists (select 1 from king_private.contas_excluidas as x where x.player_id = v_id) then
+        raise;
+      end if;
+    end;
+  end loop;
   perform 1 from public.progresso as g where g.player_id = any (v_ids) order by g.player_id for update;
 
   v_dia := (p_encerrado at time zone 'America/Sao_Paulo')::date;

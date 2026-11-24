@@ -145,3 +145,15 @@ describe("crédito de torneio no serviço", () => {
     expect(new OutboxDeProgresso(dir).pendentes()).toEqual({ validas: [], corrompidas: [] });
   });
 });
+
+describe("a porta do banco", () => {
+  it("manda `player_id` (como a função lê) e só os três fatos de cada mesa — nunca o objeto do servidor cru", async () => {
+    const { parametrosDoCreditoDoTorneio } = await import("./repositorio.js");
+    const p = parametrosDoCreditoDoTorneio(credito());
+    expect(p.slice(0, 4)).toEqual([TORNEIO, "mini16", 2, "2026-11-23T23:00:00.000Z"]);
+    const contas = JSON.parse(p[4] as string) as Record<string, unknown>[];
+    expect(contas.map((k) => Object.keys(k).sort())).toEqual([["mesas", "player_id"], ["mesas", "player_id"]]);
+    expect(contas[0].player_id).toBe(A);
+    expect(JSON.stringify(contas)).not.toContain("playerId");
+  });
+});

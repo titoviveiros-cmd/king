@@ -50,8 +50,17 @@ export const CHAMADA_DE_CREDITO_DO_TORNEIO =
   "select player_id, xp_delta, novo from king_private.creditar_torneio_v1(" +
   "$1::uuid, $2::text, $3::smallint, $4::timestamptz, $5::jsonb)";
 
+/**
+ * Os parâmetros na forma que o BANCO lê: \`player_id\` (snake_case, como na v2) e as mesas com só os três
+ * fatos. O objeto do servidor usa \`playerId\` — mandar direto fazia o banco recusar a conta (achado no
+ * teste com Postgres real, scripts/testar-xp-torneio-sql.mjs T19).
+ */
 export function parametrosDoCreditoDoTorneio(c: CreditoDoTorneio): unknown[] {
-  return [c.torneioId, c.formato, c.humanos, c.encerradoEm, JSON.stringify(c.contas)];
+  const contas = c.contas.map((k) => ({
+    player_id: k.playerId,
+    mesas: k.mesas.map((m) => ({ fase: m.fase, posicao: m.posicao, participou: m.participou })),
+  }));
+  return [c.torneioId, c.formato, c.humanos, c.encerradoEm, JSON.stringify(contas)];
 }
 
 export interface BalancoDasLapides {

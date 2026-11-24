@@ -151,6 +151,42 @@ describe("o torneio", () => {
   });
 });
 
+describe("FAIL-SAFE: dado ausente, nulo, mal tipado ou incoerente nunca rende XP", () => {
+  const base = campeao32();
+  const com = (mesas: unknown[]) => xpDoTorneio({ ...base, mesas: mesas as FatosDoTorneioParaXp["mesas"] });
+  const ok = (fase: number, posicao: number, participou: unknown = true) => ({ fase, posicao, participou });
+
+  it("o caso coerente rende (controle)", () => {
+    expect(com([ok(0, 1), ok(1, 1), ok(2, 1), ok(3, 1)]).liquido).toBe(480);
+  });
+
+  it.each([
+    ["participou nulo na última", [ok(0, 1), ok(1, 1), ok(2, 1), ok(3, 1, null)]],
+    ["participou ausente", [ok(0, 1), ok(1, 1), ok(2, 1), { fase: 3, posicao: 1 }]],
+    ["participou não booleano", [ok(0, 1), ok(1, 1), ok(2, 1), ok(3, 1, "sim")]],
+    ["lista vazia", []],
+    ["fase ausente", [ok(0, 1), { posicao: 1, participou: true }]],
+    ["fases fora de ordem", [ok(1, 1), ok(0, 1)]],
+    ["fase pulada", [ok(0, 1), ok(2, 3)]],
+    ["posição 0", [ok(0, 0)]],
+    ["posição 5", [ok(0, 5)]],
+    ["posição fracionária", [ok(0, 3.5)]],
+    ["mais mesas que fases", [ok(0, 1), ok(1, 1), ok(2, 1), ok(3, 1), ok(4, 1)]],
+    ["3º antes da final e seguiu jogando", [ok(0, 3), ok(1, 1)]],
+    ["1º antes da final e parou (teria avançado)", [ok(0, 1)]],
+    ["mesa nula", [null]],
+  ])("%s → 0", (_nome, mesas) => {
+    const x = com(mesas as unknown[]);
+    expect(x.liquido).toBe(0);
+    expect(x.motivoZero).toBe("incoerente");
+  });
+
+  it("torneiosNoDia negativo ou fracionário → 0", () => {
+    expect(xpDoTorneio({ ...base, torneiosNoDia: -1 }).liquido).toBe(0);
+    expect(xpDoTorneio({ ...base, torneiosNoDia: 0.5 }).liquido).toBe(0);
+  });
+});
+
 describe("desligada por padrão", () => {
   it("não aprovada: não liga nem com a variável de ambiente", () => {
     expect(POLITICA_PROVISORIA.aprovada).toBe(false);

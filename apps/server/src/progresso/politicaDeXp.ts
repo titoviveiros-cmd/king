@@ -182,17 +182,39 @@ export function participacaoElegivel(mesas: FatosDoTorneioParaXp["mesas"]): bool
   return mesas.filter((x) => x.participou).length * 2 >= mesas.length;
 }
 
+/**
+ * FAIL-SAFE: as mesas têm a estrutura REAL de um torneio? (a mesma checagem da função SQL)
+ *   • 1 a `totalDeFases` mesas, fases 0, 1, 2… consecutivas (a pessoa joga toda fase até cair);
+ *   • posição inteira 1–4 e participação booleana em todas;
+ *   • antes da última, posição 1 ou 2 (só os dois primeiros avançam);
+ *   • a última, se não for a final, com posição 3 ou 4 (1º/2º teria avançado).
+ * Qualquer coisa fora disso — dado ausente, nulo, mal tipado ou incoerente — rende ZERO.
+ */
+export function mesasCoerentes(totalDeFases: number, mesas: FatosDoTorneioParaXp["mesas"]): boolean {
+  if (!Number.isInteger(totalDeFases) || totalDeFases < 1 || !Array.isArray(mesas)) return false;
+  if (mesas.length < 1 || mesas.length > totalDeFases) return false;
+  for (let i = 0; i < mesas.length; i++) {
+    const m = mesas[i] as { fase?: unknown; posicao?: unknown; participou?: unknown } | null;
+    if (!m || m.fase !== i || ![1, 2, 3, 4].includes(m.posicao as number) || typeof m.participou !== "boolean") return false;
+    if (i < mesas.length - 1 && (m.posicao as number) > 2) return false;
+  }
+  const ultima = mesas[mesas.length - 1];
+  return !(mesas.length < totalDeFases && ultima.posicao <= 2);
+}
+
 export interface XpDoTorneio {
   faixa: Faixa | null;
   bruto: number;
   liquido: number;
-  motivoZero: null | "nao_encerrado" | "sem_modalidade" | "sem_participacao";
+  motivoZero: null | "nao_encerrado" | "sem_modalidade" | "incoerente" | "sem_participacao";
 }
 
 export function xpDoTorneio(f: FatosDoTorneioParaXp, p: Politica = POLITICA_PROVISORIA): XpDoTorneio {
   const zero = (motivoZero: XpDoTorneio["motivoZero"]): XpDoTorneio => ({ faixa: null, bruto: 0, liquido: 0, motivoZero });
   if (f.status !== "encerrado") return zero("nao_encerrado");
   if (f.modalidade === null) return zero("sem_modalidade");
+  if (!mesasCoerentes(f.totalDeFases, f.mesas)) return zero("incoerente");
+  if (!Number.isInteger(f.torneiosNoDia) || f.torneiosNoDia < 0) return zero("incoerente");
   if (!participacaoElegivel(f.mesas)) return zero("sem_participacao");
   const faixa = faixaFinal(f.totalDeFases, f.mesas[f.mesas.length - 1]);
   const bruto = xpDaColocacao(f.modalidade, faixa, p);
