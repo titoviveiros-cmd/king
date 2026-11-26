@@ -1,0 +1,126 @@
+# PROPOSTA — CI do KING otimizada (NÃO ATIVA: fica em docs/, não em .github/workflows/).
+# Base: .github/workflows/ci.yml de cfd48c8 (PR #20). Mesmas camadas e os MESMOS testes críticos;
+# muda QUANDO cada camada roda e quanto ela reaproveita.
+#
+#  1. SEM DUPLICIDADE: hoje `push` (main, feat/**, perf/**) E `pull_request` disparam juntos — cada push
+#     numa branch com PR aberta gera DUAS execuções completas (grupos de concorrência diferentes:
+#     refs/heads/… e refs/pull/…/merge). Aqui: `pull_request` para branches, `push` só na main.
+#  2. RASCUNHO = SÓ O RÁPIDO: PR em draft roda `rápido` (unit/integration, SQL real, build, smoke).
+#     O Playwright (12 jobs) roda quando a PR sai de draft, na main, ou com o rótulo `e2e`.
+#  3. PESADOS FORA DO RÁPIDO: carga/benchmark do torneio (Copa 32 simultânea) e o benchmark 16×32
+#     ficam num job próprio, só na main e sob rótulo; o rápido roda a suíte com KING_SEM_PESADOS=1.
+#  4. CACHE seguro: npm (setup-node) e o Chromium do Playwright (chave = versão do Playwright).
+#  5. TETOS: timeout-minutes em todo job; concorrência cancela a execução obsoleta da MESMA PR.
+#  Preservado: PostgreSQL real descartável (progresso-sql com mutações, XP de torneio 24/24),
+#  testes de segurança/RLS, portão "tudo verde", artefatos de diagnóstico em falha.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+jobs:
+  mudancas:
+    name: o que mudou
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      e2e: ${{ steps.decidir.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: decidir
+        run: node scripts/ci-mudancas.mjs
+
+  rapido:
+    name: rápido — unit/integration + SQL real + build + smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KING_SEM_PESADOS: "1" # carga/benchmark do torneio vão para o job "pesados"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run smoke:server
+      - run: node scripts/montar-rollout-xp-torneio.mjs --conferir
+      - run: node scripts/testar-xp-torneio-sql.mjs
+
+  pesados:
+    name: pesados — carga do torneio (32) e benchmark
+    if: github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'pesados')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build --workspace packages/engine
+      - run: npx vitest run --dir src src/rooms/torneioCarga.test.ts src/rooms/torneioRecuperacao.test.ts
+        working-directory: apps/server
+      - run: KING_BENCH=1 KING_BENCH_SAIDA=bench.json npx vitest run src/rooms/torneioBenchmark.test.ts
+        working-directory: apps/server
+      - uses: actions/upload-artifact@v4
+        with: { name: benchmark-torneio, path: apps/server/bench.json, retention-days: 30 }
+
+  e2e:
+    name: e2e — ${{ matrix.nome }}
+    needs: mudancas
+    if: >-
+      needs.mudancas.outputs.e2e == 'true' && (
+        github.ref == 'refs/heads/main' ||
+        github.event.pull_request.draft == false ||
+        contains(github.event.pull_request.labels.*.name, 'e2e'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: "matriz 1/6", playwright: "--grep-invert @aparelho-real --shard=1/6" }
+          - { nome: "matriz 2/6", playwright: "--grep-invert @aparelho-real --shard=2/6" }
+          - { nome: "matriz 3/6", playwright: "--grep-invert @aparelho-real --shard=3/6" }
+          - { nome: "matriz 4/6", playwright: "--grep-invert @aparelho-real --shard=4/6" }
+          - { nome: "matriz 5/6", playwright: "--grep-invert @aparelho-real --shard=5/6" }
+          - { nome: "matriz 6/6", playwright: "--grep-invert @aparelho-real --shard=6/6" }
+          - { nome: "aparelho real 1/3", playwright: "--grep @aparelho-real --shard=1/3" }
+          - { nome: "aparelho real 2/3", playwright: "--grep @aparelho-real --shard=2/3" }
+          - { nome: "aparelho real 3/3", playwright: "--grep @aparelho-real --shard=3/3" }
+          - { nome: "progresso + analytics", extras: true }
+          - { nome: "android simulado", nativo: true }
+          - { nome: "torneio online", torneio: true }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build:server
+      - id: pw
+        run: echo "versao=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ steps.pw.outputs.versao }}
+      - run: npx playwright install --with-deps chromium
+      # (os passos de execução por tipo de matriz são os mesmos do ci.yml atual)
+
+  portao:
+    name: portão — tudo verde
+    needs: [mudancas, rapido, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          test "${{ needs.rapido.result }}" = "success" || exit 1
+          case "${{ needs.e2e.result }}" in success|skipped) ;; *) exit 1;; esac
