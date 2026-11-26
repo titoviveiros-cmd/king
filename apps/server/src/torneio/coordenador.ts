@@ -48,7 +48,11 @@ export const LIMITES_PADRAO = Object.freeze({
    * curta (rede, tela bloqueada, recarga) dentro do prazo continua permitindo a volta.
    */
   ausenciaMaxMs: 3 * 60_000,
-  /** Lobby sem NENHUM humano conectado por este prazo: encerrado (não fica preso esperando ninguém). */
+  /**
+   * Lobby sem ATIVIDADE HUMANA por este prazo: encerrado. Atividade = um gesto de pessoa (entrar pelo
+   * código, escolher o bicho, confirmar, iniciar). Conexão aberta, ping/heartbeat e reconexão automática
+   * NÃO contam: um celular esquecido com o app aberto não segura o lobby (decisão do dono, 26/11/2026).
+   */
   lobbySemHumanosMs: 5 * 60_000,
   /** Torneio iniciado sem NENHUM humano conectado por este prazo: encerrado como abandonado, sem XP. */
   torneioSemHumanosMs: 3 * 60_000,
@@ -141,6 +145,8 @@ export interface TorneioOnline {
   ausencias?: Record<string, number>;
   /** SERVER-ONLY. Conta → quando o abandono foi declarado. Definitivo: a conta não volta a este torneio. */
   abandonos?: Record<string, number>;
+  /** SERVER-ONLY. Último GESTO humano no lobby (relógio do servidor). Ausente em arquivo antigo = `criadoEm`. */
+  atividadeEm?: number;
 }
 
 export type Recusa =
@@ -405,6 +411,11 @@ export function marcarAusente(t: TorneioOnline, playerId: string, agora: number)
   if (t.ausencias[playerId] === undefined) t.ausencias[playerId] = agora;
 }
 
+/** Um gesto humano no lobby (entrar, bicho, confirmar, iniciar). Conexão e heartbeat não chamam isto. */
+export function registrarAtividade(t: TorneioOnline, agora: number): void {
+  if (t.status === "lobby") t.atividadeEm = Math.max(t.atividadeEm ?? 0, agora);
+}
+
 /** A conta está conectada: a ausência acaba (só depois de `podeVoltar` ter dito sim). */
 export function marcarPresente(t: TorneioOnline, playerId: string): void {
   if (t.ausencias) delete t.ausencias[playerId];
@@ -456,6 +467,12 @@ export function aplicarPresenca(t: TorneioOnline, conectadas: ReadonlySet<string
         efeito.abandonaram.push(c);
       }
     }
+  }
+  // LOBBY SEM ATIVIDADE HUMANA: conta desde o último gesto, com ou sem gente conectada.
+  if (t.status === "lobby" && agora - (t.atividadeEm ?? t.criadoEm) >= LIMITES_DO_TORNEIO.lobbySemHumanosMs) {
+    interromper(t, `${MOTIVO_DE_ABANDONO} lobby sem atividade humana`, agora);
+    efeito.encerrado = true;
+    return efeito;
   }
   if (contas.length > 0 && ausentes.length === contas.length) {
     // Sem ninguém: conta desde a saída do ÚLTIMO humano.
@@ -637,6 +654,7 @@ export function desserializar(texto: string): TorneioOnline | null {
   if (!Array.isArray(o.inscritos) || !Array.isArray(o.participantes) || !Array.isArray(o.mesas)) return null;
   const n = PARTICIPANTES_DO_FORMATO[o.formato];
   // Presença (opcional: arquivos anteriores não têm). Conta → instante; qualquer outra forma é recusada.
+  if (o.atividadeEm !== undefined && !ehInteiro(o.atividadeEm)) return null;
   for (const campo of ["ausencias", "abandonos"] as const) {
     const v = o[campo];
     if (v === undefined) continue;

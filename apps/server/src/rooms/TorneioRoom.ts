@@ -28,7 +28,7 @@ import {
   AVISO_DE_ABANDONO, abandonou, abrirMesa, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar,
   desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, iniciar, inscrever, marcarAusente,
   marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa, podeVoltar,
-  prepararPresencaNaRecuperacao, registrarResultado, temHumano, totalDeFases,
+  prepararPresencaNaRecuperacao, registrarAtividade, registrarResultado, temHumano, totalDeFases,
   type MesaOnline, type TorneioOnline,
 } from "../torneio/coordenador.js";
 import { armazemEmUso } from "../torneio/armazem.js";
@@ -293,12 +293,14 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       if (!this.#noRitmo(client)) return;
       const r = definirAvatar(this.#t, client.userData?.playerId ?? "", msg?.avatar);
       if (!r.ok) return this.#recusar(client, r.code, r.message);
+      registrarAtividade(this.#t, Date.now());
       this.#mudou();
     });
     this.onMessage("TORNEIO_CONFIRMAR", (client: ClienteDoTorneio, msg: DefinirConfirmacao) => {
       if (!this.#noRitmo(client)) return;
       const r = confirmar(this.#t, client.userData?.playerId ?? "", msg?.confirmado === true);
       if (!r.ok) return this.#recusar(client, r.code, r.message);
+      registrarAtividade(this.#t, Date.now());
       this.#mudou();
     });
     this.onMessage("TORNEIO_INICIAR", (client: ClienteDoTorneio) => {
@@ -382,6 +384,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     if (!podeVoltar(this.#t, id.playerId, Date.now())) throw new ServerError(CODIGO.TORNEIO_ABANDONADO, AVISO_DE_ABANDONO);
     marcarPresente(this.#t, id.playerId);
     this.#caidos.delete(id.playerId);
+    registrarAtividade(this.#t, Date.now()); // entrar pelo código é gesto; a reconexão automática (onReconnect) não
 
     // UMA CONEXÃO POR CONTA, e a NOVA vence (recarregou, trocou de aparelho). A antiga é fechada
     // DEPOIS de a nova ser registrada — a guarda do onDrop/onLeave a reconhece como obsoleta.
@@ -625,10 +628,17 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     const antes = JSON.stringify([this.#t.ausencias ?? {}, this.#t.abandonos ?? {}]);
     const efeito = aplicarPresenca(this.#t, conectadas, Date.now());
     if (efeito.encerrado) {
+      if (this.#t.iniciadoEm === null) {
+        for (const c of this.#conexoes.values()) {
+          this.#recusar(c, "LOBBY_INATIVO", "O lobby ficou 5 minutos sem nenhuma ação e foi encerrado. Crie outro quando quiserem jogar.");
+        }
+      }
       this.#mudou();
       // Sem ninguém olhando, a chave final não tem para quem ficar visível: a sala fecha e o arquivo sai.
       this.#aoTerminar();
-      if (this.clients.length === 0 || this.#t.iniciadoEm === null) this.#encerrarDeVez();
+      if (this.clients.length === 0) this.#encerrarDeVez();
+      // Lobby com gente conectada (mas parada): o aviso precisa CHEGAR antes de a sala fechar.
+      else if (this.#t.iniciadoEm === null) this.clock.setTimeout(() => this.#encerrarDeVez(), 500);
       return true;
     }
     if (efeito.abandonaram.length > 0) {

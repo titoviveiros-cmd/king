@@ -9,7 +9,8 @@ import { jogarMesaDeBots } from "@king/engine";
 import {
   AVISO_DE_ABANDONO, LIMITES_DO_TORNEIO, MOTIVO_DE_ABANDONO, abandonou, abrirMesa, aplicarPresenca, confirmar,
   criarTorneio, desserializar, humanosAtivos, iniciar, inscrever, marcarAusente, marcarPresente, mesaPorId,
-  mesasParaAbrir, podeVoltar, prepararPresencaNaRecuperacao, registrarResultado, restaurarLimites, serializar,
+  mesasParaAbrir, podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarResultado, restaurarLimites,
+  serializar,
   type TorneioOnline,
 } from "./coordenador.js";
 
@@ -132,15 +133,43 @@ describe("TODOS os humanos ausentes", () => {
 });
 
 describe("lobby", () => {
-  it("sem nenhum humano conectado por 5 min: encerrado; com alguém conectado, nunca por este motivo", () => {
-    expect(aplicarPresenca(lobby(), so("u0"), T0 + 60 * MIN).encerrado).toBe(false);
+  it("CONECTADO mas sem nenhum gesto humano por 5 min: encerrado (conexão/heartbeat não é atividade)", () => {
     const t = lobby();
+    registrarAtividade(t, T0 + MIN); // último gesto: alguém confirmou
+    // os dois seguem conectados o tempo todo (o "heartbeat" é só a conexão viva)
+    expect(aplicarPresenca(t, so("u0", "u1"), T0 + 6 * MIN - 1).encerrado).toBe(false);
+    expect(aplicarPresenca(t, so("u0", "u1"), T0 + 6 * MIN).encerrado).toBe(true);
+    expect(t.status).toBe("interrompido");
+    expect(t.motivo).toBe("abandono: lobby sem atividade humana");
+  });
+
+  it("cada gesto renova os 5 min; o relógio nunca anda para trás", () => {
+    const t = lobby();
+    for (let k = 1; k <= 10; k++) {
+      registrarAtividade(t, T0 + k * 4 * MIN); // um gesto a cada 4 min, por 40 min
+      expect(aplicarPresenca(t, so("u0"), T0 + k * 4 * MIN + 4 * MIN).encerrado).toBe(false);
+    }
+    registrarAtividade(t, T0); // gesto "velho" chegando atrasado não encurta o prazo
+    expect(t.atividadeEm).toBe(T0 + 40 * MIN);
+  });
+
+  it("arquivo antigo, sem atividade registrada: conta desde a criação do lobby", () => {
+    const t = lobby();
+    expect(t.atividadeEm).toBeUndefined();
+    expect(aplicarPresenca(t, so("u0"), T0 + 5 * MIN).encerrado).toBe(true);
+  });
+
+  it("sem nenhum humano conectado por 5 min: encerrado", () => {
+    const t = lobby();
+    registrarAtividade(t, T0);
     marcarAusente(t, "u0", T0);
     marcarAusente(t, "u1", T0);
     expect(aplicarPresenca(t, nenhum, T0 + 5 * MIN - 1).encerrado).toBe(false);
     expect(aplicarPresenca(t, nenhum, T0 + 5 * MIN).encerrado).toBe(true);
     expect(t.status).toBe("interrompido");
     expect(t.motivo).toMatch(/^abandono: lobby/);
+    // e o campo inválido no arquivo é recusado
+    expect(desserializar(JSON.stringify({ ...JSON.parse(serializar(lobby())), atividadeEm: "agora" }))).toBeNull();
   });
 
   it("ausência no lobby não fecha a porta (o lobby tem a regra própria de desinscrição)", () => {

@@ -52,7 +52,8 @@ beforeEach(() => {
     cortesiaDoBot: 1, chegadaNaMesaDoTorneio: 150, descarteDaMesaDoTorneio: 100,
   });
   configurarCapacidade({ criacoesPorConta: 100, rondaMs: 50 });
-  configurarLimites({ ausenciaMaxMs: PRAZO, torneioSemHumanosMs: PRAZO, lobbySemHumanosMs: PRAZO });
+  // O lobby tem prazo próprio por teste: montar o lobby (entrar, confirmar, iniciar) não pode competir com ele.
+  configurarLimites({ ausenciaMaxMs: PRAZO, torneioSemHumanosMs: PRAZO, lobbySemHumanosMs: 60_000 });
   creditos.length = 0;
   configurarProgresso({ estado: "closed", partidaEncerrada: (p) => { creditos.push(p); } });
   dir = mkdtempSync(join(tmpdir(), "king-abandono-"));
@@ -217,6 +218,24 @@ describe("todos os humanos fora", () => {
   }, 30_000);
 });
 
+describe("lobby: conexão aberta não é atividade", () => {
+  it("anfitrião CONECTADO e parado: o lobby fecha no prazo, com aviso, e o arquivo sai; um gesto renova", async () => {
+    configurarLimites({ lobbySemHumanosMs: PRAZO });
+    const h = await humano("Rui");
+    const codigo = await h.criar("mini16");
+    // gestos renovam: confirma a cada ~metade do prazo, por 3 prazos — o lobby segue vivo
+    for (let k = 0; k < 6; k++) {
+      await esperar(PRAZO / 2);
+      h.sala!.send("TORNEIO_CONFIRMAR", { confirmado: k % 2 === 0 });
+    }
+    expect(sala(codigo)).toBeDefined();
+    // agora só a conexão (com o ping do Colyseus) — nenhum gesto
+    await ate(() => !sala(codigo), 10_000, "lobby inativo encerrado");
+    expect(h.recusas.map((r) => r.code)).toContain("LOBBY_INATIVO");
+    await ate(() => arquivos().length === 0, 5_000, "arquivo apagado");
+  }, 30_000);
+});
+
 /** O reinício do processo, como sob o PM2 (mesmo roteiro de torneioRecuperacao.test.ts). */
 async function reiniciar(conectados: Participante[]): Promise<void> {
   marcarEncerramentoDoProcesso(true);
@@ -251,6 +270,7 @@ describe("reinício do servidor", () => {
   }, 60_000);
 
   it("lobby recuperado e ninguém volta: encerrado pelo prazo do lobby, arquivo apagado", async () => {
+    configurarLimites({ lobbySemHumanosMs: PRAZO });
     const h = await humano("Lia");
     const codigo = await h.criar("mini16");
     expect(arquivos()).toHaveLength(1);
