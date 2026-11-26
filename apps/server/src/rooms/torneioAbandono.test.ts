@@ -1,0 +1,262 @@
+// ABANDONO, AUSÊNCIA E RETOMADA NA SALA REAL — servidor Colyseus real, contas verificadas (ES256),
+// armazém em disco temporário. Os prazos da decisão (3 min / 5 min / 3 min) são ENCURTADOS aqui para
+// centenas de milissegundos por `configurarLimites` — a regra é a mesma, sem esperar minutos de verdade.
+// (A regra pura, com o relógio controlado instante a instante, está em `torneio/abandono.test.ts`.)
+//
+// O que se prova:
+//   • volta ANTES do prazo funciona; DEPOIS, o servidor recusa (4014) — inclusive na mesa, pelo token;
+//   • com outro humano jogando, o torneio segue até o campeão; o assento abandonado vira bot de vez;
+//   • todos os humanos fora → torneio encerrado por abandono, sala e arquivo liberados, nenhum crédito;
+//   • lobby recuperado sem ninguém → encerrado; reinício NÃO zera o contador de ausência.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { boot, type ColyseusTestServer } from "@colyseus/testing";
+import { matchMaker } from "colyseus";
+import { configurarVerificador, restaurarVerificador } from "../auth/identidade.js";
+import { configurarTempos, restaurarTempos } from "../match/tempos.js";
+import { configurarProgresso, restaurarProgresso } from "../progresso/servico.js";
+import { servidor } from "../app.js";
+import { CODIGO, PROTOCOL_VERSION } from "../protocol/index.js";
+import {
+  configurarCapacidade, marcarEncerramentoDoProcesso, recuperarTorneios, restaurarCapacidade, type TorneioRoom,
+} from "./TorneioRoom.js";
+import type { KingRoom } from "./KingRoom.js";
+import { SALA_KING } from "./nomesDasSalas.js";
+import { armazemEmDisco, configurarArmazem, type ArmazemDeTorneios } from "../torneio/armazem.js";
+import { configurarLimites, restaurarLimites, type TorneioOnline } from "../torneio/coordenador.js";
+import { depositarMesa } from "../torneio/mesasDoTorneio.js";
+import { Participante, ate, criarEmissor, type ClienteSdk, type Emissor } from "../torneio/apoioDeTeste.js";
+
+const PRAZO = 600; // ms — o "3 min" e o "5 min" desta suíte
+let emissor: Emissor;
+let colyseus: ColyseusTestServer;
+let dir: string;
+const creditos: unknown[] = [];
+
+beforeAll(async () => {
+  emissor = await criarEmissor();
+  configurarVerificador(emissor.verificador);
+  colyseus = await boot(servidor);
+});
+afterAll(async () => {
+  restaurarVerificador();
+  await colyseus.shutdown();
+  await emissor.fechar();
+});
+beforeEach(() => {
+  configurarTempos({
+    pisoDoPlacar: 1, pisoDoPlacarDoRei: 1, aberturaDaUltimaMao: 0, primeiraJogadaExtra: 0,
+    turno: 3_600_000, trunfo: 3_600_000, autoReadyConectado: 3_600_000, autoReadyDesconectado: 20,
+    cortesiaDoBot: 1, chegadaNaMesaDoTorneio: 150, descarteDaMesaDoTorneio: 100,
+  });
+  configurarCapacidade({ criacoesPorConta: 100, rondaMs: 50 });
+  configurarLimites({ ausenciaMaxMs: PRAZO, torneioSemHumanosMs: PRAZO, lobbySemHumanosMs: PRAZO });
+  creditos.length = 0;
+  configurarProgresso({ estado: "closed", partidaEncerrada: (p) => { creditos.push(p); } });
+  dir = mkdtempSync(join(tmpdir(), "king-abandono-"));
+  configurarArmazem(armazemEmDisco(dir));
+});
+afterEach(async () => {
+  restaurarTempos();
+  restaurarProgresso();
+  restaurarCapacidade();
+  restaurarLimites();
+  marcarEncerramentoDoProcesso(false);
+  await Promise.all(matchMaker.disconnectAll());
+  configurarArmazem(undefined);
+  rmSync(dir, { recursive: true, force: true });
+  await colyseus.cleanup();
+});
+
+const sdk = () => colyseus.sdk as unknown as ClienteSdk;
+let contas = 0;
+async function humano(nick: string): Promise<Participante> {
+  const sub = `00000000-0000-4000-c000-${String(++contas).padStart(12, "0")}`;
+  const h = new Participante(sdk(), sub, await emissor.token(sub), nick);
+  h.entraNaMesa = false; // o servidor joga por quem não está na mesa (assistência)
+  return h;
+}
+const sala = (codigo: string) => matchMaker.getLocalRoomById(codigo) as unknown as TorneioRoom | undefined;
+const torneio = (codigo: string): TorneioOnline => sala(codigo)!.torneioParaTeste();
+const arquivos = () => readdirSync(dir).filter((f) => f.endsWith(".json"));
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const outra = (h: Participante) => { const p = new Participante(sdk(), h.sub, h.token, h.nick); p.entraNaMesa = false; return p; };
+
+async function iniciado(n = 2): Promise<{ hs: Participante[]; codigo: string }> {
+  const hs: Participante[] = [];
+  for (let i = 0; i < n; i++) hs.push(await humano(`A${contas}`));
+  const codigo = await hs[0].criar("mini16");
+  for (const h of hs.slice(1)) await h.entrar(codigo);
+  await ate(() => hs[0].estado.participantes.length === n, 5_000, "inscritos");
+  for (const h of hs) h.sala!.send("TORNEIO_CONFIRMAR", { confirmado: true });
+  await ate(() => hs[0].estado.participantes.filter((p) => p.confirmado).length === n, 5_000, "confirmações");
+  hs[0].sala!.send("TORNEIO_INICIAR", {});
+  await ate(() => torneio(codigo).status === "andamento", 5_000, "início");
+  return { hs, codigo };
+}
+
+describe("um participante sai, o outro fica", () => {
+  it("volta antes do prazo: aceita; depois do prazo: 4014, abandono definitivo, o torneio segue até o campeão sem ele", async () => {
+    const { hs, codigo } = await iniciado(2);
+    const [a, b] = hs;
+    const idDeB = torneio(codigo).participantes.find((p) => p.humano && p.playerId === b.sub)!.id;
+
+    // queda curta: volta dentro do prazo
+    await b.sala!.leave(true);
+    await ate(() => torneio(codigo).ausencias?.[b.sub] !== undefined, 2_000, "ausência registrada");
+    const b2 = outra(b);
+    await b2.entrar(codigo);
+    expect(torneio(codigo).ausencias?.[b.sub]).toBeUndefined();
+
+    // sai de novo e passa do prazo
+    await b2.sala!.leave(true);
+    const desde = Date.now();
+    await ate(() => torneio(codigo).abandonos?.[b.sub] !== undefined, 5_000, "abandono declarado");
+    expect(Date.now() - desde).toBeGreaterThanOrEqual(PRAZO - 50);
+    const faseDoAbandono = torneio(codigo).mesas.reduce((f, m) => Math.max(f, m.fase), 0);
+
+    // a porta está fechada: pelo código + conta, com recarga (cliente novo)
+    await expect(outra(b).entrar(codigo)).rejects.toMatchObject({ code: CODIGO.TORNEIO_ABANDONADO });
+
+    // as mesas abertas DEPOIS do abandono que têm o B: o assento dele é bot (ninguém espera por ele)
+    const vistas = new Map<string, boolean>();
+    const olhar = setInterval(() => {
+      const s = sala(codigo);
+      if (!s) return;
+      const t = s.torneioParaTeste();
+      for (const m of t.mesas) {
+        if (m.fase <= faseDoAbandono || !m.assentos.includes(idDeB) || m.estado !== "jogando") continue;
+        const roomId = s.salaDaMesaParaTeste(m.id);
+        const k = roomId ? (matchMaker.getLocalRoomById(roomId) as unknown as KingRoom | undefined) : undefined;
+        const nome = t.participantes[idDeB].nome;
+        const assento = k?.state.seats.find((x) => x.nick === nome);
+        if (assento) vistas.set(m.id, assento.bot);
+      }
+    }, 10);
+    try {
+      await ate(() => torneio(codigo).status === "encerrado", 120_000, "campeão");
+    } finally {
+      clearInterval(olhar);
+    }
+    const t = torneio(codigo);
+    expect(t.campeao).not.toBeNull();
+    expect(t.motivo).toBeNull(); // fim NORMAL, não abandono
+    const mesasDeBDepois = t.mesas.filter((m) => m.fase > faseDoAbandono && m.assentos.includes(idDeB));
+    for (const m of mesasDeBDepois) if (vistas.has(m.id)) expect(vistas.get(m.id), m.id).toBe(true);
+    expect(a.saiu).toBeNull(); // quem ficou não foi prejudicado: segue conectado até o fim
+    expect(creditos).toEqual([]); // torneio online não gera XP nesta entrega
+  }, 180_000);
+
+  it("quem abandonou fica livre para outro torneio (não conta mais como 'em outro torneio')", async () => {
+    const { hs, codigo } = await iniciado(2);
+    const b = hs[1];
+    await b.sala!.leave(true);
+    await ate(() => torneio(codigo).abandonos?.[b.sub] !== undefined, 5_000, "abandono declarado");
+    const nova = outra(b);
+    const outro = await nova.criar("mini16");
+    expect(outro).not.toBe(codigo);
+  }, 30_000);
+});
+
+describe("a MESA recusa quem abandonou", () => {
+  it("entrada direta na KingRoom da mesa com a conta de quem abandonou: 4014; a do outro humano entra", async () => {
+    const b = await humano("Bia");
+    const a = await humano("Ana");
+    let podeB = true;
+    const bilhete = depositarMesa({
+      torneioId: "t", mesaId: "f0m0", chave: "k", semente: 1,
+      assentos: [
+        { playerId: a.sub, nick: "Ana", avatar: "leao" }, { playerId: b.sub, nick: "Bia", avatar: "coruja" },
+        { playerId: null, nick: "Bot 1", avatar: "gato" }, { playerId: null, nick: "Bot 2", avatar: "lobo" },
+      ],
+      aoTerminar: () => {}, aoPerder: () => {},
+      podeSentar: (playerId) => playerId !== b.sub || podeB,
+    });
+    const mesa = await matchMaker.createRoom(SALA_KING, { mesaDoTorneio: bilhete });
+    podeB = false;
+    await expect(sdk().joinById(mesa.roomId, { protocolVersion: PROTOCOL_VERSION, accessToken: b.token }))
+      .rejects.toMatchObject({ code: CODIGO.TORNEIO_ABANDONADO });
+    await expect(sdk().joinById(mesa.roomId, { protocolVersion: PROTOCOL_VERSION, accessToken: a.token })).resolves.toBeTruthy();
+  }, 30_000);
+});
+
+describe("todos os humanos fora", () => {
+  it("o torneio é encerrado por abandono: sala fechada, arquivo apagado, nenhum crédito", async () => {
+    const { hs, codigo } = await iniciado(2);
+    const id = torneio(codigo).id;
+    expect(arquivos()).toEqual([`${id}.json`]);
+    // O fim por abandono é síncrono (interrompe, grava, fecha): o ÚLTIMO estado gravado é a prova.
+    const real = armazemEmDisco(dir);
+    let ultimo: TorneioOnline | null = null;
+    const espiao: ArmazemDeTorneios = {
+      duravel: true,
+      salvar: (t) => { ultimo = JSON.parse(JSON.stringify(t)) as TorneioOnline; real.salvar(t); },
+      apagar: (x) => real.apagar(x),
+      carregarTodos: () => real.carregarTodos(),
+    };
+    configurarArmazem(espiao);
+    for (const h of hs) await h.sala!.leave(true);
+    await ate(() => !sala(codigo), 10_000, "sala liberada");
+    expect(ultimo!.status).toBe("interrompido");
+    expect(ultimo!.motivo).toBe("abandono: nenhum humano ativo");
+    expect(ultimo!.campeao).toBeNull();
+    await ate(() => arquivos().length === 0, 5_000, "arquivo apagado");
+    expect(creditos).toEqual([]);
+  }, 30_000);
+
+  it("menos que o prazo fora (falha transitória): o torneio continua", async () => {
+    const { hs, codigo } = await iniciado(2);
+    for (const h of hs) await h.sala!.leave(true);
+    await esperar(PRAZO / 3);
+    await outra(hs[0]).entrar(codigo);
+    await esperar(PRAZO * 2);
+    expect(sala(codigo)).toBeDefined();
+    expect(torneio(codigo).status).not.toBe("interrompido");
+  }, 30_000);
+});
+
+/** O reinício do processo, como sob o PM2 (mesmo roteiro de torneioRecuperacao.test.ts). */
+async function reiniciar(conectados: Participante[]): Promise<void> {
+  marcarEncerramentoDoProcesso(true);
+  await Promise.all(matchMaker.disconnectAll());
+  await ate(() => conectados.every((h) => h.saiu !== null), 5_000, "conexões derrubadas");
+  marcarEncerramentoDoProcesso(false);
+  configurarArmazem(armazemEmDisco(dir));
+  await recuperarTorneios();
+}
+
+describe("reinício do servidor", () => {
+  it("o contador de quem JÁ estava ausente não zera; quem estava jogando ganha o prazo a partir do boot", async () => {
+    // Prazo maior aqui: o reinício em si leva tempo, e o A precisa voltar dentro do prazo dele.
+    configurarLimites({ ausenciaMaxMs: 3_000, torneioSemHumanosMs: 3_000 });
+    const { hs, codigo } = await iniciado(2);
+    const [a, b] = hs;
+    await b.sala!.leave(true);
+    await ate(() => torneio(codigo).ausencias?.[b.sub] !== undefined, 2_000, "ausência do B");
+    const desdeB = torneio(codigo).ausencias![b.sub];
+
+    await reiniciar([a]);
+    const depois = torneio(codigo);
+    expect(depois.ausencias![b.sub]).toBe(desdeB); // NÃO zerou
+    expect(depois.ausencias![a.sub]).toBeGreaterThanOrEqual(desdeB); // A começa a contar no boot
+    await outra(a).entrar(codigo); // A volta dentro do prazo dele
+    expect(torneio(codigo).ausencias?.[a.sub]).toBeUndefined();
+
+    await ate(() => torneio(codigo).abandonos?.[b.sub] !== undefined, 10_000, "abandono do B");
+    expect(torneio(codigo).abandonos![b.sub] - desdeB).toBeGreaterThanOrEqual(3_000 - 100);
+    await expect(outra(b).entrar(codigo)).rejects.toMatchObject({ code: CODIGO.TORNEIO_ABANDONADO });
+    expect(torneio(codigo).status).toBe("andamento"); // o A segue jogando
+  }, 60_000);
+
+  it("lobby recuperado e ninguém volta: encerrado pelo prazo do lobby, arquivo apagado", async () => {
+    const h = await humano("Lia");
+    const codigo = await h.criar("mini16");
+    expect(arquivos()).toHaveLength(1);
+    await reiniciar([h]);
+    expect(sala(codigo)).toBeDefined();
+    await ate(() => !sala(codigo), 10_000, "lobby encerrado");
+    await ate(() => arquivos().length === 0, 5_000, "arquivo apagado");
+  }, 30_000);
+});

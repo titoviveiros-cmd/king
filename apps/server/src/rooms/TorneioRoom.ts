@@ -25,9 +25,10 @@ import {
   type DefinirAvatar, type DefinirConfirmacao, type OpcoesDoTorneio, type ServidorParaClienteTorneio,
 } from "../protocol/index.js";
 import {
-  abrirMesa, capacidade, confirmar, criarTorneio, definirAvatar, desinscrever, eliminado, expirarSeVencido,
-  faseAtual, humanosAtivos, iniciar, inscrever, mesaAtualDe, mesaPorId, mesasParaAbrir,
-  participanteDe, perderMesa, registrarResultado, temHumano, totalDeFases,
+  AVISO_DE_ABANDONO, abandonou, abrirMesa, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar,
+  desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, iniciar, inscrever, marcarAusente,
+  marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa, podeVoltar,
+  prepararPresencaNaRecuperacao, registrarResultado, temHumano, totalDeFases,
   type MesaOnline, type TorneioOnline,
 } from "../torneio/coordenador.js";
 import { armazemEmUso } from "../torneio/armazem.js";
@@ -53,8 +54,11 @@ export const CAPACIDADE_PADRAO = Object.freeze({
   retencaoAposFimMs: 15 * 60_000,
   /** Janela de reconexão rápida (token da sala). Depois dela, a volta é pela conta + código. */
   reconexaoSegundos: 120,
-  /** Intervalo da ronda de expiração. */
-  rondaMs: 60_000,
+  /**
+   * Intervalo da ronda (expiração e PRESENÇA). 15 s: o abandono de 3 min é declarado entre 3:00 e
+   * 3:15 — e a porta de volta fecha no instante exato de qualquer jeito (`podeVoltar` no onAuth).
+   */
+  rondaMs: 15_000,
 });
 
 /** Os limites EM USO. Mutáveis só para teste (mesmo padrão de `match/tempos.ts`). */
@@ -194,6 +198,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   /** Mesa → roomId da KingRoom aberta para ela (tentativa atual). */
   #salasDasMesas = new Map<string, string>();
   #ritmo = new Map<string, { janela: number; n: number }>();
+  /** Contas com a conexão CAÍDA, dentro da janela de reconexão (ainda em #conexoes, mas ausentes). */
+  #caidos = new Set<string>();
   #vivo = true;
   #encerrando = false;
   /** O torneio acabou de verdade (não foi só a sala derrubada): o arquivo pode sair. */
@@ -264,6 +270,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
         // sala antiga, se reaparecesse, não conseguiria registrar nada.
         for (const m of recuperado.mesas) if (m.estado === "jogando") perderMesa(recuperado, m.id, null, true);
       }
+      // Ninguém está conectado à sala recuperada: o prazo de quem estava presente começa AGORA; o de
+      // quem já estava ausente continua de onde parou (o reinício não zera contador nenhum).
+      prepararPresencaNaRecuperacao(this.#t, Date.now());
       this.#salvar();
       this.#refletir();
       if (this.#t.status === "andamento") {
@@ -330,6 +339,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       if (!participanteDe(t, id.playerId)) {
         throw new ServerError(CODIGO.TORNEIO_JA_COMECOU, t.status === "andamento" ? "Este torneio já começou" : "Este torneio já terminou");
       }
+      // ABANDONO: ausente além do prazo (relógio do SERVIDOR) — a volta está fechada, mesmo que a ronda
+      // ainda não tenha declarado. Recarregar a página ou mudar a hora do celular não reabre a porta.
+      if (!podeVoltar(t, id.playerId, Date.now())) throw new ServerError(CODIGO.TORNEIO_ABANDONADO, AVISO_DE_ABANDONO);
       return id;
     }
     if (t.inscritos.some((i) => i.playerId === id.playerId)) return id;
@@ -360,7 +372,16 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     const id = identidadeDe(auth ?? client.auth);
     if (!id) throw new ServerError(CODIGO.CREDENCIAL_AUSENTE, "O torneio online exige conta verificada");
     const r = inscrever(this.#t, { playerId: id.playerId, nick: options?.nick, avatar: options?.avatar });
-    if (!r.ok) throw new ServerError(r.code === "TORNEIO_CHEIO" ? CODIGO.TORNEIO_CHEIO : CODIGO.TORNEIO_JA_COMECOU, r.message);
+    if (!r.ok) {
+      throw new ServerError(
+        r.code === "TORNEIO_CHEIO" ? CODIGO.TORNEIO_CHEIO
+          : r.code === "PRAZO_DE_VOLTA_ESGOTADO" ? CODIGO.TORNEIO_ABANDONADO : CODIGO.TORNEIO_JA_COMECOU,
+        r.message,
+      );
+    }
+    if (!podeVoltar(this.#t, id.playerId, Date.now())) throw new ServerError(CODIGO.TORNEIO_ABANDONADO, AVISO_DE_ABANDONO);
+    marcarPresente(this.#t, id.playerId);
+    this.#caidos.delete(id.playerId);
 
     // UMA CONEXÃO POR CONTA, e a NOVA vence (recarregou, trocou de aparelho). A antiga é fechada
     // DEPOIS de a nova ser registrada — a guarda do onDrop/onLeave a reconhece como obsoleta.
@@ -377,6 +398,15 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   onReconnect(client: ClienteDoTorneio): void {
     const playerId = client.userData?.playerId;
     if (!playerId) return;
+    if (!podeVoltar(this.#t, playerId, Date.now())) {
+      // Rede de segurança: a janela do token (2 min) é menor que o prazo de ausência (3 min).
+      this.#recusar(client, "TORNEIO_ABANDONADO", AVISO_DE_ABANDONO);
+      void client.leave(CloseCode.CONSENTED);
+      return;
+    }
+    marcarPresente(this.#t, playerId);
+    this.#caidos.delete(playerId);
+    this.#salvar();
     const anterior = this.#conexoes.get(playerId);
     this.#conexoes.set(playerId, client);
     if (anterior && anterior !== client && this.clients.includes(anterior)) anterior.leave(CloseCode.CONSENTED);
@@ -389,6 +419,10 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     const playerId = client.userData?.playerId;
     if (!playerId || this.#conexoes.get(playerId) !== client) return;
     if (code === CloseCode.CONSENTED || processoEncerrando()) return; // saída de propósito, ou o processo caindo
+    // A AUSÊNCIA COMEÇA NA QUEDA (não no fim da janela do token): é ela que o prazo de 3 min mede.
+    this.#caidos.add(playerId);
+    marcarAusente(this.#t, playerId, Date.now());
+    this.#salvar();
     this.#refletir(playerId);
     try {
       await this.allowReconnection(client, CAPACIDADE_DO_SERVIDOR.reconexaoSegundos);
@@ -405,7 +439,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     // lobby" — a inscrição fica, e o arquivo também. O boot seguinte reabre tudo.
     if (processoEncerrando()) return;
     this.#conexoes.delete(playerId);
+    this.#caidos.delete(playerId);
     if (this.#t.status === "lobby") desinscrever(this.#t, playerId);
+    else marcarAusente(this.#t, playerId, Date.now()); // saiu de propósito ou a janela fechou: conta desde a 1ª saída
     this.#mudou();
     // Lobby que ficou sem ninguém inscrito acabou (inclusive o recuperado, que não morre sozinho).
     if (this.#t.status === "lobby" && this.#t.inscritos.length === 0) { this.#encerrarDeVez(); return; }
@@ -472,12 +508,15 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
         mesaId: m.id,
         chave,
         semente: m.semente,
+        // Quem ABANDONOU senta como bot desde o início desta mesa: ninguém espera por ele.
         assentos: m.assentos.map((id) => {
           const p = t.participantes[id];
-          return { playerId: p.humano ? p.playerId : null, nick: p.nome, avatar: p.avatar };
+          const humano = p.humano && !abandonou(t, p.playerId!);
+          return { playerId: humano ? p.playerId : null, nick: p.nome, avatar: p.avatar };
         }),
         aoTerminar: (r) => this.#registrar(m.id, chave, r.partidaId, r.fatos),
         aoPerder: () => this.#mesaPerdida(m.id, chave),
+        podeSentar: (playerId) => this.#vivo && podeVoltar(this.#t, playerId, Date.now()),
       });
       const sala = await matchMaker.createRoom(SALA_KING, { mesaDoTorneio: bilhete });
       if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) {
@@ -565,6 +604,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   /** De minuto em minuto: lobby esquecido e torneio além do teto são encerrados — honestamente. */
   #ronda(): void {
     if (this.#encerrando) return;
+    if (this.#rondaDaPresenca()) return;
     const eraLobby = this.#t.status === "lobby";
     if (!expirarSeVencido(this.#t, Date.now())) return;
     this.#mudou();
@@ -574,6 +614,30 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#aoTerminar();
     // Lobby vencido não tem chave para mostrar: a sala fecha já. Torneio interrompido fica visível.
     if (eraLobby || this.clients.length === 0) this.#encerrarDeVez();
+  }
+
+  /**
+   * A PRESENÇA (ver `aplicarPresenca`): declara abandonos e encerra o torneio/lobby que ficou sem
+   * nenhum humano. Devolve `true` se a sala acabou aqui. Sem XP: torneio interrompido não credita.
+   */
+  #rondaDaPresenca(): boolean {
+    const conectadas = new Set([...this.#conexoes.keys()].filter((c) => !this.#caidos.has(c)));
+    const antes = JSON.stringify([this.#t.ausencias ?? {}, this.#t.abandonos ?? {}]);
+    const efeito = aplicarPresenca(this.#t, conectadas, Date.now());
+    if (efeito.encerrado) {
+      this.#mudou();
+      // Sem ninguém olhando, a chave final não tem para quem ficar visível: a sala fecha e o arquivo sai.
+      this.#aoTerminar();
+      if (this.clients.length === 0 || this.#t.iniciadoEm === null) this.#encerrarDeVez();
+      return true;
+    }
+    if (efeito.abandonaram.length > 0) {
+      console.warn(`[torneio] ${efeito.abandonaram.length} participante(s) abandonaram o torneio ${this.#t.codigo}: o bot assume`);
+      this.#mudou();
+    } else if (JSON.stringify([this.#t.ausencias ?? {}, this.#t.abandonos ?? {}]) !== antes) {
+      this.#salvar();
+    }
+    return false;
   }
 
   // ══════════════════ SAÍDA DE ESTADO ══════════════════

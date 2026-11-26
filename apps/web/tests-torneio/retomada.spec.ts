@@ -28,7 +28,7 @@ async function preparar(page: Page, guardado: string | null) {
       localStorage.setItem("king:tutorial", JSON.stringify({ iniciado: true, concluido: true, passo: 0 }));
       if (!sessionStorage.getItem("semeado")) {
         sessionStorage.setItem("semeado", "1");
-        if (cod) localStorage.setItem(chave as string, JSON.stringify({ codigo: cod }));
+        if (cod) localStorage.setItem(chave as string, JSON.stringify({ codigo: cod, vistoEm: Date.now() }));
       }
     } catch { /* sem storage */ }
   }, [novaConta(), guardado, CHAVE]);
@@ -63,7 +63,7 @@ test("A+B+E: torneio inexistente — o botão some na hora, não volta ao recarr
   await page.getByRole("button", { name: /Criar Mini-torneio online/ }).click();
   const cod = page.locator(".tno-codigo-num");
   await expect(cod).toHaveText(/^\d{6}$/, { timeout: 20_000 });
-  expect(JSON.parse((await guardado(page))!)).toEqual({ codigo: (await cod.textContent())!.trim() });
+  expect(JSON.parse((await guardado(page))!)).toMatchObject({ codigo: (await cod.textContent())!.trim(), vistoEm: expect.any(Number) });
 });
 
 test("C+E: torneio válido — a retomada leva ao MESMO torneio; um código digitado inexistente não apaga a referência", async ({ page }) => {
@@ -84,7 +84,7 @@ test("C+E: torneio válido — a retomada leva ao MESMO torneio; um código digi
   await page.getByRole("button", { name: "Entrar no torneio" }).click();
   await expect(page.getByRole("alert")).toHaveText("Código de torneio não encontrado.", { timeout: 20_000 });
   await expect(voltar(page)).toHaveText(`↩ Voltar ao torneio ${codigo}`);
-  expect(JSON.parse((await guardado(page))!)).toEqual({ codigo });
+  expect(JSON.parse((await guardado(page))!)).toMatchObject({ codigo, vistoEm: expect.any(Number) });
 
   // C — a retomada: de volta ao mesmo torneio
   await voltar(page).click();
@@ -102,7 +102,7 @@ for (const falha of ["rede caída", "erro 500"] as const) {
     await expect(page.getByRole("alert")).toBeVisible({ timeout: 25_000 });
     await expect(page.getByRole("alert")).not.toHaveText(AVISO);
     await expect(voltar(page)).toHaveText(`↩ Voltar ao torneio ${INEXISTENTE}`);
-    expect(JSON.parse((await guardado(page))!)).toEqual({ codigo: INEXISTENTE });
+    expect(JSON.parse((await guardado(page))!)).toMatchObject({ codigo: INEXISTENTE, vistoEm: expect.any(Number) });
     // e quando a rede volta, a mesma retomada chega à resposta definitiva do servidor
     await page.unroute("**/matchmake/**");
     await voltar(page).click();

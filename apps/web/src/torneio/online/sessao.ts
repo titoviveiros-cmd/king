@@ -90,6 +90,7 @@ export function abrirTorneioComPrazo(abrir: AbridorDeTorneio, pedido: PedidoDeTo
 export function mensagemDoTorneio(e: unknown): string {
   if (e instanceof PrazoDaEntradaEsgotado) return "O servidor demorou a responder. Confira sua internet e tente de novo.";
   const m = `${(e as { code?: unknown })?.code ?? ""} ${(e as Error)?.message ?? ""}`;
+  if (/4014/.test(m)) return AVISO_DE_PRAZO_ESGOTADO;
   if (/4006/.test(m)) return "O torneio online precisa de conta. Ele está disponível na versão publicada do KING.";
   if (/4005|4003/.test(m)) return "Não foi possível confirmar a sua conta agora. Tente de novo em instantes.";
   if (/4009/.test(m)) return "Este torneio já começou — só os participantes podem voltar a ele.";
@@ -106,18 +107,64 @@ export function mensagemDoTorneio(e: unknown): string {
 
 const CHAVE_DO_ULTIMO = "king:torneio-online";
 
-/** O código do último torneio online em que a pessoa entrou — para o "Voltar ao torneio". */
-export function lerUltimoTorneio(): string | null {
+/**
+ * O PRAZO DE VOLTA (decisão do dono, 26/11/2026): 3 minutos de ausência contínua. QUEM DECIDE É O
+ * SERVIDOR, pelo relógio dele (`TORNEIO_ABANDONADO`, 4014). Aqui o prazo só serve para o botão
+ * "Voltar ao torneio" SUMIR sozinho — nunca para abrir uma porta que o servidor fechou.
+ */
+export const PRAZO_DE_VOLTA_MS = 3 * 60_000;
+/** O relógio do aparelho voltou para trás mais do que isto: o registro deixa de ser confiável e some. */
+export const TOLERANCIA_DO_RELOGIO_MS = 60_000;
+export const AVISO_DE_PRAZO_ESGOTADO =
+  "O prazo para voltar ao torneio expirou: você ficou mais de 3 minutos fora e um bot assumiu o seu lugar.";
+
+interface RegistroDoUltimo { codigo: string; vistoEm: number | null }
+
+function lerRegistro(): RegistroDoUltimo | null {
   try {
-    const v = JSON.parse(localStorage.getItem(CHAVE_DO_ULTIMO) ?? "null") as { codigo?: unknown } | null;
-    return typeof v?.codigo === "string" && /^\d{6}$/.test(v.codigo) ? v.codigo : null;
+    const v = JSON.parse(localStorage.getItem(CHAVE_DO_ULTIMO) ?? "null") as { codigo?: unknown; vistoEm?: unknown } | null;
+    if (typeof v?.codigo !== "string" || !/^\d{6}$/.test(v.codigo)) return null;
+    return { codigo: v.codigo, vistoEm: Number.isSafeInteger(v.vistoEm) ? (v.vistoEm as number) : null };
   } catch { return null; }
 }
-export function guardarUltimoTorneio(codigo: string): void {
-  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ codigo })); } catch { /* sem storage: segue */ }
+
+/**
+ * O registro ainda vale? Precisa de `vistoEm` (registro de versão anterior, sem data = expirado), de
+ * menos de 3 min desde a última vez que a conexão foi vista, e de um relógio que não andou para trás.
+ */
+export function registroValido(r: RegistroDoUltimo | null, agora: number): boolean {
+  if (!r || r.vistoEm === null) return false;
+  const passou = agora - r.vistoEm;
+  return passou < PRAZO_DE_VOLTA_MS && passou > -TOLERANCIA_DO_RELOGIO_MS;
+}
+
+/** O código do último torneio online — para o "Voltar ao torneio" — só se ainda dentro do prazo. */
+export function lerUltimoTorneio(agora = Date.now()): string | null {
+  const r = lerRegistro();
+  return registroValido(r, agora) ? r!.codigo : null;
+}
+/** O código guardado, dentro ou fora do prazo (para conferir se uma recusa é DELE). */
+export function codigoGuardado(): string | null {
+  return lerRegistro()?.codigo ?? null;
+}
+/** Há um registro guardado cujo prazo JÁ passou? Devolve o código dele (para o aviso discreto). */
+export function ultimoTorneioExpirado(agora = Date.now()): string | null {
+  const r = lerRegistro();
+  return r && !registroValido(r, agora) ? r.codigo : null;
+}
+export function guardarUltimoTorneio(codigo: string, agora = Date.now()): void {
+  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ codigo, vistoEm: agora })); } catch { /* sem storage: segue */ }
+}
+/** Conectado agora: renova o "visto em" do registro — só se ele é deste mesmo torneio. */
+export function renovarUltimoTorneio(codigo: string, agora = Date.now()): void {
+  if (lerRegistro()?.codigo === codigo) guardarUltimoTorneio(codigo, agora);
 }
 export function esquecerUltimoTorneio(): void {
   try { localStorage.removeItem(CHAVE_DO_ULTIMO); } catch { /* idem */ }
+}
+/** O servidor recusou a volta por abandono (prazo de ausência esgotado). */
+export function prazoDeVoltaEsgotado(e: unknown): boolean {
+  return (e as { code?: unknown } | null)?.code === 4014 || /\b4014\b/.test(String((e as Error | null)?.message ?? ""));
 }
 
 /** O código de "sala inválida" do matchmaker do Colyseus 0.17 (`ErrorCode.MATCHMAKE_INVALID_ROOM_ID`). */
@@ -144,7 +191,8 @@ export function torneioInexistente(e: unknown): boolean {
  * guardou um torneio novo nesse meio-tempo, ele é preservado.
  */
 export function deveEsquecerOUltimo(pedido: PedidoDeTorneio, erro: unknown, guardado: string | null): boolean {
-  return pedido.tipo === "entrar" && guardado !== null && pedido.codigo === guardado && torneioInexistente(erro);
+  return pedido.tipo === "entrar" && guardado !== null && pedido.codigo === guardado
+    && (torneioInexistente(erro) || prazoDeVoltaEsgotado(erro));
 }
 
 export const AVISO_DO_TORNEIO_ANTERIOR = "O torneio anterior não está mais disponível. Crie um novo ou entre com outro código.";

@@ -67,7 +67,8 @@ describe("esquecer o Voltar ao torneio", () => {
 
   it("o hook esquece e atualiza a tela na hora; a tela lê o código do hook, não de uma leitura única", () => {
     const hook = readFileSync(new URL("./useTorneioOnline.ts", import.meta.url), "utf8");
-    expect(hook).toMatch(/if \(deveEsquecerOUltimo\(pedido, e, lerUltimoTorneio\(\)\)\) \{\s*esquecerUltimoTorneio\(\);\s*setUltimo\(null\);\s*setErro\(AVISO_DO_TORNEIO_ANTERIOR\);/);
+    // O guardado é conferido pelo CÓDIGO (dentro ou fora do prazo): uma recusa só apaga o registro DELE.
+    expect(hook).toMatch(/if \(deveEsquecerOUltimo\(pedido, e, codigoGuardado\(\)\)\) \{\s*esquecerUltimoTorneio\(\);\s*setUltimo\(null\);\s*if \(prazoDeVoltaEsgotado\(e\)\) setAviso\(AVISO_DE_PRAZO_ESGOTADO\);\s*else setErro\(AVISO_DO_TORNEIO_ANTERIOR\);/);
     expect(hook).toContain("guardarUltimoTorneio(s.codigo);\n      setUltimo(s.codigo);".replace(/\n/g, hook.includes("\r\n") ? "\r\n" : "\n"));
     const tela = readFileSync(new URL("./ModoTorneioOnline.tsx", import.meta.url), "utf8");
     expect(tela).toContain("const ultimo = t.ultimo;");

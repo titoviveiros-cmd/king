@@ -31,6 +31,11 @@ export interface ConfigDaMesaDoTorneio {
   aoTerminar(r: { partidaId: string; fatos: FatosDaMesa }): void;
   /** A sala morreu sem reportar (descartada, derrubada). O coordenador decide reabrir. */
   aoPerder(): void;
+  /**
+   * Esta conta ainda pode sentar (ou voltar a sentar) nesta mesa? `false` = abandonou o torneio: o
+   * assento segue com o bot até o fim. Perguntado ao coordenador a cada entrada — nunca guardado aqui.
+   */
+  podeSentar?(playerId: string): boolean;
 }
 
 /** Um bilhete não retirado em 30 s é lixo: a criação falhou no caminho. */

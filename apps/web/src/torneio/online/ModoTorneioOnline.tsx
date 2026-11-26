@@ -143,6 +143,7 @@ function TelaEntrada({ t, nick, avatar, codigoInicial, onSair }: {
       <h1 className="tn-h1">Mini-torneio online</h1>
       <p className="tn-sub">Amigos de verdade e bots na mesma chave. Mesas de 4, as 10 mãos oficiais, os <b>2 primeiros</b> de cada mesa avançam.</p>
       {t.erro && <p className="tn-aviso" role="alert">{t.erro}</p>}
+      {t.aviso && <p className="tn-sub tno-prazo" role="status">{t.aviso}</p>}
       {ocupado && <p className="tn-sub" role="status">Conectando…</p>}
       <div className="tn-formatos">
         {(["mini16", "copa32"] as const).map((id) => {

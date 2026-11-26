@@ -25,7 +25,7 @@ async function abrirEntrada(page: Page, comTorneioAnterior: boolean) {
       localStorage.setItem("king:e2e-sub", "00000000-0000-4000-d000-000000000001");
       localStorage.setItem("king.audio", JSON.stringify({ music: false, sfx: false, haptics: false, musicVol: 0, sfxVol: 0 }));
       localStorage.setItem("king:tutorial", JSON.stringify({ iniciado: true, concluido: true, passo: 0 }));
-      if (anterior) localStorage.setItem("king:torneio-online", JSON.stringify({ codigo: "123456" }));
+      if (anterior) localStorage.setItem("king:torneio-online", JSON.stringify({ codigo: "123456", vistoEm: Date.now() }));
       else localStorage.removeItem("king:torneio-online");
     } catch { /* sem storage */ }
   }, comTorneioAnterior);

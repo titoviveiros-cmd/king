@@ -42,6 +42,16 @@ export const LIMITES_PADRAO = Object.freeze({
   tentativasPorMesa: 3,
   /** O limite do apelido — o mesmo da mesa. */
   apelidoMax: 14,
+  /**
+   * ABANDONO (decisão do dono, 26/11/2026). Ausência CONTÍNUA de um participante humano de um torneio
+   * iniciado: passado este prazo ele não volta mais — o bot assume o assento dele de vez. Uma queda
+   * curta (rede, tela bloqueada, recarga) dentro do prazo continua permitindo a volta.
+   */
+  ausenciaMaxMs: 3 * 60_000,
+  /** Lobby sem NENHUM humano conectado por este prazo: encerrado (não fica preso esperando ninguém). */
+  lobbySemHumanosMs: 5 * 60_000,
+  /** Torneio iniciado sem NENHUM humano conectado por este prazo: encerrado como abandonado, sem XP. */
+  torneioSemHumanosMs: 3 * 60_000,
 });
 
 /**
@@ -124,11 +134,18 @@ export interface TorneioOnline {
   campeao: number | null;
   motivo: string | null;
   proximaOrdem: number;
+  /**
+   * SERVER-ONLY. Conta → desde quando está AUSENTE (relógio do servidor). Gravado no arquivo: um
+   * reinício do servidor não zera o contador de ninguém. Arquivos anteriores não têm o campo (= {}).
+   */
+  ausencias?: Record<string, number>;
+  /** SERVER-ONLY. Conta → quando o abandono foi declarado. Definitivo: a conta não volta a este torneio. */
+  abandonos?: Record<string, number>;
 }
 
 export type Recusa =
   | "TORNEIO_JA_COMECOU" | "TORNEIO_CHEIO" | "TORNEIO_ENCERRADO" | "NAO_INSCRITO" | "NAO_ANFITRIAO"
-  | "HUMANOS_INSUFICIENTES" | "AVATAR_INVALIDO" | "FORA_DA_FASE";
+  | "HUMANOS_INSUFICIENTES" | "AVATAR_INVALIDO" | "FORA_DA_FASE" | "PRAZO_DE_VOLTA_ESGOTADO";
 
 export type Resposta<T = object> = ({ ok: true } & T) | { ok: false; code: Recusa; message: string };
 
@@ -191,6 +208,7 @@ export function inscrever(
   if (t.status === "andamento" || t.status === "encerrado") {
     const participante = t.participantes.find((x) => x.humano && x.playerId === p.playerId) ?? null;
     if (!participante) return recusa("TORNEIO_JA_COMECOU", "Este torneio já começou");
+    if (abandonou(t, p.playerId)) return recusa("PRAZO_DE_VOLTA_ESGOTADO", AVISO_DE_ABANDONO);
     return { ok: true, inscrito: null, participante, novo: false };
   }
   if (t.status !== "lobby") return recusa("TORNEIO_ENCERRADO", "Este torneio foi encerrado");
@@ -352,11 +370,113 @@ export function situacaoDe(t: TorneioOnline, id: number): SituacaoDoParticipante
   return mesaAtualDe(t, id) ? "jogando" : "aguardando";
 }
 
-/** Os playerIds de humanos ainda VIVOS (não eliminados) num torneio em andamento, ou inscritos no lobby. */
+/**
+ * Os playerIds de humanos ainda VIVOS (não eliminados) num torneio em andamento, ou inscritos no lobby.
+ * Quem ABANDONOU não está mais aqui: fica livre para outro torneio (e não volta a este).
+ */
 export function humanosAtivos(t: TorneioOnline): string[] {
   if (t.status === "lobby") return t.inscritos.map((i) => i.playerId);
   if (t.status !== "andamento") return [];
-  return t.participantes.filter((p) => p.humano && !eliminado(t, p.id)).map((p) => p.playerId!);
+  return t.participantes.filter((p) => p.humano && !eliminado(t, p.id) && !abandonou(t, p.playerId!)).map((p) => p.playerId!);
+}
+
+// ═══════════════════════════════ PRESENÇA, AUSÊNCIA E ABANDONO ═══════════════════════════════
+//
+// O RELÓGIO É O DO SERVIDOR, sempre recebido como `agora` (os testes controlam o tempo). O do celular
+// nunca entra aqui: mudar a hora do aparelho não muda prazo nenhum.
+
+export const AVISO_DE_ABANDONO =
+  "O prazo para voltar a este torneio expirou: você ficou mais de 3 minutos fora e um bot assumiu o seu lugar.";
+/** Prefixo do `motivo` de um fim por abandono — distingue abandono de fim normal (campeão) e de expiração. */
+export const MOTIVO_DE_ABANDONO = "abandono:";
+
+export const abandonou = (t: TorneioOnline, playerId: string): boolean => t.abandonos?.[playerId] !== undefined;
+
+/** As contas humanas que contam para a presença: inscritas (lobby) ou participantes humanos (iniciado). */
+function contasHumanas(t: TorneioOnline): string[] {
+  if (t.status === "lobby") return t.inscritos.map((i) => i.playerId);
+  return t.participantes.filter((p) => p.humano).map((p) => p.playerId!);
+}
+
+/** A conta saiu (queda, aba fechada, "Sair"): começa a contar a ausência — se ainda não estava contando. */
+export function marcarAusente(t: TorneioOnline, playerId: string, agora: number): void {
+  if (!contasHumanas(t).includes(playerId)) return;
+  t.ausencias ??= {};
+  if (t.ausencias[playerId] === undefined) t.ausencias[playerId] = agora;
+}
+
+/** A conta está conectada: a ausência acaba (só depois de `podeVoltar` ter dito sim). */
+export function marcarPresente(t: TorneioOnline, playerId: string): void {
+  if (t.ausencias) delete t.ausencias[playerId];
+}
+
+/**
+ * A conta pode (re)entrar neste torneio AGORA? Não, se o abandono já foi declarado, ou se — num
+ * torneio iniciado — a ausência dela já passou do prazo (mesmo que a ronda ainda não tenha passado
+ * para declarar: a porta fecha no instante exato, não no próximo tique).
+ */
+export function podeVoltar(t: TorneioOnline, playerId: string, agora: number): boolean {
+  if (abandonou(t, playerId)) return false;
+  if (t.status !== "andamento") return true;
+  const desde = t.ausencias?.[playerId];
+  return desde === undefined || agora - desde < LIMITES_DO_TORNEIO.ausenciaMaxMs;
+}
+
+export interface EfeitoDaPresenca {
+  /** Contas cujo abandono foi declarado AGORA. */
+  abandonaram: string[];
+  /** O torneio foi encerrado agora por não ter nenhum humano (lobby ou iniciado). */
+  encerrado: boolean;
+}
+
+/**
+ * A RONDA DA PRESENÇA. `conectadas` = as contas com conexão viva nesta sala agora. Idempotente.
+ *
+ *   • iniciado: ausente há `ausenciaMaxMs` ou mais → abandono DEFINITIVO (o bot assume o assento
+ *     dali em diante; quem ficou segue jogando normalmente);
+ *   • iniciado sem NENHUM humano conectado há `torneioSemHumanosMs` → interrompido, motivo
+ *     "abandono:" — sem campeão, logo sem crédito de XP (só torneio ENCERRADO credita);
+ *   • lobby sem NENHUM humano conectado há `lobbySemHumanosMs` → interrompido (lobby abandonado).
+ *
+ * Conta humana desconectada sem ausência registrada (não deveria acontecer) passa a contar AGORA —
+ * a dúvida nunca encurta o prazo de ninguém.
+ */
+export function aplicarPresenca(t: TorneioOnline, conectadas: ReadonlySet<string>, agora: number): EfeitoDaPresenca {
+  const efeito: EfeitoDaPresenca = { abandonaram: [], encerrado: false };
+  if (t.status !== "lobby" && t.status !== "andamento") return efeito;
+  const contas = contasHumanas(t);
+  for (const c of contas) if (!conectadas.has(c)) marcarAusente(t, c, agora);
+  const ausentes = contas.filter((c) => !conectadas.has(c));
+  if (t.status === "andamento") {
+    for (const c of ausentes) {
+      if (abandonou(t, c)) continue;
+      if (agora - (t.ausencias?.[c] ?? agora) >= LIMITES_DO_TORNEIO.ausenciaMaxMs) {
+        t.abandonos ??= {};
+        t.abandonos[c] = agora;
+        efeito.abandonaram.push(c);
+      }
+    }
+  }
+  if (contas.length > 0 && ausentes.length === contas.length) {
+    // Sem ninguém: conta desde a saída do ÚLTIMO humano.
+    const ultimaSaida = Math.max(...ausentes.map((c) => t.ausencias?.[c] ?? agora));
+    const lobby = t.status === "lobby";
+    const limite = lobby ? LIMITES_DO_TORNEIO.lobbySemHumanosMs : LIMITES_DO_TORNEIO.torneioSemHumanosMs;
+    if (agora - ultimaSaida >= limite) {
+      interromper(t, `${MOTIVO_DE_ABANDONO} ${lobby ? "lobby sem nenhum humano" : "nenhum humano ativo"}`, agora);
+      efeito.encerrado = true;
+    }
+  }
+  return efeito;
+}
+
+/**
+ * REINÍCIO DO SERVIDOR: ninguém está conectado à sala recuperada. Quem NÃO tinha ausência registrada
+ * estava conectado quando o processo caiu — servidor fora do ar não é abandono dele, e o prazo começa
+ * no boot. Quem JÁ estava ausente continua contando de onde parou: o reinício NÃO zera o contador.
+ */
+export function prepararPresencaNaRecuperacao(t: TorneioOnline, agora: number): void {
+  for (const c of contasHumanas(t)) marcarAusente(t, c, agora);
 }
 
 // ═══════════════════════════════ MESAS: ABRIR, PERDER, REGISTRAR ═══════════════════════════════
@@ -516,6 +636,13 @@ export function desserializar(texto: string): TorneioOnline | null {
   if (!(o.campeao === null || ehInteiro(o.campeao)) || !(o.motivo === null || ehTexto(o.motivo))) return null;
   if (!Array.isArray(o.inscritos) || !Array.isArray(o.participantes) || !Array.isArray(o.mesas)) return null;
   const n = PARTICIPANTES_DO_FORMATO[o.formato];
+  // Presença (opcional: arquivos anteriores não têm). Conta → instante; qualquer outra forma é recusada.
+  for (const campo of ["ausencias", "abandonos"] as const) {
+    const v = o[campo];
+    if (v === undefined) continue;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    if (!Object.entries(v as Record<string, unknown>).every(([k, x]) => k !== "" && ehInteiro(x))) return null;
+  }
   const t = o as unknown as TorneioOnline;
   for (const i of t.inscritos) {
     if (!i || !ehTexto(i.playerId) || !ehTexto(i.nick) || !ehTexto(i.avatar) || typeof i.confirmado !== "boolean" || !ehInteiro(i.ordem)) return null;

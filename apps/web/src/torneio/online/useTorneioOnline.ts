@@ -7,11 +7,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormatoDoTorneio, SuaMesa, VoceNoTorneio } from "@king/protocol";
 import { servidorConfigurado } from "../../net/servidor.js";
 import {
-  abridorDeTorneio, abrirTorneioComPrazo, AVISO_DO_TORNEIO_ANTERIOR, deveEsquecerOUltimo, esquecerUltimoTorneio,
-  guardarUltimoTorneio, lerUltimoTorneio, mensagemDoTorneio, provedorDoTorneio,
+  abridorDeTorneio, abrirTorneioComPrazo, AVISO_DE_PRAZO_ESGOTADO, AVISO_DO_TORNEIO_ANTERIOR, deveEsquecerOUltimo,
+  esquecerUltimoTorneio, guardarUltimoTorneio, lerUltimoTorneio, mensagemDoTorneio, prazoDeVoltaEsgotado,
+  codigoGuardado, provedorDoTorneio, renovarUltimoTorneio, ultimoTorneioExpirado,
   type AbridorDeTorneio, type PedidoDeTorneio, type SessaoDoTorneio,
 } from "./sessao.js";
 import type { EstadoDoTorneio } from "./estado.js";
+
+/** De quanto em quanto tempo o "visto em" é renovado com a conexão viva — e o botão é reavaliado. */
+export const PULSO_DA_RETOMADA_MS = 10_000;
 
 export type ConexaoDoTorneio = "fora" | "conectando" | "conectado" | "reconectando" | "encerrada" | "erro";
 
@@ -26,8 +30,13 @@ export interface TorneioOnline {
   minhaMesa: SuaMesa | null;
   /** A última recusa de uma intenção (ex.: "só o anfitrião inicia"). */
   recusa: string | null;
-  /** O torneio do "Voltar ao torneio" — some quando o servidor confirma que ele não existe mais. */
+  /**
+   * O torneio do "Voltar ao torneio" — some quando o servidor confirma que ele não existe mais, quando
+   * recusa a volta por abandono, ou sozinho, quando passam 3 min sem conexão.
+   */
   ultimo: string | null;
+  /** Aviso discreto (não é erro): o prazo de volta expirou e o botão saiu. */
+  aviso: string | null;
   criar(formato: FormatoDoTorneio, nick: string, avatar: string): void;
   entrar(codigo: string, nick: string, avatar: string): void;
   confirmar(sim: boolean): void;
@@ -57,10 +66,33 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
   const [minhaMesa, setMinhaMesa] = useState<SuaMesa | null>(null);
   const [recusa, setRecusa] = useState<string | null>(null);
   const [ultimo, setUltimo] = useState<string | null>(() => lerUltimoTorneio());
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  // O PRAZO DE VOLTA, NO CLIENTE: conectado, o "visto em" é renovado; fora, o registro vencido é
+  // apagado e o botão some sozinho, com um aviso discreto. Quem decide de verdade é o servidor.
+  useEffect(() => {
+    const pulso = () => {
+      const s = sessao.current;
+      if (s && conexao === "conectado") { renovarUltimoTorneio(s.codigo); return; }
+      if (s) return; // reconectando: o servidor ainda decide
+      const vencido = ultimoTorneioExpirado();
+      if (vencido) {
+        esquecerUltimoTorneio();
+        setUltimo(null);
+        setAviso(AVISO_DE_PRAZO_ESGOTADO);
+      }
+    };
+    pulso();
+    const id = setInterval(pulso, PULSO_DA_RETOMADA_MS);
+    const aoVoltarATela = () => { if (document.visibilityState === "visible") pulso(); };
+    document.addEventListener("visibilitychange", aoVoltarATela);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", aoVoltarATela); };
+  }, [conexao]);
 
   const conectar = useCallback(async (pedido: PedidoDeTorneio) => {
     if (!abrir || sessao.current || conexao === "conectando") return;
     setErro(null);
+    setAviso(null);
     setConexao("conectando");
     try {
       const s = await abrirTorneioComPrazo(abrir, pedido);
@@ -71,18 +103,22 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
       s.ao("TORNEIO_VOCE", (v) => setVoce(v));
       s.ao("TORNEIO_SUA_MESA", (m) => setMinhaMesa(m));
       s.ao("TORNEIO_RECUSA", (r) => setRecusa(r.message));
-      s.aoCair(() => setConexao("reconectando"));
+      // A queda é o último instante em que a conexão foi vista: o prazo de volta conta dali.
+      s.aoCair(() => { renovarUltimoTorneio(s.codigo); setConexao("reconectando"); });
       s.aoVoltar(() => setConexao("conectado"));
-      s.aoSair(() => { sessao.current = null; setConexao("encerrada"); });
+      s.aoSair(() => { renovarUltimoTorneio(s.codigo); sessao.current = null; setConexao("encerrada"); });
       setEstado(s.estado());
       setConexao("conectado");
     } catch (e) {
       // O "Voltar ao torneio" some SÓ quando o servidor confirma que aquele torneio não existe mais
       // (ver `deveEsquecerOUltimo`). Prazo, rede, 5xx ou recusa: a retomada fica para a próxima.
-      if (deveEsquecerOUltimo(pedido, e, lerUltimoTorneio())) {
+      if (deveEsquecerOUltimo(pedido, e, codigoGuardado())) {
         esquecerUltimoTorneio();
         setUltimo(null);
-        setErro(AVISO_DO_TORNEIO_ANTERIOR);
+        if (prazoDeVoltaEsgotado(e)) setAviso(AVISO_DE_PRAZO_ESGOTADO);
+        else setErro(AVISO_DO_TORNEIO_ANTERIOR);
+      } else if (prazoDeVoltaEsgotado(e)) {
+        setAviso(AVISO_DE_PRAZO_ESGOTADO);
       } else {
         setErro(mensagemDoTorneio(e));
       }
@@ -102,6 +138,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     minhaMesa,
     recusa,
     ultimo,
+    aviso,
     criar: (formato, nick, avatar) => { void conectar({ tipo: "criar", formato, nick, avatar }); },
     entrar: (codigo, nick, avatar) => { void conectar({ tipo: "entrar", codigo: codigo.replace(/\D/g, ""), nick, avatar }); },
     confirmar: (sim) => { setRecusa(null); enviar?.enviar("TORNEIO_CONFIRMAR", { confirmado: sim }); },

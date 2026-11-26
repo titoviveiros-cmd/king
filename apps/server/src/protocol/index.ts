@@ -108,6 +108,11 @@ export const CODIGO = {
   JA_EM_OUTRO_TORNEIO: 4012,
   /** Código de torneio inexistente ou formato desconhecido. */
   TORNEIO_INVALIDO: 4013,
+  /**
+   * O participante ficou ausente além do prazo (3 min) e o torneio seguiu sem ele: o bot assumiu o
+   * assento de vez e a volta está fechada. Aditivo: um cliente anterior só mostra a frase genérica.
+   */
+  TORNEIO_ABANDONADO: 4014,
 } as const;
 export type Codigo = (typeof CODIGO)[keyof typeof CODIGO];
 

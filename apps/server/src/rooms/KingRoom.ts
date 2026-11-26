@@ -719,6 +719,10 @@ export class KingRoom extends Room<{
     if (!identidade) throw new ServerError(CODIGO.CREDENCIAL_AUSENTE, "A mesa de torneio exige conta verificada");
     const seat = this.state.seats.findIndex((a) => !a.bot && a.playerId === identidade.playerId);
     if (seat < 0) throw new ServerError(CODIGO.NAO_E_DESTA_MESA, "Esta mesa é de outros participantes do torneio");
+    // ABANDONO: passado o prazo de ausência, o assento é do bot até o fim — a conta não senta mais.
+    if (this.#torneio?.podeSentar?.(identidade.playerId) === false) {
+      throw new ServerError(CODIGO.TORNEIO_ABANDONADO, "O prazo para voltar a este torneio expirou");
+    }
 
     // UMA conexão por conta, e a NOVA vence: a pessoa recarregou a página ou trocou de aparelho.
     // A conta já foi provada pelo token; a sessão antiga é descartada (mesma ordem do onReconnect:
@@ -1468,6 +1472,12 @@ export class KingRoom extends Room<{
       anterior.leave(CloseCode.CONSENTED);
     }
 
+    // Mesa de torneio: quem abandonou (prazo de ausência esgotado) não volta nem pelo token da sala.
+    if (this.#torneio?.podeSentar?.(dados.playerId) === false) {
+      this.#conexaoAtiva.delete(dados.playerId);
+      client.leave(CloseCode.CONSENTED);
+      return;
+    }
     client.userData = dados;
     this.#timerOrfa?.clear();
     this.#timerOrfa = null;
