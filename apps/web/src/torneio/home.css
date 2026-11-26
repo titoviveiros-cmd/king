@@ -9,3 +9,5 @@
   border-radius:999px;padding:6px 16px;cursor:pointer;}
 .tn-continuar:focus-visible,.tn-voltar:focus-visible,.tn-formato:focus-visible{outline:2px solid var(--gold);outline-offset:3px;}
 
+/* Aviso DISCRETO do prazo: o torneio salvo expirou (mais de 3 min sem ninguém). Texto pequeno, sem cor de alerta. */
+.tn-prazo{margin:.35rem auto 0;max-width:30rem;font-size:clamp(.66rem,1.7vh,.78rem);line-height:1.35;text-align:center;color:var(--muted,rgba(255,255,255,.62));}

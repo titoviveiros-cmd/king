@@ -12,8 +12,15 @@
 // desconhecido ou um JSON quebrado tornam o save INTEIRO inválido — e ele é descartado com aviso,
 // nunca "consertado" pela metade. Meio torneio adivinhado é pior que nenhum.
 //
-// Nada sensível: nenhum apelido digitado, nenhum id de conta, nenhuma data. O avatar é uma das
-// oito etiquetas públicas.
+// Nada sensível: nenhum apelido digitado, nenhum id de conta. O avatar é uma das oito etiquetas
+// públicas. A ÚNICA data é `ativoEm` (esquema 2): o último instante em que o torneio esteve na tela.
+//
+// O PRAZO DE AUSÊNCIA (decisão do dono, 26/11/2026). Um torneio que ficou mais de 3 minutos sem ninguém
+// olhando — app fechado, celular bloqueado, outra tela — NÃO volta: ele é descartado e a Home mostra um
+// aviso discreto. Antes disto o save não tinha data e o "Continuar mini-torneio" aparecia DIAS depois.
+// Um save do esquema 1 (versão 0.1.1 e anteriores) não tem como provar quando foi visto: conta como
+// expirado. O relógio é o do aparelho (este modo é local, sem servidor): voltar a hora para trás além
+// da tolerância também expira — na dúvida, nunca reabre.
 //
 // Toda leitura e escrita está em try/catch: aba anônima, cota cheia e armazenamento ausente são
 // reais, e nenhuma delas pode impedir alguém de jogar. Sem armazenamento, perde-se só a retomada.
@@ -26,7 +33,13 @@ import {
 } from "./orquestrador.js";
 
 export const CHAVE_DO_TORNEIO = "king:torneio";
-export const VERSAO_DO_ESQUEMA = 1;
+export const VERSAO_DO_ESQUEMA = 2;
+/** Ausência contínua máxima: passado isto, o torneio salvo não é mais oferecido nem retomado. */
+export const PRAZO_DE_AUSENCIA_MS = 3 * 60_000;
+/** O relógio voltou para trás mais do que isto desde a última gravação: o save não é confiável. */
+export const TOLERANCIA_DO_RELOGIO_MS = 60_000;
+export const AVISO_DE_TORNEIO_EXPIRADO =
+  "O mini-torneio anterior expirou: ele ficou mais de 3 minutos sem ninguém jogando. Comece um novo quando quiser.";
 
 /** O formato gravado. Mudou a forma? Sobe a versão — um save antigo nunca é lido como novo. */
 export interface TorneioSalvo {
@@ -39,6 +52,8 @@ export interface TorneioSalvo {
   resultados: Record<string, FatosDaMesa>;
   /** A mesa do humano que estava em andamento quando o save foi feito. Nunca um resultado. */
   emPartida: string | null;
+  /** Último instante (ms, relógio do aparelho) em que o torneio esteve VISÍVEL na tela. */
+  ativoEm: number;
 }
 
 export interface Restaurado {
@@ -50,9 +65,17 @@ export interface Restaurado {
 export type Leitura =
   | { tipo: "vazio" }
   | { tipo: "ok"; restaurado: Restaurado }
-  | { tipo: "corrompido" };
+  | { tipo: "corrompido" }
+  /** Ficou mais de 3 min sem ninguém (ou é de uma versão sem data): não volta. */
+  | { tipo: "expirado" };
 
-export function paraSalvar(t: Torneio, emPartida: string | null): TorneioSalvo {
+/** O torneio com `ativoEm` = agora está dentro do prazo? (Também falso com relógio voltando para trás.) */
+export function dentroDoPrazo(ativoEm: number, agora: number): boolean {
+  const passou = agora - ativoEm;
+  return passou < PRAZO_DE_AUSENCIA_MS && passou > -TOLERANCIA_DO_RELOGIO_MS;
+}
+
+export function paraSalvar(t: Torneio, emPartida: string | null, ativoEm: number = Date.now()): TorneioSalvo {
   const resultados: Record<string, FatosDaMesa> = {};
   for (const m of t.mesas) if (m.resultado) resultados[m.id] = m.resultado.fatos;
   const mesa = emPartida ? mesaPorId(t, emPartida) : undefined;
@@ -65,6 +88,7 @@ export function paraSalvar(t: Torneio, emPartida: string | null): TorneioSalvo {
     maoInicial: t.maoInicial,
     resultados,
     emPartida: mesa && temHumano(mesa) && !mesa.resultado ? mesa.id : null,
+    ativoEm,
   };
 }
 
@@ -84,6 +108,7 @@ export function restaurar(bruto: unknown): Restaurado | null {
   if (typeof o.qa !== "boolean" || typeof o.maoInicial !== "number") return null;
   if (!o.resultados || typeof o.resultados !== "object" || Array.isArray(o.resultados)) return null;
   if (o.emPartida !== null && typeof o.emPartida !== "string") return null;
+  if (!Number.isSafeInteger(o.ativoEm)) return null;
 
   try {
     let t = criarTorneio(o.formato, o.semente, o.avatar as Avatar, { qa: o.qa, maoInicial: o.maoInicial });
@@ -127,26 +152,66 @@ function armazenamentoPadrao(): Armazenamento | null {
   }
 }
 
-export function lerTorneio(arm: Armazenamento | null = armazenamentoPadrao()): Leitura {
+/**
+ * Lê o torneio salvo. A ORDEM importa: primeiro o PRAZO (um save velho não é nem reconstruído), depois
+ * a integridade. Esquema 1 (sem data) = expirado; esquema desconhecido = corrompido.
+ */
+export function lerTorneio(arm: Armazenamento | null = armazenamentoPadrao(), agora: number = Date.now()): Leitura {
   try {
     const bruto = arm?.getItem(CHAVE_DO_TORNEIO);
     if (!bruto) return { tipo: "vazio" };
-    const r = restaurar(JSON.parse(bruto));
+    const o = JSON.parse(bruto) as { v?: unknown; ativoEm?: unknown } | null;
+    if (o?.v === 1) return { tipo: "expirado" };
+    if (o?.v === VERSAO_DO_ESQUEMA && Number.isSafeInteger(o.ativoEm) && !dentroDoPrazo(o.ativoEm as number, agora)) {
+      return { tipo: "expirado" };
+    }
+    const r = restaurar(o);
     return r ? { tipo: "ok", restaurado: r } : { tipo: "corrompido" };
   } catch {
     return { tipo: "corrompido" };
   }
 }
 
-/** Grava. Devolve `false` se não deu — a partida segue; perde-se só a retomada. */
-export function gravarTorneio(t: Torneio, emPartida: string | null, arm: Armazenamento | null = armazenamentoPadrao()): boolean {
+/**
+ * Grava. Devolve `false` se não deu — a partida segue; perde-se só a retomada. `ativoEm` é o último
+ * instante VISÍVEL (o `ModoTorneio` passa o dele: um resultado gravado com a tela escondida não
+ * renova o prazo de ninguém).
+ */
+export function gravarTorneio(
+  t: Torneio, emPartida: string | null, arm: Armazenamento | null = armazenamentoPadrao(), ativoEm: number = Date.now(),
+): boolean {
   try {
     if (!arm) return false;
-    arm.setItem(CHAVE_DO_TORNEIO, JSON.stringify(paraSalvar(t, emPartida)));
+    arm.setItem(CHAVE_DO_TORNEIO, JSON.stringify(paraSalvar(t, emPartida, ativoEm)));
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * O PULSO: o torneio está na tela agora. Renova `ativoEm` SÓ de um save que ainda está no prazo —
+ * nunca ressuscita um expirado. "expirado" = o chamador encerra o torneio; "sem-save" = não há nada
+ * a renovar (torneio acabou ou nunca foi gravado).
+ */
+export function renovarPresenca(
+  arm: Armazenamento | null = armazenamentoPadrao(), agora: number = Date.now(),
+): "renovado" | "expirado" | "sem-save" {
+  const l = lerTorneio(arm, agora);
+  if (l.tipo === "expirado") return "expirado";
+  if (l.tipo !== "ok") return "sem-save";
+  try {
+    const o = JSON.parse(arm!.getItem(CHAVE_DO_TORNEIO)!) as TorneioSalvo;
+    arm!.setItem(CHAVE_DO_TORNEIO, JSON.stringify({ ...o, ativoEm: agora }));
+    return "renovado";
+  } catch {
+    return "sem-save";
+  }
+}
+
+/** Há um torneio salvo que expirou? (A Home apaga e mostra o aviso discreto.) */
+export function torneioExpirou(arm: Armazenamento | null = armazenamentoPadrao(), agora: number = Date.now()): boolean {
+  return lerTorneio(arm, agora).tipo === "expirado";
 }
 
 export function apagarTorneio(arm: Armazenamento | null = armazenamentoPadrao()): void {
@@ -158,8 +223,8 @@ export function apagarTorneio(arm: Armazenamento | null = armazenamentoPadrao())
  * aqui — o aviso de descarte aparece quando a pessoa abre o torneio, não na Home.
  * Um torneio já ENCERRADO também não se oferece para continuar.
  */
-export function haTorneioParaContinuar(arm: Armazenamento | null = armazenamentoPadrao()): boolean {
-  const l = lerTorneio(arm);
+export function haTorneioParaContinuar(arm: Armazenamento | null = armazenamentoPadrao(), agora: number = Date.now()): boolean {
+  const l = lerTorneio(arm, agora);
   if (l.tipo !== "ok") return false;
   return campeao(l.restaurado.torneio) === null;
 }

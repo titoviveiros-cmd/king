@@ -365,8 +365,8 @@ test.describe("checkpoint inválido: descartado com segurança, e o mini-torneio
   const CASOS: Record<string, string> = {
     "JSON quebrado": "{\"v\":1,\"formato\":",
     "versão desconhecida": JSON.stringify({ v: 99, formato: "mini16", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: {}, emPartida: null }),
-    "resultado adulterado": JSON.stringify({ v: 1, formato: "mini16", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: { f0m0: { pontos: [999, 0, 0, 0], negativas: [0, 0, 0, 0], ilesas: [0, 0, 0, 0] } }, emPartida: null }),
-    "formato inexistente": JSON.stringify({ v: 1, formato: "copa64", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: {}, emPartida: null }),
+    "resultado adulterado": JSON.stringify({ v: 2, ativoEm: "__AGORA__", formato: "mini16", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: { f0m0: { pontos: [999, 0, 0, 0], negativas: [0, 0, 0, 0], ilesas: [0, 0, 0, 0] } }, emPartida: null }),
+    "formato inexistente": JSON.stringify({ v: 2, ativoEm: "__AGORA__", formato: "copa64", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: {}, emPartida: null }),
   };
   for (const [nome, salvo] of Object.entries(CASOS)) {
     test(nome, async ({ page }) => {
@@ -374,7 +374,7 @@ test.describe("checkpoint inválido: descartado com segurança, e o mini-torneio
       page.on("pageerror", (e) => erros.push(e.message));
       // Só na PRIMEIRA carga: o save inválido é o que estava no aparelho antes de abrir o app.
       await page.addInitScript((v) => {
-        try { if (!sessionStorage.getItem("semeado")) { localStorage.setItem("king:torneio", v); sessionStorage.setItem("semeado", "1"); } } catch { /* */ }
+        try { if (!sessionStorage.getItem("semeado")) { localStorage.setItem("king:torneio", v.replace("\"__AGORA__\"", String(Date.now()))); sessionStorage.setItem("semeado", "1"); } } catch { /* */ }
       }, salvo);
       await page.goto("/");
       await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible();
@@ -386,7 +386,7 @@ test.describe("checkpoint inválido: descartado com segurança, e o mini-torneio
       await tocar(page, /Mini-torneio: 16 participantes/);
       await expect(page.locator(".tn-elenco li")).toHaveCount(16);
       const salvoAgora = await page.evaluate(() => JSON.parse(localStorage.getItem("king:torneio") ?? "null"));
-      expect(salvoAgora).toMatchObject({ v: 1, formato: "mini16" });
+      expect(salvoAgora).toMatchObject({ v: 2, formato: "mini16" });
       await page.reload();
       await expect(page.getByRole("button", { name: "↩ Continuar mini-torneio" })).toBeVisible();
       expect(erros, "erro de página").toEqual([]);

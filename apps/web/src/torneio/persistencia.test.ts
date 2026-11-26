@@ -62,8 +62,9 @@ describe("ida e volta", () => {
     }
     const json = JSON.stringify(paraSalvar(t, null));
     expect(json.length).toBeLessThan(4096);
+    // `ativoEm` (esquema 2) é a única data: o último instante com o torneio na tela.
     expect(Object.keys(JSON.parse(json)).sort()).toEqual(
-      ["avatar", "emPartida", "formato", "maoInicial", "qa", "resultados", "semente", "v"],
+      ["ativoEm", "avatar", "emPartida", "formato", "maoInicial", "qa", "resultados", "semente", "v"],
     );
     expect(json).not.toMatch(/Você|nome|conta|email|@/);
   });
@@ -114,7 +115,9 @@ describe("dado corrompido ou adulterado é descartado inteiro", () => {
   };
   const casos: Array<[string, (o: Record<string, unknown>) => unknown]> = [
     ["JSON quebrado", () => "{nao é json"],
-    ["versão futura", (o) => ({ ...o, v: 2 })],
+    ["versão futura", (o) => ({ ...o, v: 3 })],
+    ["ativoEm ausente no esquema 2", (o) => { const c = { ...o }; delete c.ativoEm; return c; }],
+    ["ativoEm não numérico", (o) => ({ ...o, ativoEm: "ontem" })],
     ["formato desconhecido", (o) => ({ ...o, formato: "copa64" })],
     ["avatar fora da coleção", (o) => ({ ...o, avatar: "dragao" })],
     ["semente negativa", (o) => ({ ...o, semente: -1 })],

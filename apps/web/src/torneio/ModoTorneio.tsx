@@ -23,7 +23,9 @@ import {
   ID_DO_HUMANO, type Torneio,
 } from "./orquestrador.js";
 import { simularPendentes } from "./executor.js";
-import { apagarTorneio, gravarTorneio, lerTorneio } from "./persistencia.js";
+import {
+  apagarTorneio, AVISO_DE_TORNEIO_EXPIRADO, gravarTorneio, lerTorneio, PRAZO_DE_AUSENCIA_MS, renovarPresenca,
+} from "./persistencia.js";
 import { PartidaDoTorneio } from "./partidaDoTorneio.js";
 import { qaDaUrl, sementeNova } from "./qa.js";
 import { Celebracao } from "./Celebracao.js";
@@ -56,6 +58,8 @@ const PILOTO_DE_TESTE: boolean =
   import.meta.env.DEV || import.meta.env.MODE === "e2e" || import.meta.env.MODE === "e2e-nativo";
 
 export const AVISO_DE_SAVE_DESCARTADO = "O mini-torneio salvo estava danificado e foi descartado. Comece um novo.";
+/** De quanto em quanto tempo o torneio VISÍVEL renova o `ativoEm` do save. */
+export const PULSO_DO_TORNEIO_MS = 10_000;
 
 /** A tela que mostra o passo atual do torneio. Usada ao retomar e depois de cada etapa. */
 function telaDoMomento(t: Torneio): Tela {
@@ -86,6 +90,7 @@ export default function ModoTorneio({
   const [tela, setTela] = useState<Tela>(() => (restaurado ? telaDoMomento(restaurado.torneio) : { t: "escolha" }));
   const [aviso, setAviso] = useState<string | null>(() => {
     if (inicio?.tipo === "corrompido") return AVISO_DE_SAVE_DESCARTADO;
+    if (inicio?.tipo === "expirado") return AVISO_DE_TORNEIO_EXPIRADO;
     const id = restaurado?.partidaReiniciada;
     if (!restaurado || !id) return null;
     const m = mesaPorId(restaurado.torneio, id)!;
@@ -95,17 +100,20 @@ export default function ModoTorneio({
 
   // Ref espelho: os callbacks assíncronos do executor precisam do torneio de AGORA.
   const atual = useRef<Torneio | null>(restaurado?.torneio ?? null);
+  // O ÚLTIMO INSTANTE VISÍVEL. Toda gravação usa ESTE valor — não o relógio do momento —, para que um
+  // resultado de mesa de bots confirmado com a tela escondida não renove o prazo de ausência.
+  const vistoEm = useRef(Date.now());
   const confirmar = useCallback((t: Torneio, emPartida: string | null = null) => {
     atual.current = t;
     setTorneio(t);
-    gravarTorneio(t, emPartida);
+    gravarTorneio(t, emPartida, undefined, vistoEm.current);
   }, []);
 
-  // O que a leitura pede para o armazenamento: save danificado sai; save íntegro é regravado sem o
-  // "em partida" — já lido, ele virou o aviso acima, e a partida recomeça do zero.
+  // O que a leitura pede para o armazenamento: save danificado ou expirado sai; save íntegro é
+  // regravado sem o "em partida" — já lido, ele virou o aviso acima, e a partida recomeça do zero.
   useEffect(() => {
-    if (inicio?.tipo === "corrompido") apagarTorneio();
-    else if (restaurado) gravarTorneio(restaurado.torneio, null);
+    if (inicio?.tipo === "corrompido" || inicio?.tipo === "expirado") apagarTorneio();
+    else if (restaurado) gravarTorneio(restaurado.torneio, null, undefined, vistoEm.current);
   }, [inicio, restaurado]);
 
   const novo = useCallback((formato: FormatoId) => {
@@ -126,6 +134,44 @@ export default function ModoTorneio({
     setAviso(null);
     setTela({ t: "escolha" });
   }, []);
+
+  // ── O PRAZO DE AUSÊNCIA (3 min) ──
+  // Visível: pulso a cada 10 s. Escondido (celular bloqueado, outro app): nada renova. Na volta, a
+  // ausência é o MAIOR entre o relógio do aparelho (desde o último pulso gravado) e o relógio
+  // MONOTÔNICO da página (`performance.now`, que mudar a hora do celular não altera). Passou do prazo:
+  // o torneio acaba aqui — a partida em curso fecha, o save sai e a escolha volta com o aviso.
+  const g_ = useRef(g);
+  g_.current = g;
+  const expirar = useCallback(() => {
+    apagarTorneio();
+    g_.current.goHome();
+    atual.current = null;
+    setTorneio(null);
+    setAviso(AVISO_DE_TORNEIO_EXPIRADO);
+    setTela({ t: "escolha" });
+  }, []);
+  useEffect(() => {
+    let ocultoDesde: number | null = document.visibilityState === "visible" ? null : performance.now();
+    const pulso = () => {
+      if (document.visibilityState !== "visible" || !atual.current) return;
+      const r = renovarPresenca();
+      if (r === "expirado") { expirar(); return; }
+      vistoEm.current = Date.now();
+    };
+    const aoMudarVisibilidade = () => {
+      if (document.visibilityState !== "visible") {
+        ocultoDesde ??= performance.now();
+        return;
+      }
+      const monotonico = ocultoDesde === null ? 0 : performance.now() - ocultoDesde;
+      ocultoDesde = null;
+      if (atual.current && monotonico >= PRAZO_DE_AUSENCIA_MS) { expirar(); return; }
+      pulso();
+    };
+    const id = setInterval(pulso, PULSO_DO_TORNEIO_MS);
+    document.addEventListener("visibilitychange", aoMudarVisibilidade);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", aoMudarVisibilidade); };
+  }, [expirar]);
 
   // ── as mesas de bots: em fatias, gravando cada mesa confirmada ──
   useEffect(() => {
@@ -167,7 +213,7 @@ export default function ModoTorneio({
     if (!t || !s || s.tipo !== "jogar") return;
     const mesa = s.mesa;
     // O checkpoint diz "em partida" — se a página cair, a retomada sabe que esta mesa recomeça.
-    gravarTorneio(t, mesa.id);
+    gravarTorneio(t, mesa.id, undefined, vistoEm.current);
     g.start(undefined, () => new PartidaDoTorneio(t, mesa));
     setTela({ t: "partida", mesaId: mesa.id });
   }, [g]);
@@ -175,7 +221,7 @@ export default function ModoTorneio({
   const sairDaPartida = useCallback(() => {
     g.goHome();
     const t = atual.current;
-    if (t) gravarTorneio(t, null);
+    if (t) gravarTorneio(t, null, undefined, vistoEm.current);
     setAviso("Você saiu da partida. Ela recomeça do início, com o mesmo baralho, quando você voltar.");
     setTela({ t: "confronto" });
   }, [g]);
