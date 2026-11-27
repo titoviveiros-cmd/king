@@ -1,10 +1,11 @@
 /**
  * PERSISTÊNCIA — retomada íntegra, reinício sem resultado duplicado, e dado ruim descartado.
+ * (Esquema 3, 27/11/2026: sem data, com o registro de jogadas da partida em andamento e o "a ver".)
  */
 import { describe, it, expect } from "vitest";
 import { jogarMesaDeBots } from "./simulacao.js";
 import {
-  avancarFase, criarTorneio, nomesDaMesa, registrarResultado, situacao, mesasDaFase, campeao, type Torneio,
+  avancarFase, caminhoDoHumano, criarTorneio, nomesDaMesa, registrarResultado, situacao, mesasDaFase, campeao, type Torneio,
 } from "./orquestrador.js";
 import {
   apagarTorneio, CHAVE_DO_TORNEIO, gravarTorneio, haTorneioParaContinuar, lerTorneio, paraSalvar, restaurar,
@@ -43,12 +44,13 @@ describe("ida e volta", () => {
     let t = ateAVezDoHumano(criarTorneio("copa32", 314, "macaco"));
     for (let i = 0; i < 2 && situacao(t).tipo === "jogar"; i++) t = ateAVezDoHumano(jogarHumanoComoBot(t));
     const arm = memoria();
-    expect(gravarTorneio(t, null, arm)).toBe(true);
+    expect(gravarTorneio(t, {}, arm)).toBe(true);
     const l = lerTorneio(arm);
     expect(l.tipo).toBe("ok");
     if (l.tipo === "ok") {
       expect(JSON.stringify(l.restaurado.torneio)).toBe(JSON.stringify(t));
-      expect(l.restaurado.partidaReiniciada).toBeNull();
+      expect(l.restaurado.pendente).toBeNull();
+      expect(l.restaurado.aVer).toBeNull();
     }
   });
 
@@ -60,28 +62,29 @@ describe("ida e volta", () => {
       else if (s.tipo === "simular") for (const m of s.mesas) t = registrarResultado(t, m.id, jogarMesaDeBots(nomesDaMesa(t, m), m.semente));
       else t = jogarHumanoComoBot(t);
     }
-    const json = JSON.stringify(paraSalvar(t, null));
+    const json = JSON.stringify(paraSalvar(t));
     expect(json.length).toBeLessThan(4096);
-    // `ativoEm` (esquema 2) é a única data: o último instante com o torneio na tela.
+    // Esquema 3: NENHUMA data (o solo não tem prazo); a partida em andamento e o "a ver" à parte.
     expect(Object.keys(JSON.parse(json)).sort()).toEqual(
-      ["ativoEm", "avatar", "emPartida", "formato", "maoInicial", "qa", "resultados", "semente", "v"],
+      ["aVer", "avatar", "emPartida", "formato", "maoInicial", "partida", "porBots", "qa", "resultados", "semente", "v"],
     );
+    expect(JSON.parse(json).v).toBe(3);
     expect(json).not.toMatch(/Você|nome|conta|email|@/);
   });
 });
 
 describe("partida do humano em andamento", () => {
-  it("reload no meio: a MESMA mesa volta a ser jogada do início, sem resultado e sem vitória falsa", () => {
+  it("app fechado no meio: a mesa volta como PENDENTE (com o registro), sem resultado e sem vitória falsa", () => {
     const t = ateAVezDoHumano(criarTorneio("mini16", 8, "leao"));
     const s = situacao(t);
     expect(s.tipo).toBe("jogar");
     if (s.tipo !== "jogar") return;
     const arm = memoria();
-    gravarTorneio(t, s.mesa.id, arm);
+    gravarTorneio(t, { emPartida: s.mesa.id, partida: { mesa: s.mesa.id, acoes: ["c1:2-clubs"], conferencia: "x" } }, arm);
     const l = lerTorneio(arm);
     expect(l.tipo).toBe("ok");
     if (l.tipo !== "ok") return;
-    expect(l.restaurado.partidaReiniciada).toBe(s.mesa.id);
+    expect(l.restaurado.pendente).toEqual({ mesaId: s.mesa.id, acoes: ["c1:2-clubs"], conferencia: "x" });
     const depois = situacao(l.restaurado.torneio);
     expect(depois).toMatchObject({ tipo: "jogar", mesa: { id: s.mesa.id, semente: s.mesa.semente, resultado: null } });
   });
@@ -92,11 +95,12 @@ describe("partida do humano em andamento", () => {
     if (s.tipo !== "jogar") throw new Error("esperava a vez do humano");
     t = jogarHumanoComoBot(t);
     const arm = memoria();
-    gravarTorneio(t, s.mesa.id, arm); // o flag de "em partida" para uma mesa JÁ registrada é ignorado
+    gravarTorneio(t, { emPartida: s.mesa.id, partida: { mesa: s.mesa.id, acoes: [], conferencia: "x" } }, arm); // "em partida" para mesa JÁ registrada é ignorado
     const l = lerTorneio(arm);
     expect(l.tipo).toBe("ok");
     if (l.tipo !== "ok") return;
-    expect(l.restaurado.partidaReiniciada).toBeNull();
+    expect(l.restaurado.pendente).toBeNull();
+    expect(JSON.parse(arm.getItem(CHAVE_DO_TORNEIO)!).partida).toBeNull();
     const t2 = jogarHumanoComoBotSeDer(l.restaurado.torneio, s.mesa.id);
     expect(t2.mesas.filter((m) => m.id === s.mesa.id)).toHaveLength(1);
     expect(t2.mesas.find((m) => m.id === s.mesa.id)!.resultado).toEqual(t.mesas.find((m) => m.id === s.mesa.id)!.resultado);
@@ -111,13 +115,20 @@ function jogarHumanoComoBotSeDer(t: Torneio, id: string): Torneio {
 describe("dado corrompido ou adulterado é descartado inteiro", () => {
   const valido = () => {
     const t = ateAVezDoHumano(criarTorneio("mini16", 21, "leao"));
-    return paraSalvar(t, null) as unknown as Record<string, unknown>;
+    return paraSalvar(t) as unknown as Record<string, unknown>;
   };
   const casos: Array<[string, (o: Record<string, unknown>) => unknown]> = [
     ["JSON quebrado", () => "{nao é json"],
-    ["versão futura", (o) => ({ ...o, v: 3 })],
-    ["ativoEm ausente no esquema 2", (o) => { const c = { ...o }; delete c.ativoEm; return c; }],
-    ["ativoEm não numérico", (o) => ({ ...o, ativoEm: "ontem" })],
+    ["versão futura", (o) => ({ ...o, v: 4 })],
+    ["ativoEm ausente no esquema 2", (o) => { const c = { ...o, v: 2 }; delete c.ativoEm; return c; }],
+    ["ativoEm não numérico no esquema 2", (o) => ({ ...o, v: 2, ativoEm: "ontem" })],
+    ["registro de jogadas de OUTRA mesa", (o) => ({ ...o, emPartida: "f0m0", partida: { mesa: "f0m1", acoes: [], conferencia: "x" } })],
+    ["registro de jogadas que não é lista", (o) => ({ ...o, emPartida: "f0m0", partida: { mesa: "f0m0", acoes: "c0:2-clubs", conferencia: "x" } })],
+    ["registro de jogadas gigante", (o) => ({ ...o, emPartida: "f0m0", partida: { mesa: "f0m0", acoes: Array(600).fill("m"), conferencia: "x" } })],
+    ["registro sem conferência", (o) => ({ ...o, emPartida: "f0m0", partida: { mesa: "f0m0", acoes: [] } })],
+    ["a ver de mesa sem resultado", (o) => ({ ...o, aVer: "f1m0" })],
+    ["a ver de mesa só de bots", (o) => ({ ...o, aVer: Object.keys(o.resultados as object).find((k) => k !== "f0m0") })],
+    ["porBots ausente no esquema 3", (o) => { const c = { ...o }; delete c.porBots; return c; }],
     ["formato desconhecido", (o) => ({ ...o, formato: "copa64" })],
     ["avatar fora da coleção", (o) => ({ ...o, avatar: "dragao" })],
     ["semente negativa", (o) => ({ ...o, semente: -1 })],
@@ -151,7 +162,7 @@ describe("dado corrompido ou adulterado é descartado inteiro", () => {
 describe("armazenamento ausente ou hostil", () => {
   it("sem armazenamento: grava false, lê vazio, apagar não lança", () => {
     const t = criarTorneio("mini16", 1, "leao");
-    expect(gravarTorneio(t, null, null)).toBe(false);
+    expect(gravarTorneio(t, {}, null)).toBe(false);
     expect(lerTorneio(null).tipo).toBe("vazio");
     expect(() => apagarTorneio(null)).not.toThrow();
   });
@@ -162,7 +173,7 @@ describe("armazenamento ausente ou hostil", () => {
       setItem: () => { throw new Error("QuotaExceededError"); },
       removeItem: () => { throw new Error("SecurityError"); },
     };
-    expect(gravarTorneio(criarTorneio("mini16", 1, "leao"), null, hostil)).toBe(false);
+    expect(gravarTorneio(criarTorneio("mini16", 1, "leao"), {}, hostil)).toBe(false);
     expect(lerTorneio(hostil).tipo).toBe("corrompido");
     expect(() => apagarTorneio(hostil)).not.toThrow();
     expect(haTorneioParaContinuar(hostil)).toBe(false);
@@ -173,7 +184,7 @@ describe("continuar torneio", () => {
   it("é oferecido em andamento e some depois do campeão", () => {
     const arm = memoria();
     let t = criarTorneio("mini16", 3, "leao");
-    gravarTorneio(t, null, arm);
+    gravarTorneio(t, {}, arm);
     expect(haTorneioParaContinuar(arm)).toBe(true);
     while (campeao(t) === null) {
       const s = situacao(t);
@@ -181,9 +192,13 @@ describe("continuar torneio", () => {
       else if (s.tipo === "simular") for (const m of s.mesas) t = registrarResultado(t, m.id, jogarMesaDeBots(nomesDaMesa(t, m), m.semente));
       else t = jogarHumanoComoBot(t);
     }
-    gravarTorneio(t, null, arm);
+    gravarTorneio(t, {}, arm);
     expect(lerTorneio(arm).tipo).toBe("ok");
     expect(haTorneioParaContinuar(arm)).toBe(false);
+    // ...a não ser que a pessoa ainda não tenha visto o resultado da final (saiu durante ela)
+    const minha = caminhoDoHumano(t).pop()!; // a última mesa do humano (a final, se chegou lá)
+    gravarTorneio(t, { aVer: minha.id, porBots: true }, arm);
+    expect(haTorneioParaContinuar(arm)).toBe(true);
     apagarTorneio(arm);
     expect(lerTorneio(arm).tipo).toBe("vazio");
     expect(mesasDaFase(t, 2)).toHaveLength(1);

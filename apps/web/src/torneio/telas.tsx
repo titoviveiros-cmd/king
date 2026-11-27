@@ -179,8 +179,8 @@ export function TelaConfronto({ torneio: t, mesa, aviso, onJogar, onChave, onSai
 
 // ───────────────────────────── classificação ─────────────────────────────
 
-export function TelaClassificacao({ torneio: t, mesa, onContinuar, onSair }: {
-  torneio: Torneio; mesa: MesaDoTorneio; onContinuar: () => void; onSair: () => void;
+export function TelaClassificacao({ torneio: t, mesa, aviso, onContinuar, onSair }: {
+  torneio: Torneio; mesa: MesaDoTorneio; aviso?: string | null; onContinuar: () => void; onSair: () => void;
 }) {
   const r = mesa.resultado!;
   const final = mesasNaFase(FORMATOS[t.formato], mesa.fase) === 1;
@@ -193,6 +193,7 @@ export function TelaClassificacao({ torneio: t, mesa, onContinuar, onSair }: {
   return (
     <Moldura torneio={t} titulo="Classificação da mesa" onSair={onSair}>
       <h1 className="tn-h1">{final ? "Final" : nomeDaMesa(t, mesa)} · classificação</h1>
+      {aviso && <p className="tn-aviso" role="status">{aviso}</p>}
       <p className="tn-sub" role="status">
         {eu === 0 && final ? "Você venceu a final!" : eu < CLASSIFICADOS_POR_MESA ? `Você terminou em ${eu + 1}º e avança.` : `Você terminou em ${eu + 1}º.`}
       </p>

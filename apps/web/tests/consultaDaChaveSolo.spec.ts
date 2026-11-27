@@ -10,7 +10,7 @@
  *   • a partida fica INTACTA (mesma Mesa montada, mesma mão, mesmo placar, mesma vez) e o teclado não
  *     joga carta por baixo;
  *   • a chave acompanha o torneio (na semifinal, as iniciais com os 4 resultados);
- *   • o prazo de ausência de 3 min vale igual com a consulta aberta, e a retomada legítima também;
+ *   • com a consulta aberta, ausência longa não expira nada (o solo não tem prazo desde 27/11/2026);
  *   • a partida tradicional não tem 🏆.
  *
  * Sementes e `?mao=10` são os do QA que já existia (ver minitorneio.spec.ts). Nada de rede.
@@ -150,7 +150,7 @@ test("mini-torneio (16): consultar a chave no meio da partida, voltar à mesma m
   await page.evaluate(() => { (document.querySelector(".mesa") as HTMLElement).dataset.marca = "a-mesma"; });
   const antes = await retrato(page);
   const saveAntes = await saveSemPulso(page);
-  expect(JSON.parse(saveAntes!)).toMatchObject({ v: 2, formato: "mini16" });
+  expect(JSON.parse(saveAntes!)).toMatchObject({ v: 3, formato: "mini16" });
   expect(JSON.parse(saveAntes!).emPartida).toMatch(/^f0m[0-3]$/);
 
   // ── abre: a chave inteira, o aviso, a minha mesa em destaque, resultados das mesas de bots, nada de cartas ──
@@ -295,9 +295,9 @@ test("Copa Completa (32): a consulta mostra as quatro fases e as quinze mesas, r
   expect(await retrato(page)).toBe(antes);
 });
 
-test.describe("o prazo de ausência com a consulta aberta", () => {
+test.describe("ausência com a consulta aberta (27/11/2026: o torneio solo não tem prazo)", () => {
   test.beforeEach(async ({ page }, info) => {
-    test.skip(info.project.name !== PROJETO, "regra de prazo: um viewport basta");
+    test.skip(info.project.name !== PROJETO, "regra de ausência: um viewport basta");
     await page.clock.install({ time: new Date("2026-11-20T15:00:00-03:00").getTime() });
   });
 
@@ -309,54 +309,26 @@ test.describe("o prazo de ausência com a consulta aberta", () => {
     }, estado);
   }
 
-  test("celular bloqueado MAIS de 3 min com a chave aberta: o torneio acaba igual, com aviso", async ({ page }) => {
-    test.setTimeout(240_000);
-    await ateAPartida(page, 7, /Mini-torneio: 16 participantes/);
-    await naMinhaVez(page);
-    await botao(page).click();
-    await expect(painel(page)).toBeVisible();
-    await visibilidade(page, "hidden");
-    await page.clock.fastForward(4 * MIN);
-    await visibilidade(page, "visible");
-    await expect(page.getByRole("heading", { name: "Escolha o seu torneio" })).toBeVisible();
-    await expect(page.getByText(/expirou/)).toBeVisible();
-    await expect(painel(page)).toHaveCount(0);
-    await expect(page.locator(".mesa")).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem("king:torneio"))).toBeNull();
-  });
+  for (const [rotulo, ausencia] of [["MENOS de 3 min", 2 * MIN], ["4 min (antes expirava)", 4 * MIN], ["2 dias", 2 * 24 * 60 * MIN]] as const) {
+    test(`celular bloqueado ${rotulo} com a chave aberta: volta à mesma partida, consulta e mão intactas`, async ({ page }) => {
+      test.setTimeout(240_000);
+      await ateAPartida(page, 7, /Mini-torneio: 16 participantes/);
+      await naMinhaVez(page);
+      await page.evaluate(() => { (document.querySelector(".mesa") as HTMLElement).dataset.marca = "a-mesma"; });
+      const antes = await retrato(page);
+      const saveAntes = await page.evaluate(() => localStorage.getItem("king:torneio"));
+      await botao(page).click();
+      await visibilidade(page, "hidden");
+      await page.clock.fastForward(ausencia);
+      await visibilidade(page, "visible");
+      await expect(painel(page)).toBeVisible();
+      await page.keyboard.press("Escape");
+      expect(await retrato(page)).toBe(antes);
+      expect(await page.evaluate(() => localStorage.getItem("king:torneio"))).toBe(saveAntes);
+    });
+  }
 
-  test("bloqueado MENOS de 3 min com a chave aberta: volta à mesma partida, consulta e mão intactas", async ({ page }) => {
-    test.setTimeout(240_000);
-    await ateAPartida(page, 7, /Mini-torneio: 16 participantes/);
-    await naMinhaVez(page);
-    await page.evaluate(() => { (document.querySelector(".mesa") as HTMLElement).dataset.marca = "a-mesma"; });
-    const antes = await retrato(page);
-    const saveAntes = await saveSemPulso(page);
-    await botao(page).click();
-    await visibilidade(page, "hidden");
-    await page.clock.fastForward(2 * MIN);
-    await visibilidade(page, "visible");
-    await expect(painel(page)).toBeVisible();
-    await page.keyboard.press("Escape");
-    expect(await retrato(page)).toBe(antes);
-    expect(await saveSemPulso(page)).toBe(saveAntes);
-  });
-
-  test("abrir e fechar a chave não renova um prazo vencido: a ausência é medida igual", async ({ page }) => {
-    test.setTimeout(240_000);
-    await ateAPartida(page, 7, /Mini-torneio: 16 participantes/);
-    await naMinhaVez(page);
-    await visibilidade(page, "hidden");
-    await page.clock.fastForward(4 * MIN);
-    // a pessoa volta e, no MESMO instante, toca no 🏆 — o prazo já venceu e vence igual
-    await visibilidade(page, "visible");
-    await botao(page).click({ timeout: 2000 }).catch(() => {});
-    await expect(page.getByRole("heading", { name: "Escolha o seu torneio" })).toBeVisible();
-    await expect(painel(page)).toHaveCount(0);
-    expect(await page.evaluate(() => localStorage.getItem("king:torneio"))).toBeNull();
-  });
-
-  test("retomada legítima: recarregar com a chave aberta (antes de 3 min) volta ao confronto, como sempre", async ({ page }) => {
+  test("recarregar com a chave aberta (= app fechado): os bots concluem a partida e o resultado aparece, sem consulta", async ({ page }) => {
     test.setTimeout(240_000);
     await ateAPartida(page, 7, /Mini-torneio: 16 participantes/);
     await naMinhaVez(page);
@@ -364,8 +336,8 @@ test.describe("o prazo de ausência com a consulta aberta", () => {
     await expect(painel(page)).toBeVisible();
     await page.reload();
     await tocar(page, /Continuar mini-torneio/);
-    await expect(page.locator(".tn-confronto")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("status").filter({ hasText: "recomeça do início" })).toBeVisible();
+    await expect(page.locator(".tn-tabela li")).toHaveCount(4, { timeout: 20_000 });
+    await expect(page.getByRole("status").filter({ hasText: "interrompida" })).toBeVisible();
     await expect(painel(page)).toHaveCount(0);
   });
 });

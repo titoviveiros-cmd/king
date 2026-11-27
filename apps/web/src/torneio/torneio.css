@@ -216,3 +216,11 @@
 .tn-consulta .tn-chave:focus-visible,.tn-consulta-voltar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
 .tn-mesa.tn-mesa-agora{border-color:var(--gold);border-width:2.5px;background:linear-gradient(180deg,rgba(92,62,20,.55),rgba(45,26,86,.92));}
 @media (max-height:340px){ .tn-consulta-aviso{line-height:1.15;} .tn-consulta-voltar{min-height:32px;} }
+
+/* "Sair da partida?" (torneio solo): o mesmo painel, compacto e centrado. */
+.tn-saida{width:min(100%,520px);height:auto;margin:auto 0;}
+.tn-saida h2{margin:0;font-family:var(--disp);font-weight:800;color:var(--gold);font-size:clamp(1rem,3.4vh,1.3rem);}
+.tn-saida .tn-consulta-aviso{font-size:clamp(.74rem,2.2vh,.9rem);color:var(--ink);}
+.tn-saida-botoes{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;}
+.tn-saida-botoes .btn{min-height:40px;}
+.tn-saida-botoes .btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}

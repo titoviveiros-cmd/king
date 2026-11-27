@@ -95,17 +95,15 @@ test("mini-torneio: seleção → partida → classificação → avanço/elimin
   await expect(page.locator(".tn-adversarios li")).toHaveCount(4);
   await semRolagemLateral(page, "confronto");
 
-  // ── reload NO MEIO da partida: ela recomeça do zero, sem resultado nenhum ──
+  // ── reload NO MEIO da partida = o app fechou de repente (27/11/2026): sem recomeçar — os bots
+  //    concluem a partida na abertura, o resultado aparece primeiro, e nada começa sozinho ──
   await tocar(page, "▶ Jogar");
   await expect(page.locator(SEL.hud)).toBeVisible({ timeout: 20_000 });
   await page.reload();
   await tocar(page, /Continuar mini-torneio/);
-  await expect(page.locator(".tn-confronto")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("status").filter({ hasText: "recomeça do início" })).toBeVisible();
-
-  // ── a partida inteira (a mão 10, pelo QA) ──
-  await tocar(page, "▶ Jogar");
-  await jogarComPiloto(page);
+  await expect(page.locator(".tn-tabela")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("status").filter({ hasText: "Os adversários a concluíram" })).toBeVisible();
+  await expect(page.locator(".mesa")).toHaveCount(0);
   await expect(page.locator(".tn-tabela li")).toHaveCount(4);
   await expect(page.locator(".tn-tabela li.tn-passou")).toHaveCount(2);
   await expect(page.locator(".tn-tabela li.tn-eu")).toHaveCount(1);
@@ -386,7 +384,7 @@ test.describe("checkpoint inválido: descartado com segurança, e o mini-torneio
       await tocar(page, /Mini-torneio: 16 participantes/);
       await expect(page.locator(".tn-elenco li")).toHaveCount(16);
       const salvoAgora = await page.evaluate(() => JSON.parse(localStorage.getItem("king:torneio") ?? "null"));
-      expect(salvoAgora).toMatchObject({ v: 2, formato: "mini16" });
+      expect(salvoAgora).toMatchObject({ v: 3, formato: "mini16" });
       await page.reload();
       await expect(page.getByRole("button", { name: "↩ Continuar mini-torneio" })).toBeVisible();
       expect(erros, "erro de página").toEqual([]);

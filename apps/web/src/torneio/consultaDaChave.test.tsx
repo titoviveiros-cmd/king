@@ -215,12 +215,13 @@ describe("a consulta não mexe no torneio (na fonte)", () => {
 
   it("o VOLTAR do aparelho com a consulta aberta só a fecha — e repõe a entrada da Mesa no histórico", () => {
     expect(modo).toContain('useBotaoVoltar(tela.t === "partida", aoVoltarDoAparelho)');
-    expect(modo).toMatch(/if \(consultaAberta\) \{\s*window\.history\.pushState\(\{ king: "mesa" \}, ""\);\s*fecharConsulta\(\);\s*return;\s*\}\s*sairDaPartida\(\);/);
+    // a entrada da Mesa é reposta ANTES de tudo; com a consulta aberta, só a consulta fecha
+    expect(modo).toMatch(/window\.history\.pushState\(\{ king: "mesa" \}, ""\);\s*if \(consultaAberta\) \{ fecharConsulta\(\); return; \}/);
   });
 
-  it("o prazo de ausência segue intacto: as mesmas regras, sem exceção para a consulta", () => {
-    expect(modo).toContain("if (atual.current && monotonico >= PRAZO_DE_AUSENCIA_MS) { expirar(); return; }");
-    expect(modo).toContain("const id = setInterval(pulso, PULSO_DO_TORNEIO_MS);");
-    expect(codigo(MODO.slice(MODO.indexOf("const expirar"), MODO.indexOf("── as mesas de bots")))).not.toMatch(/consulta/i);
+  it("consultar a chave NÃO é sair (27/11/2026): o painel não conclui a partida", () => {
+    // sair de vez (os bots concluem) só pelo "Sair da partida?" confirmado — nunca pela consulta
+    expect(modo).toContain("{saidaAberta && <ConfirmarSaida onFicar={ficar} onSair={sairDeVez} />}");
+    for (const proibido of ["concluirComBots", "sairDeVez", "perguntarSaida"]) expect(painel, proibido).not.toContain(proibido);
   });
 });

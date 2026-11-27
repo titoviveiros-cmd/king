@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { useKingGame } from "./game/useKingGame.js";
 import { Home, preparoDoConvite, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
 import type { Avatar } from "./ui/avatares.js";
-import { apagarTorneio, AVISO_DE_TORNEIO_EXPIRADO, haTorneioParaContinuar, torneioExpirou } from "./torneio/persistencia.js";
+import { haTorneioParaContinuar } from "./torneio/persistencia.js";
 import "./torneio/home.css";
 import { Mesa } from "./ui/Mesa.js";
 import { AudioPanel } from "./ui/AudioPanel.js";
@@ -130,31 +130,13 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
     if (concluido) setTutorialConcluido(true);
   }, []);
 
-  // O "CONTINUAR MINI-TORNEIO" TEM PRAZO (3 min sem ninguém jogando). Com a Home na tela, ela se
-  // reavalia sozinha a cada 10 s e na volta do app ao primeiro plano: o save vencido sai, o botão
-  // some e fica um aviso discreto. Com o torneio aberto, quem cuida do prazo é o próprio ModoTorneio.
-  const [avisoDoTorneio, setAvisoDoTorneio] = useState<string | null>(null);
-  const [, setPulsoDaHome] = useState(0);
-  const naHome = !torneioAberto && !torneioOnline;
-  useEffect(() => {
-    if (!naHome) return;
-    const ver = () => {
-      if (torneioExpirou()) { apagarTorneio(); setAvisoDoTorneio(AVISO_DE_TORNEIO_EXPIRADO); }
-      setPulsoDaHome((n) => n + 1);
-    };
-    ver();
-    const id = setInterval(ver, 10_000);
-    const aoVoltar = () => { if (document.visibilityState === "visible") ver(); };
-    document.addEventListener("visibilitychange", aoVoltar);
-    return () => { clearInterval(id); document.removeEventListener("visibilitychange", aoVoltar); };
-  }, [naHome]);
-
+  // O "CONTINUAR MINI-TORNEIO" NÃO TEM PRAZO (decisão do dono, 27/11/2026 — o torneio com um humano
+  // e bots espera dias ou semanas). Nada roda na Home para isso: o botão é lido a cada render.
   const torneio: TorneioDaHome = {
-    onAbrir: (avatar) => { setAvisoDoTorneio(null); setTorneioAberto({ continuar: false, avatar }); },
+    onAbrir: (avatar) => setTorneioAberto({ continuar: false, avatar }),
     // Lido a cada render da Home: é um JSON pequeno, e a resposta muda quando um torneio termina.
     podeContinuar: haTorneioParaContinuar(),
     onContinuar: () => setTorneioAberto({ continuar: true }),
-    aviso: avisoDoTorneio,
   };
   const fecharTorneio = useCallback(() => setTorneioAberto(null), []);
   const fecharTorneioOnline = useCallback(() => setTorneioOnline(null), []);

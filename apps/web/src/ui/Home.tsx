@@ -85,10 +85,10 @@ export interface OnlineDaHome {
 export interface TorneioDaHome {
   /** Começa um torneio novo. Pede o avatar antes, como as outras portas. */
   onAbrir: (avatar: Avatar) => void;
-  /** Há um torneio salvo, dentro do prazo e ainda sem campeão? Então a Home oferece "Continuar mini-torneio". */
+  /** Há um torneio salvo, íntegro e não concluído (ou com resultado ainda não visto)? Então a Home oferece "Continuar mini-torneio". O solo não tem prazo. */
   podeContinuar: boolean;
   onContinuar: () => void;
-  /** Aviso discreto: o torneio salvo expirou (mais de 3 min sem ninguém jogando) e o botão saiu. */
+  /** Aviso discreto opcional sob o botão (o solo não expira desde 27/11/2026: hoje ninguém o usa). */
   aviso?: string | null;
 }
 
