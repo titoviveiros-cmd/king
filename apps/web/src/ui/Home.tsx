@@ -3,6 +3,7 @@ import { AudioButton } from "./AudioPanel.js";
 import { FullscreenButton } from "./FullscreenButton.js";
 import { sfxTap } from "../audio/sounds.js";
 import { AVATARES, desenhoDoAvatar, type Avatar } from "./avatares.js";
+import { RegraDosHumanos } from "./RegraDosHumanos.js";
 import type { ContaDaHome } from "../auth/useConta.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
 import { ProgressoNaHome, type ItensDoCard } from "./Progresso.js";
@@ -53,6 +54,8 @@ export const AVISO_DE_LINK_INVALIDO = "Esse link de convite não é válido. Dig
  */
 export const REGRA_SOLO = "1 jogador + 3 bots · 10 mãos";
 export const REGRA_AMIGOS = "Mínimo de 2 jogadores humanos · bots completam a mesa · 10 mãos";
+/** O detalhe que acompanha o selo grande da regra no painel dos amigos (ver `RegraDosHumanos`). */
+export const DETALHE_DOS_AMIGOS = "bots completam a mesa · 10 mãos";
 
 /** O convite lido da URL, do jeito que a Home abre. */
 export function preparoDoConvite(c: Convite | null): PreparoDaHome | null {
@@ -278,7 +281,9 @@ export function Home({
           <div className="hm-online"><p className="hm-aviso" role="status">{online.indisponivel}</p></div>
         ) : (
           <div className="hm-online">
-            <p className="hm-regra">{REGRA_AMIGOS}</p>
+            {/* A REGRA DOS 2 HUMANOS, em destaque (27/11/2026): vale para as DUAS modalidades com
+                amigos — a partida online e o mini-torneio online — e por isso fica no topo do painel. */}
+            <RegraDosHumanos className="hm-regra" detalhe={DETALHE_DOS_AMIGOS} />
             {online.podeVoltar && (
               <button className="btn gold wide" onClick={() => { sfxTap(); online.onVoltar(); }}>
                 ↩ Voltar para a minha sala
@@ -293,6 +298,8 @@ export function Home({
                 maxLength={14}
               />
             </label>
+            {/* C1 — PARTIDA ONLINE (a sala de 4, as 10 mãos). */}
+            <p className="hm-modo">Partida online</p>
             <button
               className="btn violet wide"
               onClick={() => { sfxTap(); comAvatar((a) => online.onCriar(nome, a)); }}
@@ -320,9 +327,12 @@ export function Home({
             >
               Entrar na sala
             </button>
+            {/* C2 — MINI-TORNEIO ONLINE (16 ou 32, com amigos). Separado da partida online e do
+                mini-torneio contra bots: criar, código, entrar e "Voltar ao torneio" ficam na tela
+                própria dele, com a sessão própria (`king:torneio-online`), sem tocar no save solo. */}
             {online.onTorneioOnline && (
               <>
-                <div className="hm-ou">ou</div>
+                <p className="hm-modo">Mini-torneio online · 16 ou 32</p>
                 <button
                   className="btn tn-home wide"
                   onClick={() => { sfxTap(); const abrir = online.onTorneioOnline!; comAvatar((a) => abrir(nome, a)); }}

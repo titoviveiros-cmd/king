@@ -19,6 +19,7 @@ import {
   type EstadoDoTorneio, type MesaLida,
 } from "./estado.js";
 import { MesaDoTorneioOnline } from "./MesaDoTorneioOnline.js";
+import { RegraDosHumanos } from "../../ui/RegraDosHumanos.js";
 import "../torneio.css";
 import "./torneioOnline.css";
 
@@ -142,6 +143,7 @@ function TelaEntrada({ t, nick, avatar, codigoInicial, onSair }: {
     <Moldura titulo="Mini-torneio online" onSair={onSair}>
       <h1 className="tn-h1">Mini-torneio online</h1>
       <p className="tn-sub">Amigos de verdade e bots na mesma chave. Mesas de 4, as 10 mãos oficiais, os <b>2 primeiros</b> de cada mesa avançam.</p>
+      <RegraDosHumanos detalhe="as vagas sem humano viram bots" />
       {t.erro && <p className="tn-aviso" role="alert">{t.erro}</p>}
       {t.aviso && <p className="tn-sub tno-prazo" role="status">{t.aviso}</p>}
       {ocupado && <p className="tn-sub" role="status">Conectando…</p>}
@@ -251,6 +253,7 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
           </button>
         )}
       </div>
+      {humanos < 2 && <RegraDosHumanos detalhe={`confirmados agora: ${humanos}`} />}
       <p className="tn-sub">
         {souAnfitriao
           ? humanos < 2 ? "Você pode iniciar com pelo menos 2 humanos confirmados." : "Ao iniciar, o elenco fecha: quem não confirmou fica de fora e as vagas viram bots."
