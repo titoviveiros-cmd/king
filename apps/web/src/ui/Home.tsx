@@ -149,6 +149,11 @@ export function Home({
       const fileira = home?.querySelector(".row");
       if (!home || !fileira) return;
       const topo = home.getBoundingClientRect().top;
+      // O "nearest" alinha a borda de baixo do "Entrar" à da tela, mas a posição tem FRAÇÃO de pixel
+      // (o scrollTop é inteiro): sobrava 0,09 px do botão fora da tela a 852x300. Uma fração assim
+      // vira 1 px a mais de rolagem — a fileira de ações tem folga (o selo da regra usa px inteiros).
+      const passou = entrar.getBoundingClientRect().bottom - (topo + home.clientHeight);
+      if (passou > 0 && passou < 1) home.scrollTop += 1;
       const acima = topo - fileira.getBoundingClientRect().top;
       const folga = home.clientHeight - (entrar.getBoundingClientRect().bottom - topo);
       // Em PIXELS INTEIROS: o scrollTop arredonda, e "voltar 0,3 px" não voltava nada — a fileira

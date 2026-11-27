@@ -1648,7 +1648,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    fileira de ações e do "Entrar" na tela. Cede o TEXTO AUXILIAR (o detalhe da regra e o "ou"
    decorativo), nunca a regra em si — ela fica dourada, em negrito e ≥ 15 px, numa linha só. */
 @media (max-height: 400px) {
-  .hm-online .regra-humanos { padding: .12em .7em; line-height: 1.15; }
+  .hm-online .regra-humanos { padding: 1px .7em; line-height: 18px; } /* px inteiros: sem resíduo de arredondamento */
   .hm-online .regra-humanos span { display: none; }
   .hm-online .hm-ou { display: none; }
   .hm-modo { margin: 0; line-height: 1.1; }
