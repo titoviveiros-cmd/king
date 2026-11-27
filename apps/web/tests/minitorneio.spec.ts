@@ -95,15 +95,17 @@ test("mini-torneio: seleção → partida → classificação → avanço/elimin
   await expect(page.locator(".tn-adversarios li")).toHaveCount(4);
   await semRolagemLateral(page, "confronto");
 
-  // ── reload NO MEIO da partida = o app fechou de repente (27/11/2026): sem recomeçar — os bots
-  //    concluem a partida na abertura, o resultado aparece primeiro, e nada começa sozinho ──
+  // ── reload NO MEIO da partida = interrupção involuntária (27/11/2026, opção B): a MESMA partida
+  //    volta no ponto exato, sem resultado nenhum; e segue até o fim pela Mesa ──
   await tocar(page, "▶ Jogar");
   await expect(page.locator(SEL.hud)).toBeVisible({ timeout: 20_000 });
   await page.reload();
   await tocar(page, /Continuar mini-torneio/);
-  await expect(page.locator(".tn-tabela")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("status").filter({ hasText: "Os adversários a concluíram" })).toBeVisible();
-  await expect(page.locator(".mesa")).toHaveCount(0);
+  await expect(page.locator(SEL.hud)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".tn-tabela")).toHaveCount(0);
+
+  // ── a partida inteira (a mão 10, pelo QA) ──
+  await jogarComPiloto(page);
   await expect(page.locator(".tn-tabela li")).toHaveCount(4);
   await expect(page.locator(".tn-tabela li.tn-passou")).toHaveCount(2);
   await expect(page.locator(".tn-tabela li.tn-eu")).toHaveCount(1);

@@ -1,34 +1,43 @@
 // A RETOMADA DO TORNEIO SOLO — o que a pessoa vê ao tocar "Continuar mini-torneio".
 //
-// Regras do dono (27/11/2026), para o torneio com UM humano e bots:
+// Regras do dono (27/11/2026, versão definitiva — "opção B"), para o torneio com UM humano e bots:
 //   • não há prazo: o torneio volta dias ou semanas depois, enquanto for válido e não concluído;
-//   • quem sai durante a partida deixa a partida para os bots CONCLUÍREM (sem recomeçar) — na saída
-//     explícita isso acontece na hora (`ModoTorneio`); se o app fechou de repente (sistema, navegador,
-//     bateria), o registro de jogadas ficou no save e a conclusão acontece AQUI, na próxima abertura;
-//   • o resultado entra na chave UMA vez, e a pessoa o vê antes de qualquer coisa;
-//   • a próxima mesa NUNCA começa sozinha: ela espera o "▶ Jogar".
+//   • INTERRUPÇÃO INVOLUNTÁRIA (recarga da página, app encerrado pelo Android, celular bloqueado,
+//     ligação, notificação, navegador fechado de repente): a partida é PRESERVADA e volta exatamente
+//     ao ponto em que parou — o registro de jogadas, gravado a cada jogada, é refeito pelo motor;
+//   • SAÍDA VOLUNTÁRIA ("Sair" confirmado): os bots concluem a partida na hora (`concluirNaSaida`,
+//     chamado pelo `ModoTorneio`); o resultado entra na chave uma vez; a pessoa o vê ao voltar; a
+//     próxima mesa NUNCA começa sozinha — ela espera o "▶ Jogar".
 //
 // Função pura (fora o motor): recebe a leitura do save e devolve o estado inicial da tela. Quem grava
-// é o `ModoTorneio`, num efeito. Rodar duas vezes dá o mesmo resultado (a partida é determinística e
-// `registrarResultado` é idempotente).
+// e quem liga a partida à Mesa é o `ModoTorneio`. Rodar duas vezes dá o mesmo resultado.
 import { mesaPorId, registrarResultado, type Torneio } from "./orquestrador.js";
 import { PartidaDoTorneio } from "./partidaDoTorneio.js";
 import type { EstadoDoHumano, Leitura } from "./persistencia.js";
 
 export const AVISO_DE_SAVE_DESCARTADO = "O mini-torneio salvo estava danificado e foi descartado. Comece um novo.";
-/** Saída explícita: os bots concluíram na hora, a pessoa vê o resultado ao voltar. */
+/** Saída voluntária: os bots concluíram na hora, a pessoa vê o resultado ao voltar. */
 export const AVISO_DE_SAIDA_CONCLUIDA =
   "Você saiu durante a partida, e os adversários a concluíram pelas regras do KING. Este é o resultado oficial da mesa.";
-/** O app fechou de repente: a conclusão foi feita agora, na abertura. */
-export const AVISO_DE_INTERRUPCAO_CONCLUIDA =
-  "A sua partida foi interrompida (o app fechou). Os adversários a concluíram pelas regras do KING, e este é o resultado oficial da mesa.";
+/**
+ * A partida pendente não tem registro de jogadas válido (save de uma versão anterior, que não guardava
+ * as jogadas, ou registro danificado): o último estado válido que existe é o INÍCIO dela.
+ */
+export const AVISO_DE_PARTIDA_SEM_REGISTRO =
+  "Esta partida foi salva sem as jogadas (versão anterior do app): ela volta do início, com o mesmo baralho.";
 
-export type TelaInicial = { t: "escolha" } | { t: "classificacao"; mesaId: string } | { t: "momento" };
+export type TelaInicial =
+  | { t: "escolha" }
+  | { t: "classificacao"; mesaId: string }
+  | { t: "partida"; mesaId: string }
+  | { t: "momento" };
 
 export interface Inicio {
   torneio: Torneio | null;
   tela: TelaInicial;
   aviso: string | null;
+  /** A partida refeita, pronta para a Mesa (só quando `tela.t === "partida"`). */
+  partida: PartidaDoTorneio | null;
   /** O estado do humano a manter no save daqui em diante. */
   estado: EstadoDoHumano;
   /** O que o efeito de montagem faz no armazenamento. */
@@ -36,36 +45,51 @@ export interface Inicio {
 }
 
 /**
- * Conclui com os bots a partida que ficou pendente: refaz pelo registro (se ele valer) e deixa os
- * bots jogarem até o fim. Sem registro válido (save antigo, registro adulterado), o último estado
- * válido que existe é o INÍCIO daquela partida — a mesma semente, o mesmo baralho — e os bots a
- * concluem dali. Nunca inventa resultado: os fatos saem do motor.
+ * SAÍDA VOLUNTÁRIA: os bots concluem a partida a partir de onde ela está (motor oficial, Bot Normal
+ * também no assento de quem saiu) e o resultado entra na chave — uma vez (`registrarResultado` é
+ * idempotente). Nunca inventa resultado: os fatos saem do motor.
  */
-export function concluirPendente(t: Torneio, mesaId: string, acoes: readonly string[], conferencia?: string): Torneio {
-  const mesa = mesaPorId(t, mesaId)!;
-  const partida = PartidaDoTorneio.refazer(t, mesa, acoes, conferencia) ?? new PartidaDoTorneio(t, mesa);
-  return registrarResultado(t, mesaId, partida.concluirComBots());
+export function concluirNaSaida(t: Torneio, partida: PartidaDoTorneio): Torneio {
+  return registrarResultado(t, partida.mesaId, partida.concluirComBots());
 }
 
 export function prepararRetomada(l: Leitura | null): Inicio {
-  if (l === null || l.tipo === "vazio") return { torneio: null, tela: { t: "escolha" }, aviso: null, estado: {}, efeito: null };
+  const nada = { partida: null, estado: {}, efeito: null } as const;
+  if (l === null || l.tipo === "vazio") return { ...nada, torneio: null, tela: { t: "escolha" }, aviso: null };
   if (l.tipo === "corrompido") {
-    return { torneio: null, tela: { t: "escolha" }, aviso: AVISO_DE_SAVE_DESCARTADO, estado: {}, efeito: "apagar" };
+    return { ...nada, torneio: null, tela: { t: "escolha" }, aviso: AVISO_DE_SAVE_DESCARTADO, efeito: "apagar" };
   }
   const r = l.restaurado;
   if (r.pendente) {
-    const t = concluirPendente(r.torneio, r.pendente.mesaId, r.pendente.acoes, r.pendente.conferencia);
-    const estado: EstadoDoHumano = { aVer: r.pendente.mesaId, porBots: true };
-    return { torneio: t, tela: { t: "classificacao", mesaId: r.pendente.mesaId }, aviso: AVISO_DE_INTERRUPCAO_CONCLUIDA, estado, efeito: "gravar" };
+    // INTERRUPÇÃO INVOLUNTÁRIA: a partida volta EXATAMENTE onde estava (refeita pelo motor, jogada a
+    // jogada). Sem registro válido, volta do início dela — o único estado válido que sobrou.
+    const mesa = mesaPorId(r.torneio, r.pendente.mesaId)!;
+    const refeita = r.pendente.acoes.length > 0
+      ? PartidaDoTorneio.refazer(r.torneio, mesa, r.pendente.acoes, r.pendente.conferencia)
+      : null;
+    const semRegistro = refeita === null && (r.pendente.acoes.length > 0 || r.pendente.conferencia === undefined);
+    if (semRegistro) {
+      // Sem como voltar ao ponto exato: o confronto da MESMA mesa, com o aviso, e o "▶ Jogar" a recomeça.
+      return { ...nada, torneio: r.torneio, tela: { t: "momento" }, aviso: AVISO_DE_PARTIDA_SEM_REGISTRO, efeito: "gravar" };
+    }
+    const partida = refeita ?? new PartidaDoTorneio(r.torneio, mesa);
+    return {
+      torneio: r.torneio,
+      tela: { t: "partida", mesaId: mesa.id },
+      aviso: null,
+      partida,
+      estado: { emPartida: mesa.id, partida: { mesa: mesa.id, acoes: partida.acoes(), conferencia: partida.conferencia() } },
+      efeito: "gravar",
+    };
   }
   if (r.aVer) {
     return {
+      ...nada,
       torneio: r.torneio,
       tela: { t: "classificacao", mesaId: r.aVer },
       aviso: r.porBots ? AVISO_DE_SAIDA_CONCLUIDA : null,
       estado: { aVer: r.aVer, porBots: r.porBots },
-      efeito: null,
     };
   }
-  return { torneio: r.torneio, tela: { t: "momento" }, aviso: null, estado: {}, efeito: null };
+  return { ...nada, torneio: r.torneio, tela: { t: "momento" }, aviso: null };
 }

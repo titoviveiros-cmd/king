@@ -13,15 +13,16 @@
 // oferece "Jogar novamente", que no torneio seria refazer uma partida já decidida — a classificação
 // da mesa toma o lugar dela.
 //
-// SEM PRAZO E SEM RECOMEÇO (decisão do dono, 27/11/2026 — substitui o prazo de 3 min de 26/11):
+// SEM PRAZO E SEM RECOMEÇO (decisão do dono, 27/11/2026, definitiva — substitui o prazo de 3 min):
 //   • o torneio com um humano não expira; nada roda nem renova enquanto a pessoa está fora;
 //   • consultar a chave, bloquear a tela, receber notificação ou trocar de app NÃO é sair: a Mesa
 //     continua montada e a partida segue exatamente de onde estava;
-//   • SAIR durante a partida ("Sair", "Home" no placar ou VOLTAR do Android, depois do "Sair da
+//   • INTERRUPÇÃO INVOLUNTÁRIA (recarga, app encerrado pelo sistema, navegador fechado): o registro
+//     de jogadas ficou no save a cada jogada; o "Continuar" refaz a partida pelo motor e volta à
+//     Mesa EXATAMENTE no ponto em que parou (`retomada.ts`);
+//   • SAÍDA VOLUNTÁRIA ("Sair", "Home" no placar ou VOLTAR do Android, depois do "Sair da
 //     partida?") = os bots concluem a partida na hora, pelo motor oficial; o resultado entra na
-//     chave uma vez; a pessoa vê o resultado quando voltar; a próxima mesa espera o "▶ Jogar";
-//   • o app FECHADO de repente: o registro de jogadas ficou no save a cada jogada, e a conclusão
-//     acontece na próxima abertura (`retomada.ts`).
+//     chave uma vez; a pessoa vê o resultado quando voltar; a próxima mesa espera o "▶ Jogar".
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useKingGame } from "../game/useKingGame.js";
 import { Mesa } from "../ui/Mesa.js";
@@ -35,7 +36,7 @@ import {
 import { simularPendentes } from "./executor.js";
 import { apagarTorneio, gravarTorneio, lerTorneio, type EstadoDoHumano } from "./persistencia.js";
 import { PartidaDoTorneio } from "./partidaDoTorneio.js";
-import { prepararRetomada, AVISO_DE_SAVE_DESCARTADO, AVISO_DE_SAIDA_CONCLUIDA } from "./retomada.js";
+import { concluirNaSaida, prepararRetomada, AVISO_DE_SAVE_DESCARTADO, AVISO_DE_SAIDA_CONCLUIDA } from "./retomada.js";
 import { qaDaUrl, sementeNova } from "./qa.js";
 import { Celebracao } from "./Celebracao.js";
 import { ConsultaDaChave } from "./ConsultaDaChave.js";
@@ -91,13 +92,13 @@ export default function ModoTorneio({
 }) {
   const g = useKingGame();
   // A RETOMADA É LIDA NA MONTAGEM, antes do primeiro quadro: quem toca "Continuar mini-torneio" nunca
-  // vê a escolha de formato piscar. Uma partida que ficou pendente (app fechado) é concluída pelos
-  // bots aqui, uma vez; o resultado é a primeira coisa que a pessoa vê.
+  // vê a escolha de formato piscar. Uma partida interrompida sem querer volta direto à Mesa, refeita
+  // pelo registro de jogadas, no ponto exato; um resultado ainda não visto aparece antes de tudo.
   const [inicio] = useState(() => (continuar ? prepararRetomada(lerTorneio()) : null));
   const [torneio, setTorneio] = useState<Torneio | null>(() => inicio?.torneio ?? null);
   const [tela, setTela] = useState<Tela>(() => {
     if (!inicio?.torneio) return { t: "escolha" };
-    return inicio.tela.t === "classificacao" ? inicio.tela : telaDoMomento(inicio.torneio);
+    return inicio.tela.t === "classificacao" || inicio.tela.t === "partida" ? inicio.tela : telaDoMomento(inicio.torneio);
   });
   const [aviso, setAviso] = useState<string | null>(() => inicio?.aviso ?? null);
   const [progresso, setProgresso] = useState({ feitas: 0, total: 0 });
@@ -180,22 +181,32 @@ export default function ModoTorneio({
   // Cada jogada (de qualquer assento) entra no registro e é gravada na hora: se o app fechar de
   // repente, a próxima abertura sabe exatamente onde a partida estava. "Recomeçar" (no placar entre
   // mãos) é o mesmo `jogar`: a MESMA mesa, a mesma semente, do início, registro novo.
-  const jogar = useCallback(() => {
-    const t = atual.current;
-    const s = t && situacao(t);
-    if (!t || !s || s.tipo !== "jogar") return;
-    const mesa = s.mesa;
-    const p = new PartidaDoTorneio(t, mesa);
+  const ligar = useCallback((p: PartidaDoTorneio) => {
     const registrar = () => {
-      humano.current = { emPartida: mesa.id, partida: { mesa: mesa.id, acoes: p.acoes(), conferencia: p.conferencia() } };
+      humano.current = { emPartida: p.mesaId, partida: { mesa: p.mesaId, acoes: p.acoes(), conferencia: p.conferencia() } };
       gravar();
     };
     p.aoMudar = registrar;
     registrar();
-    setAviso(null);
     g.start(undefined, () => p);
-    setTela({ t: "partida", mesaId: mesa.id });
   }, [g, gravar]);
+  const jogar = useCallback(() => {
+    const t = atual.current;
+    const s = t && situacao(t);
+    if (!t || !s || s.tipo !== "jogar") return;
+    setAviso(null);
+    ligar(new PartidaDoTorneio(t, s.mesa));
+    setTela({ t: "partida", mesaId: s.mesa.id });
+  }, [ligar]);
+
+  // A partida INTERROMPIDA sem querer, refeita pela retomada: liga à Mesa uma vez, na montagem — e os
+  // bots retomam o passo deles normalmente (as jogadas já feitas vieram do registro, não de novo).
+  const refeita = useRef(inicio?.partida ?? null);
+  useEffect(() => {
+    const p = refeita.current;
+    refeita.current = null;
+    if (p) ligar(p);
+  }, [ligar]);
 
   // ── a CONSULTA DA CHAVE e o "SAIR DA PARTIDA?" (painéis por cima da Mesa) ──
   // Cada um guarda a TELA (o objeto) sobre a qual foi aberto: qualquer troca de tela — fim da
@@ -220,9 +231,9 @@ export default function ModoTorneio({
       try {
         const jaTerminada = jogo.finished();
         jogo.aoMudar = null;
-        const fatos = jogo.concluirComBots();
+        const t2 = concluirNaSaida(t, jogo);
         humano.current = { aVer: jogo.mesaId, porBots: !jaTerminada };
-        confirmar(registrarResultado(t, jogo.mesaId, fatos));
+        confirmar(t2);
       } catch { /* o save segue com a partida pendente: a abertura seguinte conclui */ }
     }
     setSaidaSobre(null);

@@ -328,17 +328,20 @@ test.describe("ausência com a consulta aberta (27/11/2026: o torneio solo não 
     });
   }
 
-  test("recarregar com a chave aberta (= app fechado): os bots concluem a partida e o resultado aparece, sem consulta", async ({ page }) => {
+  test("recarregar com a chave aberta (interrupção involuntária): volta à MESMA partida, sem a consulta", async ({ page }) => {
     test.setTimeout(240_000);
     await ateAPartida(page, 7, /Mini-torneio: 16 participantes/);
     await naMinhaVez(page);
+    const antes = (await retrato(page)).split("#").slice(0, 6).join("#"); // sem a marca do DOM (a Mesa é nova)
     await botao(page).click();
     await expect(painel(page)).toBeVisible();
     await page.reload();
     await tocar(page, /Continuar mini-torneio/);
-    await expect(page.locator(".tn-tabela li")).toHaveCount(4, { timeout: 20_000 });
-    await expect(page.getByRole("status").filter({ hasText: "interrompida" })).toBeVisible();
+    await expect(page.locator(".mesa .hud")).toBeVisible({ timeout: 20_000 });
+    await naMinhaVez(page);
+    expect((await retrato(page)).split("#").slice(0, 6).join("#")).toBe(antes);
     await expect(painel(page)).toHaveCount(0);
+    await expect(page.locator(".tn-tabela")).toHaveCount(0);
   });
 });
 

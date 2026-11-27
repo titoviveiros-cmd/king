@@ -8,7 +8,8 @@
  *     estado do motor idêntico (as quatro mãos, a vaza, as vazas fechadas, a vez, o placar);
  *   • SAIR durante a partida pergunta antes; confirmado, os bots CONCLUEM a partida pelo motor
  *     oficial, o resultado entra na chave uma vez, e a pessoa o vê ao voltar; a próxima mesa espera;
- *   • o app FECHADO de repente: a conclusão acontece na próxima abertura, a partir do registro;
+ *   • INTERRUPÇÃO INVOLUNTÁRIA (recarga, app ou navegador fechado de repente, dias depois): a MESMA
+ *     partida volta no ponto exato, refeita pelo registro de jogadas (opção B do dono, 27/11/2026);
  *   • semifinal, final, 16 e 32, eliminação respeitada; a partida tradicional não muda.
  *
  * O retrato completo do motor vem do gancho de teste `__kingRetratoDaPartida` (só nos builds de e2e).
@@ -16,7 +17,7 @@
  * pelos bots dá exatamente o caminho das sementes do e2e (`fixtures/torneioDeterministico.ts`).
  */
 import { expect, test, type Page } from "@playwright/test";
-import { tocar } from "./helpers/torneio.js";
+import { jogarComPiloto, tocar } from "./helpers/torneio.js";
 import { MAO_DO_E2E, ROTULO_DO_AVATAR_DO_E2E, SEMENTES_DO_E2E } from "./fixtures/torneioDeterministico.js";
 
 const PROJETO = "852x393";
@@ -237,28 +238,56 @@ test("SAIR no meio da mão: os bots concluem, o resultado entra UMA vez, a pesso
   expect((await salvo(page)).aVer).toBeNull();
 });
 
-test("APP FECHADO de repente no meio da mão: a abertura seguinte conclui pelos bots a partir do registro", async ({ page, context }) => {
+// ───────────────── interrupção involuntária: a MESMA partida, no ponto exato ─────────────────
+
+/** Volta pela Home ("Continuar mini-torneio") e espera a Mesa da mesma partida, na vez do humano. */
+async function voltarAMesa(p: Page): Promise<void> {
+  await expect(continuar(p)).toBeVisible();
+  await continuar(p).click();
+  await expect(p.locator(".mesa .hud")).toBeVisible({ timeout: 20_000 });
+  await expect(p.locator(".tn-tabela")).toHaveCount(0); // nada concluído, nenhum resultado
+}
+
+test("RECARGA da página no meio da mão: volta à MESMA partida — cartas, vaza, vez e placar idênticos", async ({ page }) => {
   test.setTimeout(240_000);
   await ateAPartida(page, SEMENTES_DO_E2E.mini16.vitoria, /Mini-torneio: 16 participantes/);
   await jogarMinhasVezes(page, 4);
-  const antes = await salvo(page);
-  expect(antes.partida.acoes.length).toBeGreaterThan(8);
+  await naMinhaVez(page);
+  const antes = await retrato(page);
+  const mesa = (await salvo(page)).emPartida;
+  await page.reload();
+  await voltarAMesa(page);
+  await naMinhaVez(page);
+  expect(await retrato(page)).toBe(antes);
+  expect(doMotor(antes), "o retrato comparado é o estado inteiro do motor").toBe(true);
+  const depois = await salvo(page);
+  expect(depois).toMatchObject({ emPartida: mesa, aVer: null });
+  expect(Object.keys(depois.resultados)).not.toContain(mesa); // nenhum resultado registrado
+  // e a partida segue até o fim pela Mesa: o resultado entra UMA vez
+  await jogarComPiloto(page);
+  await expect(page.locator(".tn-tabela li.tn-eu.tn-passou")).toHaveCount(1);
+  expect(Object.keys((await salvo(page)).resultados).filter((k) => k === mesa)).toHaveLength(1);
+});
+
+test("APP/NAVEGADOR FECHADO de repente e reaberto 20 DIAS depois: volta à MESMA partida, motor idêntico", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await page.clock.install({ time: T0 });
+  await ateAPartida(page, SEMENTES_DO_E2E.mini16.vitoria, /Mini-torneio: 16 participantes/);
+  await jogarMinhasVezes(page, 3);
+  await naMinhaVez(page);
+  const antes = await retrato(page);
+  expect((await salvo(page)).partida.acoes.length).toBeGreaterThan(6);
   await page.close({ runBeforeUnload: false });
 
   const nova = await context.newPage();
+  await nova.clock.install({ time: T0 + 20 * DIA });
   await nova.goto("/");
-  await expect(continuar(nova)).toBeVisible();
-  await continuar(nova).click();
-  await expect(nova.locator(".tn-tabela li")).toHaveCount(4);
-  await expect(nova.getByRole("status").filter({ hasText: "interrompida" })).toBeVisible();
-  await expect(nova.locator(".tn-tabela li.tn-eu.tn-passou")).toHaveCount(1);
-  const depois = await salvo(nova);
-  expect(depois).toMatchObject({ emPartida: null, partida: null, aVer: antes.emPartida, porBots: true });
-  // abrir de novo: o mesmo resultado, sem concluir outra vez
-  await nova.reload();
-  await continuar(nova).click();
-  await expect(nova.locator(".tn-tabela li")).toHaveCount(4);
-  expect((await salvo(nova)).resultados).toEqual(depois.resultados);
+  await voltarAMesa(nova);
+  await naMinhaVez(nova);
+  expect(await retrato(nova)).toBe(antes);
+  expect(doMotor(antes), "o retrato comparado é o estado inteiro do motor").toBe(true);
+  // os bots seguem normalmente depois da volta, e a partida continua jogável
+  await jogarMinhasVezes(nova, 1);
 });
 
 test("SEMIFINAL e FINAL (16): sair nas duas; a final é concluída e o resultado oficial espera ser visto", async ({ page }) => {

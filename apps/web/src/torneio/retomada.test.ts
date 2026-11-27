@@ -1,6 +1,7 @@
 /**
- * RETOMADA DO TORNEIO SOLO (decisão do dono, 27/11/2026) — registro de jogadas, conclusão pelos bots,
- * resultado uma vez, próxima mesa esperando, eliminação respeitada, final preservada.
+ * RETOMADA DO TORNEIO SOLO (decisão do dono, 27/11/2026, opção B) — interrupção involuntária volta ao
+ * ponto exato pelo registro de jogadas; saída voluntária = os bots concluem, resultado uma vez, próxima
+ * mesa esperando, eliminação respeitada, final preservada.
  *
  * O "retrato" é o `MatchState` INTEIRO do motor (as quatro mãos, a vaza, as vazas fechadas, trunfo,
  * vez, placar, histórico): refazer a partida tem de dar o mesmo JSON, byte a byte.
@@ -14,7 +15,7 @@ import {
 } from "./orquestrador.js";
 import { gravarTorneio, haTorneioParaContinuar, lerTorneio, type Armazenamento } from "./persistencia.js";
 import {
-  AVISO_DE_INTERRUPCAO_CONCLUIDA, AVISO_DE_SAIDA_CONCLUIDA, concluirPendente, prepararRetomada,
+  AVISO_DE_PARTIDA_SEM_REGISTRO, AVISO_DE_SAIDA_CONCLUIDA, concluirNaSaida, prepararRetomada,
 } from "./retomada.js";
 import { sugestaoDoBotNormal } from "./pilotoDeTeste.js";
 import { SEMENTES_DO_E2E, AVATAR_DO_E2E, MAO_DO_E2E } from "../../tests/fixtures/torneioDeterministico.js";
@@ -118,8 +119,8 @@ describe("os bots CONCLUEM a partida (motor oficial, sem recomeçar, sem inventa
   });
 });
 
-describe("retomada na abertura (o app tinha fechado de repente)", () => {
-  it("partida pendente com registro: concluída pelos bots A PARTIR DE ONDE PAROU, resultado visto primeiro, próxima mesa NÃO começa", () => {
+describe("INTERRUPÇÃO INVOLUNTÁRIA (recarga, app encerrado, navegador fechado): volta EXATAMENTE onde parou", () => {
+  it("partida com registro: refeita pelo motor, estado idêntico, direto na Mesa; nenhum resultado; abrir de novo dá o mesmo", () => {
     const t = ateAVezDoHumano(criarTorneio("mini16", 404, "leao"));
     const mesa = minhaMesa(t);
     const p = new PartidaDoTorneio(t, mesa);
@@ -128,54 +129,91 @@ describe("retomada na abertura (o app tinha fechado de repente)", () => {
     gravarTorneio(t, { emPartida: mesa.id, partida: { mesa: mesa.id, acoes: p.acoes(), conferencia: p.conferencia() } }, arm);
 
     const inicio = prepararRetomada(lerTorneio(arm));
-    expect(inicio.tela).toEqual({ t: "classificacao", mesaId: mesa.id });
-    expect(inicio.aviso).toBe(AVISO_DE_INTERRUPCAO_CONCLUIDA);
-    expect(inicio.efeito).toBe("gravar");
-    const esperado = PartidaDoTorneio.refazer(t, mesa, p.acoes())!.concluirComBots();
-    expect(mesaPorId(inicio.torneio!, mesa.id)!.resultado!.fatos).toEqual(esperado);
-    expect(inicio.estado).toEqual({ aVer: mesa.id, porBots: true });
-    // a gravação que o ModoTorneio faz: sem partida em andamento, com o "a ver"
+    expect(inicio.tela).toEqual({ t: "partida", mesaId: mesa.id });
+    expect(inicio.aviso).toBeNull();
+    expect(retrato(inicio.partida!)).toBe(retrato(p)); // cartas, vaza, vez, placar: tudo igual
+    expect(inicio.partida!.acoes()).toEqual(p.acoes()); // nada jogado de novo
+    expect(mesaPorId(inicio.torneio!, mesa.id)!.resultado).toBeNull(); // nenhum resultado inventado
+    expect(inicio.estado).toEqual({ emPartida: mesa.id, partida: { mesa: mesa.id, acoes: p.acoes(), conferencia: p.conferencia() } });
     gravarTorneio(inicio.torneio!, inicio.estado, arm);
-    const salvo = JSON.parse(arm.getItem("king:torneio")!);
-    expect(salvo).toMatchObject({ emPartida: null, partida: null, aVer: mesa.id, porBots: true });
-    // abrir DE NOVO não conclui de novo nem duplica: mostra o mesmo resultado, com o aviso de saída
     const de2 = prepararRetomada(lerTorneio(arm));
-    expect(de2.tela).toEqual({ t: "classificacao", mesaId: mesa.id });
-    expect(de2.aviso).toBe(AVISO_DE_SAIDA_CONCLUIDA);
-    // o MESMO resultado, uma vez (a leitura monta a fase seguinte quando a fase fecha — sem jogá-la)
-    expect(mesaPorId(de2.torneio!, mesa.id)!.resultado).toEqual(mesaPorId(inicio.torneio!, mesa.id)!.resultado);
-    for (const m of inicio.torneio!.mesas) expect(mesaPorId(de2.torneio!, m.id)!.resultado).toEqual(m.resultado);
-    expect(de2.torneio!.mesas.filter((m) => m.fase > mesa.fase).every((m) => m.resultado === null || !m.assentos.includes(ID_DO_HUMANO))).toBe(true);
-    expect(de2.efeito).toBeNull();
-    // e nada de partida nova começada por conta própria
-    expect(de2.estado.emPartida).toBeUndefined();
+    expect(retrato(de2.partida!)).toBe(retrato(p));
+    // e a partida segue jogável dali, exatamente como seguiria sem a interrupção
+    jogarPassos(de2.partida!, 5);
+    jogarPassos(p, 5);
+    expect(retrato(de2.partida!)).toBe(retrato(p));
   });
 
-  it("save ANTIGO (0.1.1, esquema 1, sem registro) com partida em andamento: recuperado; os bots concluem do início dela", () => {
+  it("partida terminada no instante do fechamento (antes de registrar): volta refeita no fim, e o resultado entra UMA vez", () => {
+    const t = ateAVezDoHumano(criarTorneio("mini16", 404, "leao", { qa: true, maoInicial: 10 }));
+    const mesa = minhaMesa(t);
+    const p = new PartidaDoTorneio(t, mesa);
+    jogarPassos(p, 400);
+    expect(p.finished()).toBe(true);
+    const arm = memoria();
+    gravarTorneio(t, { emPartida: mesa.id, partida: { mesa: mesa.id, acoes: p.acoes(), conferencia: p.conferencia() } }, arm);
+    const inicio = prepararRetomada(lerTorneio(arm));
+    expect(inicio.partida!.finished()).toBe(true);
+    const t2 = registrarResultado(inicio.torneio!, mesa.id, inicio.partida!.fatos()!);
+    expect(registrarResultado(t2, mesa.id, inicio.partida!.fatos()!)).toBe(t2);
+    expect(mesaPorId(t2, mesa.id)!.resultado!.fatos).toEqual(p.fatos());
+  });
+
+  it("partida começada sem nenhuma jogada ainda: volta à Mesa, no início, sem aviso", () => {
     const t = ateAVezDoHumano(criarTorneio("mini16", 404, "leao"));
     const mesa = minhaMesa(t);
+    const p = new PartidaDoTorneio(t, mesa);
     const arm = memoria();
+    gravarTorneio(t, { emPartida: mesa.id, partida: { mesa: mesa.id, acoes: [], conferencia: p.conferencia() } }, arm);
+    const inicio = prepararRetomada(lerTorneio(arm));
+    expect(inicio.tela).toEqual({ t: "partida", mesaId: mesa.id });
+    expect(inicio.aviso).toBeNull();
+    expect(retrato(inicio.partida!)).toBe(retrato(p));
+  });
+
+  it("save ANTIGO (0.1.1, sem registro) ou registro adulterado: o confronto da mesma mesa, com aviso; nada concluído", () => {
+    const t = ateAVezDoHumano(criarTorneio("mini16", 404, "leao"));
+    const mesa = minhaMesa(t);
     const v1 = { v: 1, formato: "mini16", semente: 404, avatar: "leao", qa: false, maoInicial: 1, resultados: {} as Record<string, unknown>, emPartida: mesa.id };
     for (const m of t.mesas) if (m.resultado) v1.resultados[m.id] = m.resultado.fatos;
-    arm.setItem("king:torneio", JSON.stringify(v1));
-    expect(haTorneioParaContinuar(arm)).toBe(true);
-    const inicio = prepararRetomada(lerTorneio(arm));
-    expect(mesaPorId(inicio.torneio!, mesa.id)!.resultado!.fatos).toEqual(new PartidaDoTorneio(t, mesa).concluirComBots());
+    for (const salvo of [v1, { ...v1, v: 3, partida: { mesa: mesa.id, acoes: ["c3:A-spades"], conferencia: "x" }, aVer: null, porBots: false }]) {
+      const arm = memoria();
+      arm.setItem("king:torneio", JSON.stringify(salvo));
+      expect(haTorneioParaContinuar(arm)).toBe(true);
+      const inicio = prepararRetomada(lerTorneio(arm));
+      expect(inicio.tela).toEqual({ t: "momento" });
+      expect(inicio.aviso).toBe(AVISO_DE_PARTIDA_SEM_REGISTRO);
+      expect(inicio.partida).toBeNull();
+      expect(mesaPorId(inicio.torneio!, mesa.id)!.resultado).toBeNull();
+      expect(situacao(inicio.torneio!)).toMatchObject({ tipo: "jogar", mesa: { id: mesa.id } });
+    }
   });
+});
 
-  it("registro adulterado: não é 'consertado' — os bots concluem do início daquela partida (o último estado válido)", () => {
+describe("SAÍDA VOLUNTÁRIA: os bots concluem, o resultado entra uma vez", () => {
+  it("a partir de onde parou; resultado visto primeiro na volta, com o aviso; a próxima mesa NÃO começa", () => {
     const t = ateAVezDoHumano(criarTorneio("mini16", 404, "leao"));
     const mesa = minhaMesa(t);
-    expect(concluirPendente(t, mesa.id, ["c3:A-spades"], "x")).toEqual(registrarResultado(t, mesa.id, new PartidaDoTorneio(t, mesa).concluirComBots()));
+    const p = new PartidaDoTorneio(t, mesa);
+    jogarPassos(p, 40);
+    const esperado = PartidaDoTorneio.refazer(t, mesa, p.acoes())!.concluirComBots();
+    const t2 = concluirNaSaida(t, p);
+    expect(mesaPorId(t2, mesa.id)!.resultado!.fatos).toEqual(esperado);
+    expect(concluirNaSaida(t2, p)).toBe(t2); // de novo: nada duplica
+    const arm = memoria();
+    gravarTorneio(t2, { aVer: mesa.id, porBots: true }, arm);
+    const inicio = prepararRetomada(lerTorneio(arm));
+    expect(inicio.tela).toEqual({ t: "classificacao", mesaId: mesa.id });
+    expect(inicio.aviso).toBe(AVISO_DE_SAIDA_CONCLUIDA);
+    expect(inicio.partida).toBeNull();
+    expect(inicio.estado.emPartida).toBeUndefined();
+    for (const m of t2.mesas) expect(mesaPorId(inicio.torneio!, m.id)!.resultado).toEqual(m.resultado);
   });
 
   it("eliminação respeitada: sem classificação artificial", () => {
-    // semente de eliminação do e2e (mão 10): o humano no Bot Normal termina fora dos dois primeiros
     const t = ateAVezDoHumano(criarTorneio("mini16", SEMENTES_DO_E2E.mini16.eliminacao, AVATAR_DO_E2E, { qa: true, maoInicial: MAO_DO_E2E }));
-    const mesa = minhaMesa(t);
-    const t2 = concluirPendente(t, mesa.id, []);
+    const t2 = concluirNaSaida(t, new PartidaDoTorneio(t, minhaMesa(t)));
     expect(faseDaEliminacao(t2)).toBe(0);
-    expect(mesaPorId(t2, mesa.id)!.resultado!.classificacao.ordem.indexOf(ID_DO_HUMANO)).toBeGreaterThanOrEqual(2);
   });
 
   it("saída na FINAL: a final é concluída, o campeão fica oficial e o torneio continua oferecido até a pessoa ver", () => {
@@ -185,26 +223,25 @@ describe("retomada na abertura (o app tinha fechado de repente)", () => {
       const s = situacao(t);
       if (s.tipo !== "jogar") throw new Error("o humano não chegou à final");
       if (s.mesa.fase === 2) break;
-      t = registrarResultado(t, s.mesa.id, new PartidaDoTorneio(t, s.mesa).concluirComBots());
+      t = concluirNaSaida(t, new PartidaDoTorneio(t, s.mesa));
     }
     const final = minhaMesa(t);
     const p = new PartidaDoTorneio(t, final);
     jogarPassos(p, 8);
+    const t2 = concluirNaSaida(t, p);
+    expect(campeao(t2)).not.toBeNull();
     const arm = memoria();
-    gravarTorneio(t, { emPartida: final.id, partida: { mesa: final.id, acoes: p.acoes(), conferencia: p.conferencia() } }, arm);
-    const inicio = prepararRetomada(lerTorneio(arm));
-    expect(campeao(inicio.torneio!)).not.toBeNull();
-    gravarTorneio(inicio.torneio!, inicio.estado, arm);
+    gravarTorneio(t2, { aVer: final.id, porBots: true }, arm);
     expect(haTorneioParaContinuar(arm)).toBe(true); // o resultado oficial espera ser visto
-    gravarTorneio(inicio.torneio!, {}, arm); // visto
+    gravarTorneio(t2, {}, arm); // visto
     expect(haTorneioParaContinuar(arm)).toBe(false); // encerrado e visto: não ressuscita
   });
 
-  it("Copa de 32: pendente na fase 1 concluída e a chave avança só quando a pessoa pede", () => {
+  it("Copa de 32: concluída na fase 1, e nenhuma fase é jogada sozinha", () => {
     const t = ateAVezDoHumano(criarTorneio("copa32", SEMENTES_DO_E2E.copa32.vitoria, AVATAR_DO_E2E, { qa: true, maoInicial: MAO_DO_E2E }));
     const mesa = minhaMesa(t);
-    const t2 = concluirPendente(t, mesa.id, []);
+    const t2 = concluirNaSaida(t, new PartidaDoTorneio(t, mesa));
     expect(mesaPorId(t2, mesa.id)!.resultado).not.toBeNull();
-    expect(t2.mesas.length).toBe(t.mesas.length); // nenhuma fase montada sozinha
+    expect(t2.mesas.length).toBe(t.mesas.length);
   });
 });
