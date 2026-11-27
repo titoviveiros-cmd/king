@@ -36,7 +36,24 @@ export interface ConfigDaMesaDoTorneio {
    * assento segue com o bot até o fim. Perguntado ao coordenador a cada entrada — nunca guardado aqui.
    */
   podeSentar?(playerId: string): boolean;
+  /**
+   * INATIVIDADE (27/11/2026). O servidor decidiu POR este humano (carta ou trunfo, prazo da vez
+   * esgotado). O coordenador começa/retoma a contagem de inatividade dele.
+   */
+  aoDecidirPeloHumano?(playerId: string): void;
+  /** Um gesto humano DELE foi aceito na mesa (carta, trunfo, próxima mão): a inatividade zera. */
+  aoGestoHumano?(playerId: string): void;
 }
+
+/**
+ * O que o torneio pode pedir a uma mesa VIVA: tirar de vez quem abandonou (ausência ou inatividade).
+ * A KingRoom implementa; o torneio a encontra pelo roomId da mesa, sem importar a classe.
+ */
+export interface MesaQueAceitaRetirada {
+  retirarDoTorneio(playerId: string): void;
+}
+export const aceitaRetirada = (sala: unknown): sala is MesaQueAceitaRetirada =>
+  !!sala && typeof (sala as Partial<MesaQueAceitaRetirada>).retirarDoTorneio === "function";
 
 /** Um bilhete não retirado em 30 s é lixo: a criação falhou no caminho. */
 const VALIDADE_MS = 30_000;

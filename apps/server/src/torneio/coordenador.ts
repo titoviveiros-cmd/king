@@ -43,19 +43,30 @@ export const LIMITES_PADRAO = Object.freeze({
   /** O limite do apelido — o mesmo da mesa. */
   apelidoMax: 14,
   /**
-   * ABANDONO (decisão do dono, 26/11/2026). Ausência CONTÍNUA de um participante humano de um torneio
-   * iniciado: passado este prazo ele não volta mais — o bot assume o assento dele de vez. Uma queda
-   * curta (rede, tela bloqueada, recarga) dentro do prazo continua permitindo a volta.
+   * ABANDONO (decisão do dono, 26/11/2026; prazo revisto para 5 min em 27/11/2026). Ausência CONTÍNUA
+   * de um participante humano de um torneio iniciado: passado este prazo ele não volta mais — o bot
+   * assume o assento dele de vez. Uma queda curta (rede, tela bloqueada, recarga) dentro do prazo
+   * continua permitindo a volta.
    */
-  ausenciaMaxMs: 3 * 60_000,
+  ausenciaMaxMs: 5 * 60_000,
+  /**
+   * INATIVIDADE (decisão do dono, 27/11/2026). Humano CONECTADO que deixa o servidor jogar por ele: a
+   * contagem começa na primeira decisão dele (carta ou trunfo) que o servidor teve de tomar por prazo
+   * esgotado, e só corre enquanto a mesa dele está em jogo. Qualquer gesto humano dele zera. Passado
+   * este prazo: abandono definitivo, igual ao da ausência. Ver `marcarDecisaoAutomatica`.
+   */
+  inatividadeMaxMs: 5 * 60_000,
   /**
    * Lobby sem ATIVIDADE HUMANA por este prazo: encerrado. Atividade = um gesto de pessoa (entrar pelo
    * código, escolher o bicho, confirmar, iniciar). Conexão aberta, ping/heartbeat e reconexão automática
    * NÃO contam: um celular esquecido com o app aberto não segura o lobby (decisão do dono, 26/11/2026).
    */
   lobbySemHumanosMs: 5 * 60_000,
-  /** Torneio iniciado sem NENHUM humano conectado por este prazo: encerrado como abandonado, sem XP. */
-  torneioSemHumanosMs: 3 * 60_000,
+  /**
+   * Torneio iniciado sem NENHUM humano ATIVO (todos ausentes, inativos ou já abandonados) por este
+   * prazo: encerrado como abandonado, sem campeão, logo sem XP.
+   */
+  torneioSemHumanosMs: 5 * 60_000,
 });
 
 /**
@@ -147,6 +158,17 @@ export interface TorneioOnline {
   abandonos?: Record<string, number>;
   /** SERVER-ONLY. Último GESTO humano no lobby (relógio do servidor). Ausente em arquivo antigo = `criadoEm`. */
   atividadeEm?: number;
+  /**
+   * SERVER-ONLY. Conta → desde quando está INATIVA com a mesa em jogo (relógio do servidor): o instante
+   * da primeira decisão que o servidor tomou por ela sem gesto dela depois — recuado do que já estava
+   * acumulado (ver `inatividadeAcumulada`). Gravado: reinício não zera. Arquivo anterior não tem (= {}).
+   */
+  inativos?: Record<string, number>;
+  /**
+   * SERVER-ONLY. Conta → ms de inatividade já acumulados e PAUSADOS (a mesa dela acabou e ela espera
+   * as outras; ou o servidor reiniciou). Retomam na próxima decisão tomada por ela; um gesto zera.
+   */
+  inatividadeAcumulada?: Record<string, number>;
 }
 
 export type Recusa =
@@ -346,6 +368,9 @@ export const mesaPorId = (t: TorneioOnline, id: string): MesaOnline | undefined 
 export const temHumano = (t: TorneioOnline, m: MesaOnline): boolean => m.assentos.some((id) => t.participantes[id]?.humano);
 export const participanteDe = (t: TorneioOnline, playerId: string): ParticipanteOnline | undefined =>
   t.participantes.find((p) => p.humano && p.playerId === playerId);
+/** As contas humanas sentadas numa mesa. */
+export const humanosDaMesa = (t: TorneioOnline, m: MesaOnline): string[] =>
+  m.assentos.map((id) => t.participantes[id]).filter((p) => p?.humano && p.playerId).map((p) => p.playerId!);
 
 /** A mesa em que o participante está AGORA (a da fase atual, sem resultado), se houver. */
 export function mesaAtualDe(t: TorneioOnline, id: number): MesaOnline | undefined {
@@ -392,7 +417,7 @@ export function humanosAtivos(t: TorneioOnline): string[] {
 // nunca entra aqui: mudar a hora do aparelho não muda prazo nenhum.
 
 export const AVISO_DE_ABANDONO =
-  "O prazo para voltar a este torneio expirou: você ficou mais de 3 minutos fora e um bot assumiu o seu lugar.";
+  "O prazo para voltar a este torneio expirou: você ficou mais de 5 minutos fora ou sem jogar, e um bot assumiu o seu lugar.";
 /** Prefixo do `motivo` de um fim por abandono — distingue abandono de fim normal (campeão) e de expiração. */
 export const MOTIVO_DE_ABANDONO = "abandono:";
 
@@ -422,15 +447,84 @@ export function marcarPresente(t: TorneioOnline, playerId: string): void {
 }
 
 /**
- * A conta pode (re)entrar neste torneio AGORA? Não, se o abandono já foi declarado, ou se — num
- * torneio iniciado — a ausência dela já passou do prazo (mesmo que a ronda ainda não tenha passado
- * para declarar: a porta fecha no instante exato, não no próximo tique).
+ * A conta pode (re)entrar neste torneio — ou continuar agindo na mesa — AGORA? Não, se o abandono já
+ * foi declarado, ou se — num torneio iniciado — a ausência OU a inatividade dela já passou do prazo
+ * (mesmo que a ronda ainda não tenha passado para declarar: a porta fecha no instante exato, não no
+ * próximo tique).
  */
 export function podeVoltar(t: TorneioOnline, playerId: string, agora: number): boolean {
   if (abandonou(t, playerId)) return false;
   if (t.status !== "andamento") return true;
   const desde = t.ausencias?.[playerId];
-  return desde === undefined || agora - desde < LIMITES_DO_TORNEIO.ausenciaMaxMs;
+  if (desde !== undefined && agora - desde >= LIMITES_DO_TORNEIO.ausenciaMaxMs) return false;
+  return tempoInativo(t, playerId, agora) < LIMITES_DO_TORNEIO.inatividadeMaxMs;
+}
+
+// ─────────────── INATIVIDADE (humano conectado que deixa o servidor jogar por ele) ───────────────
+//
+// A SEMÂNTICA (decisão do dono, 27/11/2026):
+//   • COMEÇA na primeira decisão de mesa da conta — carta ou trunfo — que o servidor tomou por ela
+//     porque o prazo da vez esgotou (`#expirou` da KingRoom), sem gesto dela depois;
+//   • ZERA com qualquer gesto humano dela aceito na mesa: jogar carta, escolher trunfo, pedir (ou
+//     desfazer) a próxima mão. No lobby vale a regra do lobby (`registrarAtividade`);
+//   • NÃO conta como gesto: conexão, ping/heartbeat, reconexão automática, entrar na mesa, jogadas de
+//     bot, nem o "pronto" automático do Placar (que também não inicia a contagem: não é jogada);
+//   • PAUSA quando a mesa dela termina (espera pelas outras mesas, eliminada assistindo, apresentação
+//     da mesa seguinte) e no reinício do servidor; RETOMA, do ponto em que parou, na próxima decisão
+//     tomada por ela. Esperar não acumula: só acumula o tempo com a mesa dela em jogo;
+//   • chegou a `inatividadeMaxMs` → abandono definitivo (igual ao da ausência): o bot assume o
+//     assento, a volta é recusada, e um gesto que chegue DEPOIS do prazo não salva mais.
+
+/** Quanto tempo de inatividade a conta soma AGORA (a corrente, ou a pausada). */
+export function tempoInativo(t: TorneioOnline, playerId: string, agora: number): number {
+  const desde = t.inativos?.[playerId];
+  if (desde !== undefined) return Math.max(0, agora - desde);
+  return t.inatividadeAcumulada?.[playerId] ?? 0;
+}
+
+const humanoVivoNoTorneio = (t: TorneioOnline, playerId: string): boolean =>
+  t.status === "andamento" && !abandonou(t, playerId) && t.participantes.some((p) => p.humano && p.playerId === playerId);
+
+/**
+ * O servidor decidiu POR esta conta (prazo da vez esgotado, carta ou trunfo). Começa — ou retoma, do
+ * ponto em que pausou — a contagem de inatividade. Devolve `true` se o estado mudou (a sala só grava
+ * quando muda: uma vez por sequência, não a cada jogada).
+ */
+export function marcarDecisaoAutomatica(t: TorneioOnline, playerId: string, agora: number): boolean {
+  if (!humanoVivoNoTorneio(t, playerId) || t.inativos?.[playerId] !== undefined) return false;
+  const acumulado = t.inatividadeAcumulada?.[playerId] ?? 0;
+  t.inativos ??= {};
+  t.inativos[playerId] = agora - acumulado;
+  if (t.inatividadeAcumulada) delete t.inatividadeAcumulada[playerId];
+  return true;
+}
+
+/**
+ * Um gesto humano da conta foi aceito na mesa: a inatividade ZERA — se a porta ainda estava aberta.
+ * Depois do prazo o gesto não desfaz nada (a sala já recusa o gesto antes; isto é a rede de
+ * segurança). Devolve `true` se o estado mudou.
+ */
+export function registrarGestoHumano(t: TorneioOnline, playerId: string, agora: number): boolean {
+  if (!humanoVivoNoTorneio(t, playerId)) return false;
+  if (tempoInativo(t, playerId, agora) >= LIMITES_DO_TORNEIO.inatividadeMaxMs) return false;
+  let mudou = false;
+  if (t.inativos?.[playerId] !== undefined) { delete t.inativos[playerId]; mudou = true; }
+  if (t.inatividadeAcumulada?.[playerId] !== undefined) { delete t.inatividadeAcumulada[playerId]; mudou = true; }
+  return mudou;
+}
+
+/**
+ * PAUSA a inatividade corrente das contas dadas (a mesa delas acabou, ou o servidor reiniciou): o que
+ * já correu fica guardado e só volta a correr na próxima decisão tomada pelo servidor por elas.
+ */
+export function pausarInatividade(t: TorneioOnline, contas: readonly string[], agora: number): void {
+  for (const c of contas) {
+    const desde = t.inativos?.[c];
+    if (desde === undefined) continue;
+    delete t.inativos![c];
+    t.inatividadeAcumulada ??= {};
+    t.inatividadeAcumulada[c] = Math.max(0, agora - desde);
+  }
 }
 
 export interface EfeitoDaPresenca {
@@ -443,10 +537,11 @@ export interface EfeitoDaPresenca {
 /**
  * A RONDA DA PRESENÇA. `conectadas` = as contas com conexão viva nesta sala agora. Idempotente.
  *
- *   • iniciado: ausente há `ausenciaMaxMs` ou mais → abandono DEFINITIVO (o bot assume o assento
- *     dali em diante; quem ficou segue jogando normalmente);
- *   • iniciado sem NENHUM humano conectado há `torneioSemHumanosMs` → interrompido, motivo
- *     "abandono:" — sem campeão, logo sem crédito de XP (só torneio ENCERRADO credita);
+ *   • iniciado: ausente há `ausenciaMaxMs` ou mais, OU inativo (conectado, com o servidor jogando por
+ *     ele) há `inatividadeMaxMs` ou mais → abandono DEFINITIVO (o bot assume o assento dali em
+ *     diante; quem ficou segue jogando normalmente);
+ *   • iniciado sem NENHUM humano ATIVO (ausente, inativo ou abandonado) há `torneioSemHumanosMs` →
+ *     interrompido, motivo "abandono:" — sem campeão, logo sem crédito de XP (só ENCERRADO credita);
  *   • lobby sem NENHUM humano conectado há `lobbySemHumanosMs` → interrompido (lobby abandonado).
  *
  * Conta humana desconectada sem ausência registrada (não deveria acontecer) passa a contar AGORA —
@@ -459,28 +554,41 @@ export function aplicarPresenca(t: TorneioOnline, conectadas: ReadonlySet<string
   for (const c of contas) if (!conectadas.has(c)) marcarAusente(t, c, agora);
   const ausentes = contas.filter((c) => !conectadas.has(c));
   if (t.status === "andamento") {
-    for (const c of ausentes) {
+    // Abandono por AUSÊNCIA (desconectado há o prazo) ou por INATIVIDADE (conectado, mas o servidor
+    // joga por ele há o prazo, com a mesa em jogo). Conectado e ativo — ou esperando sem decisão
+    // pendente — nunca entra aqui.
+    for (const c of contas) {
       if (abandonou(t, c)) continue;
-      if (agora - (t.ausencias?.[c] ?? agora) >= LIMITES_DO_TORNEIO.ausenciaMaxMs) {
+      const ausente = !conectadas.has(c) && agora - (t.ausencias?.[c] ?? agora) >= LIMITES_DO_TORNEIO.ausenciaMaxMs;
+      const inativo = tempoInativo(t, c, agora) >= LIMITES_DO_TORNEIO.inatividadeMaxMs;
+      if (ausente || inativo) {
         t.abandonos ??= {};
         t.abandonos[c] = agora;
         efeito.abandonaram.push(c);
       }
     }
+    // NENHUM HUMANO ATIVO: todos ausentes, inativos (com a mesa em jogo) ou já abandonados — conta
+    // desde que o ÚLTIMO deixou de estar ativo. Um humano ativo (ou esperando) basta para seguir.
+    const desde = contas.map((c) => naoAtivoDesde(t, c, conectadas));
+    if (contas.length > 0 && desde.every((d): d is number => d !== null)) {
+      if (agora - Math.max(...desde) >= LIMITES_DO_TORNEIO.torneioSemHumanosMs) {
+        interromper(t, `${MOTIVO_DE_ABANDONO} nenhum humano ativo`, agora);
+        efeito.encerrado = true;
+      }
+    }
+    return efeito;
   }
   // LOBBY SEM ATIVIDADE HUMANA: conta desde o último gesto, com ou sem gente conectada.
-  if (t.status === "lobby" && agora - (t.atividadeEm ?? t.criadoEm) >= LIMITES_DO_TORNEIO.lobbySemHumanosMs) {
+  if (agora - (t.atividadeEm ?? t.criadoEm) >= LIMITES_DO_TORNEIO.lobbySemHumanosMs) {
     interromper(t, `${MOTIVO_DE_ABANDONO} lobby sem atividade humana`, agora);
     efeito.encerrado = true;
     return efeito;
   }
   if (contas.length > 0 && ausentes.length === contas.length) {
-    // Sem ninguém: conta desde a saída do ÚLTIMO humano.
+    // Lobby sem ninguém: conta desde a saída do ÚLTIMO humano.
     const ultimaSaida = Math.max(...ausentes.map((c) => t.ausencias?.[c] ?? agora));
-    const lobby = t.status === "lobby";
-    const limite = lobby ? LIMITES_DO_TORNEIO.lobbySemHumanosMs : LIMITES_DO_TORNEIO.torneioSemHumanosMs;
-    if (agora - ultimaSaida >= limite) {
-      interromper(t, `${MOTIVO_DE_ABANDONO} ${lobby ? "lobby sem nenhum humano" : "nenhum humano ativo"}`, agora);
+    if (agora - ultimaSaida >= LIMITES_DO_TORNEIO.lobbySemHumanosMs) {
+      interromper(t, `${MOTIVO_DE_ABANDONO} lobby sem nenhum humano`, agora);
       efeito.encerrado = true;
     }
   }
@@ -488,12 +596,30 @@ export function aplicarPresenca(t: TorneioOnline, conectadas: ReadonlySet<string
 }
 
 /**
+ * Desde quando a conta NÃO está ativa no torneio iniciado — ou `null` se está ativa (conectada e sem
+ * inatividade correndo; esperar a próxima mesa com inatividade pausada também é estar ativo).
+ */
+function naoAtivoDesde(t: TorneioOnline, c: string, conectadas: ReadonlySet<string>): number | null {
+  const marcas: number[] = [];
+  if (!conectadas.has(c) && t.ausencias?.[c] !== undefined) marcas.push(t.ausencias[c]);
+  if (t.inativos?.[c] !== undefined) marcas.push(t.inativos[c]);
+  if (t.abandonos?.[c] !== undefined) marcas.push(t.abandonos[c]);
+  return marcas.length ? Math.min(...marcas) : null;
+}
+
+/**
  * REINÍCIO DO SERVIDOR: ninguém está conectado à sala recuperada. Quem NÃO tinha ausência registrada
  * estava conectado quando o processo caiu — servidor fora do ar não é abandono dele, e o prazo começa
  * no boot. Quem JÁ estava ausente continua contando de onde parou: o reinício NÃO zera o contador.
+ *
+ * INATIVIDADE: a que estava correndo é PAUSADA no boot com o que já somava (o tempo fora do ar entra
+ * na conta de quem já estava inativo — o reinício não zera nem dá prazo novo); ela retoma na próxima
+ * decisão que o servidor tomar por aquela conta na mesa reaberta, e um gesto dela zera.
  */
 export function prepararPresencaNaRecuperacao(t: TorneioOnline, agora: number): void {
-  for (const c of contasHumanas(t)) marcarAusente(t, c, agora);
+  const contas = contasHumanas(t);
+  for (const c of contas) marcarAusente(t, c, agora);
+  pausarInatividade(t, contas, agora);
 }
 
 // ═══════════════════════════════ MESAS: ABRIR, PERDER, REGISTRAR ═══════════════════════════════
@@ -532,6 +658,8 @@ export function perderMesa(
   if (chave !== null && m.chave !== chave) return "ignorada";
   m.estado = "pendente";
   m.chave = null;
+  // A mesa vai recomeçar do início: até lá ninguém decide nada nela, e a inatividade PAUSA.
+  pausarInatividade(t, humanosDaMesa(t, m), Date.now());
   if (porReinicio) {
     m.tentativas = Math.max(0, m.tentativas - 1);
     return "reaberta";
@@ -577,6 +705,8 @@ export function registrarResultado(
     registradoEm: p.agora,
   };
   m.estado = "encerrada";
+  // A mesa acabou: a inatividade de quem sentava nela PAUSA (esperar as outras mesas não acumula).
+  pausarInatividade(t, humanosDaMesa(t, m), p.agora);
   const antes = t.mesas.length;
   avancar(t, p.agora);
   return { efeito: "registrado", avancou: t.mesas.length > antes || t.campeao !== null, campeao: t.campeao };
@@ -655,11 +785,13 @@ export function desserializar(texto: string): TorneioOnline | null {
   const n = PARTICIPANTES_DO_FORMATO[o.formato];
   // Presença (opcional: arquivos anteriores não têm). Conta → instante; qualquer outra forma é recusada.
   if (o.atividadeEm !== undefined && !ehInteiro(o.atividadeEm)) return null;
-  for (const campo of ["ausencias", "abandonos"] as const) {
+  // Inatividade (27/11/2026), idem: opcional, e um servidor anterior simplesmente a ignora.
+  for (const campo of ["ausencias", "abandonos", "inativos", "inatividadeAcumulada"] as const) {
     const v = o[campo];
     if (v === undefined) continue;
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
     if (!Object.entries(v as Record<string, unknown>).every(([k, x]) => k !== "" && ehInteiro(x))) return null;
+    if (campo === "inatividadeAcumulada" && Object.values(v as Record<string, number>).some((x) => x < 0)) return null;
   }
   const t = o as unknown as TorneioOnline;
   for (const i of t.inscritos) {

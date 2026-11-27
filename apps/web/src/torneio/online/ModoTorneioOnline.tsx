@@ -103,7 +103,7 @@ export default function ModoTorneioOnline({
   return (
     <Moldura titulo={FORMATOS[e.formato].nome} formato={e.formato} onSair={sair} rotuloSair={e.status === "lobby" ? "Sair" : "Início"}>
       {t.conexao === "reconectando" && <p className="tn-aviso" role="status">Reconectando ao torneio…</p>}
-      {t.conexao === "encerrada" && <p className="tn-aviso" role="status">A conexão com o torneio foi encerrada.</p>}
+      {t.conexao === "encerrada" && <p className="tn-aviso" role="status">{t.aviso ?? "A conexão com o torneio foi encerrada."}</p>}
       {t.recusa && <p className="tn-aviso" role="alert">{t.recusa}</p>}
       {e.status === "lobby"
         ? <TelaLobby t={t} e={e} eu={eu} />

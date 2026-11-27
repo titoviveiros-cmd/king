@@ -27,12 +27,13 @@ import {
 import {
   AVISO_DE_ABANDONO, abandonou, abrirMesa, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar,
   desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, iniciar, inscrever, marcarAusente,
-  marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa, podeVoltar,
-  prepararPresencaNaRecuperacao, registrarAtividade, registrarResultado, temHumano, totalDeFases,
+  marcarDecisaoAutomatica, marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa,
+  podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarResultado, temHumano,
+  totalDeFases,
   type MesaOnline, type TorneioOnline,
 } from "../torneio/coordenador.js";
 import { armazemEmUso } from "../torneio/armazem.js";
-import { depositarMesa } from "../torneio/mesasDoTorneio.js";
+import { aceitaRetirada, depositarMesa } from "../torneio/mesasDoTorneio.js";
 import { SALA_KING } from "./nomesDasSalas.js";
 import { ehFormato } from "@king/engine";
 
@@ -55,8 +56,9 @@ export const CAPACIDADE_PADRAO = Object.freeze({
   /** Janela de reconexão rápida (token da sala). Depois dela, a volta é pela conta + código. */
   reconexaoSegundos: 120,
   /**
-   * Intervalo da ronda (expiração e PRESENÇA). 15 s: o abandono de 3 min é declarado entre 3:00 e
-   * 3:15 — e a porta de volta fecha no instante exato de qualquer jeito (`podeVoltar` no onAuth).
+   * Intervalo da ronda (expiração e PRESENÇA). 15 s: o abandono de 5 min (ausência ou inatividade) é
+   * declarado entre 5:00 e 5:15 — e a porta fecha no instante exato de qualquer jeito (`podeVoltar` no
+   * onAuth, na entrada da mesa e em cada gesto na mesa).
    */
   rondaMs: 15_000,
 });
@@ -402,7 +404,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     const playerId = client.userData?.playerId;
     if (!playerId) return;
     if (!podeVoltar(this.#t, playerId, Date.now())) {
-      // Rede de segurança: a janela do token (2 min) é menor que o prazo de ausência (3 min).
+      // Rede de segurança: a janela do token (2 min) é menor que o prazo de ausência (5 min).
       this.#recusar(client, "TORNEIO_ABANDONADO", AVISO_DE_ABANDONO);
       void client.leave(CloseCode.CONSENTED);
       return;
@@ -422,7 +424,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     const playerId = client.userData?.playerId;
     if (!playerId || this.#conexoes.get(playerId) !== client) return;
     if (code === CloseCode.CONSENTED || processoEncerrando()) return; // saída de propósito, ou o processo caindo
-    // A AUSÊNCIA COMEÇA NA QUEDA (não no fim da janela do token): é ela que o prazo de 3 min mede.
+    // A AUSÊNCIA COMEÇA NA QUEDA (não no fim da janela do token): é ela que o prazo de 5 min mede.
     this.#caidos.add(playerId);
     marcarAusente(this.#t, playerId, Date.now());
     this.#salvar();
@@ -520,6 +522,16 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
         aoTerminar: (r) => this.#registrar(m.id, chave, r.partidaId, r.fatos),
         aoPerder: () => this.#mesaPerdida(m.id, chave),
         podeSentar: (playerId) => this.#vivo && podeVoltar(this.#t, playerId, Date.now()),
+        // INATIVIDADE: o servidor decidiu por ele / ele fez um gesto. Grava só quando o estado muda
+        // (o início de uma sequência, ou o gesto que a zera) — nunca a cada carta.
+        aoDecidirPeloHumano: (playerId) => {
+          if (!this.#tentativaViva(m.id, chave)) return;
+          if (marcarDecisaoAutomatica(this.#t, playerId, Date.now())) this.#salvar();
+        },
+        aoGestoHumano: (playerId) => {
+          if (!this.#tentativaViva(m.id, chave)) return;
+          if (registrarGestoHumano(this.#t, playerId, Date.now())) this.#salvar();
+        },
       });
       const sala = await matchMaker.createRoom(SALA_KING, { mesaDoTorneio: bilhete });
       if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) {
@@ -553,6 +565,35 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) return;
     }
     this.#registrar(m.id, chave, `motor:${chave}`, fatos);
+  }
+
+  /** A tentativa `chave` da mesa ainda é a atual, com o torneio em andamento? */
+  #tentativaViva(mesaId: string, chave: string): boolean {
+    return this.#vivo && this.#t.status === "andamento" && mesaPorId(this.#t, mesaId)?.chave === chave;
+  }
+
+  /**
+   * Abandono declarado (ausência ou INATIVIDADE): o assento dele na mesa em jogo passa ao bot agora, e
+   * a conexão que ainda houver (o inativo está conectado) recebe o aviso e é encerrada. A volta já é
+   * recusada por `podeVoltar` (4014). Quem ficou não é tocado.
+   */
+  #retirar(playerId: string): void {
+    const p = participanteDe(this.#t, playerId);
+    const m = p ? mesaAtualDe(this.#t, p.id) : undefined;
+    const roomId = m ? this.#salasDasMesas.get(m.id) : undefined;
+    const mesa = roomId ? matchMaker.getLocalRoomById(roomId) : undefined;
+    if (aceitaRetirada(mesa)) {
+      try { mesa.retirarDoTorneio(playerId); } catch { /* a mesa não derruba o torneio */ }
+    }
+    const c = this.#conexoes.get(playerId);
+    if (!c) return;
+    // Fora do mapa ANTES de fechar: o onLeave dessa conexão passa a vê-la como obsoleta.
+    this.#conexoes.delete(playerId);
+    this.#caidos.delete(playerId);
+    if (this.clients.includes(c)) {
+      this.#recusar(c, "TORNEIO_ABANDONADO", AVISO_DE_ABANDONO);
+      void c.leave(CloseCode.CONSENTED);
+    }
   }
 
   /** O ÚNICO caminho de um resultado para dentro do torneio. Quem chama é a sala que jogou (ou o motor). */
@@ -625,7 +666,10 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
    */
   #rondaDaPresenca(): boolean {
     const conectadas = new Set([...this.#conexoes.keys()].filter((c) => !this.#caidos.has(c)));
-    const antes = JSON.stringify([this.#t.ausencias ?? {}, this.#t.abandonos ?? {}]);
+    const marcas = () => JSON.stringify([
+      this.#t.ausencias ?? {}, this.#t.abandonos ?? {}, this.#t.inativos ?? {}, this.#t.inatividadeAcumulada ?? {},
+    ]);
+    const antes = marcas();
     const efeito = aplicarPresenca(this.#t, conectadas, Date.now());
     if (efeito.encerrado) {
       if (this.#t.iniciadoEm === null) {
@@ -643,8 +687,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     }
     if (efeito.abandonaram.length > 0) {
       console.warn(`[torneio] ${efeito.abandonaram.length} participante(s) abandonaram o torneio ${this.#t.codigo}: o bot assume`);
+      for (const c of efeito.abandonaram) this.#retirar(c);
       this.#mudou();
-    } else if (JSON.stringify([this.#t.ausencias ?? {}, this.#t.abandonos ?? {}]) !== antes) {
+    } else if (marcas() !== antes) {
       this.#salvar();
     }
     return false;

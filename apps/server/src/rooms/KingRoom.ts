@@ -462,25 +462,31 @@ export class KingRoom extends Room<{
     this.onMessage("CLIENT_PLAY_CARD", (client: ClienteDoKing, msg: JogarCarta) => {
       const dados = client.userData;
       if (!dados) return;
+      if (this.#portaDoTorneioFechada(dados.playerId)) return;
       const r = this.autoridade.jogarCarta(dados.seat, dados.playerId, msg);
       // "Própria" é do DONO do assento no elenco congelado. Quem sentou no lugar de quem saiu de vez
       // joga pelo assento, mas as cartas dele não viram participação (nem XP) de outra pessoa.
       if (r.ok && !r.duplicada) this.#contarJogada(dados.seat, dados.playerId === this.#elenco[dados.seat]?.playerId);
+      if (r.ok && !r.duplicada) this.#gestoNoTorneio(dados.playerId);
       this.#responder(client, msg?.actionId ?? "", r, "CARD_PLAYED");
     });
 
     this.onMessage("CLIENT_SELECT_TRUMP", (client: ClienteDoKing, msg: EscolherTrunfo) => {
       const dados = client.userData;
       if (!dados) return;
+      if (this.#portaDoTorneioFechada(dados.playerId)) return;
       const r = this.autoridade.escolherTrunfo(dados.seat, dados.playerId, msg);
+      if (r.ok && !r.duplicada) this.#gestoNoTorneio(dados.playerId);
       this.#responder(client, msg?.actionId ?? "", r, "TRUMP_SELECTED");
     });
 
     this.onMessage("CLIENT_READY_NEXT_HAND", (client: ClienteDoKing, msg: ProntoParaProximaMao) => {
       const dados = client.userData;
       if (!dados) return;
+      if (this.#portaDoTorneioFechada(dados.playerId)) return;
       const r = this.autoridade.marcarPronto(dados.seat, dados.playerId, msg);
       if (!r.ok) return this.#recusar(client, msg?.actionId ?? "", r.code, r.message);
+      this.#gestoNoTorneio(dados.playerId);
       this.#refletirProntos(r.prontos);
       difundir(this, "READY_STATE", {
         handNumber: this.autoridade.estadoAutoritativo()?.hand?.handNumber ?? 0,
@@ -657,6 +663,52 @@ export class KingRoom extends Room<{
   }
 
   // ══════════════════ MESA DE TORNEIO ONLINE ══════════════════
+
+  /**
+   * Mesa de torneio: esta conta já perdeu o direito de agir (ausência ou inatividade além do prazo,
+   * relógio do servidor)? Então o gesto é recusado — a porta fecha no instante exato, não no próximo
+   * tique da ronda — e o assento passa ao bot agora. Fora do torneio, nunca.
+   */
+  #portaDoTorneioFechada(playerId: string): boolean {
+    if (!this.#torneio || this.#torneio.podeSentar?.(playerId) !== false) return false;
+    this.retirarDoTorneio(playerId);
+    return true;
+  }
+
+  /** Mesa de torneio: um gesto humano do dono do assento foi aceito — a inatividade dele zera. */
+  #gestoNoTorneio(playerId: string): void {
+    if (!this.#torneio) return;
+    try { this.#torneio.aoGestoHumano?.(playerId); } catch { /* o torneio não derruba a mesa */ }
+  }
+
+  /**
+   * O TORNEIO declarou o abandono desta conta (ausência OU inatividade): o assento passa ao BOT até o
+   * fim da partida — assistência contínua, com a cortesia curta do bot em vez do prazo humano — e a
+   * conexão dela, se ainda houver (o inativo está conectado), é encerrada com o aviso. A volta já é
+   * recusada por `podeSentar`. Idempotente.
+   */
+  retirarDoTorneio(playerId: string): void {
+    if (!this.#torneio) return;
+    const seat = this.state.seats.findIndex((a) => !a.bot && a.playerId === playerId);
+    if (seat < 0) return;
+    const assento = this.state.seats[seat];
+    const conexao = this.#conexaoAtiva.get(playerId);
+    // Tirar do mapa ANTES de fechar: o onLeave/onDrop dessa conexão passa a vê-la como obsoleta.
+    this.#conexaoAtiva.delete(playerId);
+    const mudou = assento.connected || !assento.assisted;
+    assento.connected = false;
+    assento.assisted = true;
+    if (conexao && this.clients.includes(conexao)) {
+      this.#recusar(conexao, "", "TORNEIO_ABANDONADO", "O prazo do torneio expirou: um bot assumiu o seu lugar.");
+      conexao.leave(CloseCode.CONSENTED);
+    }
+    if (!mudou) return;
+    difundir(this, "PLAYER_CONNECTION", { seat: seat as Seat, connected: false });
+    // A vez DELE (ou o Placar) passa a ter o prazo do bot. A vez de OUTRO humano não é tocada: o
+    // relógio dele não reinicia por causa disto (mesma regra D3 da queda).
+    const p = this.#pendencia;
+    if (this.state.status === "playing" && p && (p.seat === seat || p.tipo === "READY")) this.#reagendar();
+  }
 
   /** Numa mesa de torneio, a composição é do torneio: pronto, bots, avatar e toalha não se mexem. */
   #recusarNaMesaDeTorneio(client: ClienteDoKing): boolean {
@@ -968,6 +1020,12 @@ export class KingRoom extends Room<{
       r = this.autoridade.escolherTrunfo(seat, playerId, { actionId: acao, trump });
     }
     if (!r.ok) return;
+
+    // MESA DE TORNEIO: o servidor acabou de decidir POR um humano. É isso — e não a conexão — que o
+    // coordenador mede como inatividade (começa aqui; um gesto dele zera). Bot não conta.
+    if (this.#torneio && !assento.bot) {
+      try { this.#torneio.aoDecidirPeloHumano?.(playerId); } catch { /* o torneio não derruba a mesa */ }
+    }
 
     // Assistência CONTÍNUA só quando o jogador está ausente. Um estouro isolado de quem está
     // conectado NÃO o coloca em modo bot: na próxima decisão ele recebe controle e prazo cheio.

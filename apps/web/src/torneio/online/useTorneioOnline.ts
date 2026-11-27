@@ -32,7 +32,8 @@ export interface TorneioOnline {
   recusa: string | null;
   /**
    * O torneio do "Voltar ao torneio" — some quando o servidor confirma que ele não existe mais, quando
-   * recusa a volta por abandono, ou sozinho, quando passam 3 min sem conexão.
+   * recusa a volta por abandono (ou retira a conta por ausência/inatividade), ou sozinho, quando passam
+   * 5 min sem conexão.
    */
   ultimo: string | null;
   /** Aviso discreto (não é erro): o prazo de volta expirou e o botão saiu. */
@@ -102,7 +103,17 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
       s.aoMudarEstado((e) => setEstado(e));
       s.ao("TORNEIO_VOCE", (v) => setVoce(v));
       s.ao("TORNEIO_SUA_MESA", (m) => setMinhaMesa(m));
-      s.ao("TORNEIO_RECUSA", (r) => setRecusa(r.message));
+      s.ao("TORNEIO_RECUSA", (r) => {
+        // RETIRADO PELO SERVIDOR (ausência ou inatividade além do prazo, com a conexão ainda aberta): a
+        // volta já está fechada — o "Voltar ao torneio" sai e fica só o aviso discreto.
+        if (r.code === "TORNEIO_ABANDONADO") {
+          esquecerUltimoTorneio();
+          setUltimo(null);
+          setAviso(AVISO_DE_PRAZO_ESGOTADO);
+          return;
+        }
+        setRecusa(r.message);
+      });
       // A queda é o último instante em que a conexão foi vista: o prazo de volta conta dali.
       s.aoCair(() => { renovarUltimoTorneio(s.codigo); setConexao("reconectando"); });
       s.aoVoltar(() => setConexao("conectado"));

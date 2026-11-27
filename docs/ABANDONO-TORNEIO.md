@@ -15,11 +15,12 @@ No ícone instalado (Production, **v0.1.1**), a Home ofereceu **"↩ Continuar m
 ## 3. Regras implementadas (decisão do dono)
 | Regra | Solo (local) | Online (servidor = autoridade) |
 |---|---|---|
-| Ausência contínua do jogador | 3 min → o torneio não volta | 3 min → abandono **definitivo**: a volta é recusada (`4014 TORNEIO_ABANDONADO`) e o bot assume o assento |
-| Lobby sem humano | — | 5 min sem nenhum humano **conectado** → encerrado |
-| Torneio sem nenhum humano ativo | (= ausência do único jogador) | 3 min → `interrompido`, motivo `abandono: …`, sem campeão, logo **sem XP**; sala e arquivo liberados |
+| Ausência contínua do jogador | 3 min → o torneio não volta | **5 min** (era 3; ver §7) → abandono **definitivo**: a volta é recusada (`4014 TORNEIO_ABANDONADO`) e o bot assume o assento |
+| Inatividade (conectado, servidor jogando por ele) | — | **5 min** (novo, §7) → o mesmo abandono definitivo |
+| Lobby sem humano | — | 5 min sem nenhuma **atividade** humana (799c176) → encerrado |
+| Torneio sem nenhum humano ativo | (= ausência do único jogador) | **5 min** (era 3) sem nenhum humano ativo → `interrompido`, motivo `abandono: …`, sem campeão, logo **sem XP**; sala e arquivo liberados |
 | Retenção do encerrado | — | até 15 min (já existia; inalterada) |
-| Botão de retorno | some sozinho (Home reavaliada a cada 10 s e na volta ao app) + aviso discreto | some sozinho após 3 min sem conexão + aviso discreto; a recusa 4014 apaga o registro |
+| Botão de retorno | some sozinho (Home reavaliada a cada 10 s e na volta ao app) + aviso discreto | some sozinho após **5 min** sem conexão + aviso discreto; a recusa 4014 apaga o registro |
 
 **Online — detalhes:**
 - **Quando a ausência começa:** na queda (`onDrop`) ou na saída (`onLeave`).
@@ -61,4 +62,31 @@ No ícone instalado (Production, **v0.1.1**), a Home ofereceu **"↩ Continuar m
 ## 6. Riscos residuais
 - **Solo offline:** um relógio voltado para trás em menos de 3 min, entre fechar e reabrir o app, não é detectável sem servidor. O modo é local, sem XP e sem outros jogadores.
 - **Online, botão pode sumir um pouco antes:** o botão usa o último "visto em" (pulso de 10 s), então pode sumir alguns segundos antes do servidor. Quem decide continua sendo o servidor.
-- **Lobby:** um lobby com humano conectado e parado só expira pelo teto de 30 min. A regra de 5 min vale para lobby **sem nenhum humano conectado**.
+- **Lobby:** (superado por 799c176) o lobby fecha com 5 min sem **atividade** humana, com ou sem gente conectada; o teto de 30 min continua.
+
+## 7. Revisão de 27/11/2026 — online: 5 min e INATIVIDADE (branch `fix/abandono-torneio-5min`)
+Decisão do dono, só para o torneio **online** (16 e 32, que exige 2+ humanos para começar). O solo não foi tocado aqui.
+
+| Regra | Antes | Agora |
+|---|---|---|
+| Ausência (desconectado) | 3 min | **5 min** |
+| Inatividade (conectado, o servidor jogando por ele) | não existia — jogava por ele para sempre | **5 min** → abandono definitivo |
+| Torneio sem nenhum humano ativo | 3 min sem ninguém **conectado** | **5 min** sem ninguém **ativo** (ausente, inativo ou abandonado) |
+| Lobby sem atividade humana | 5 min | 5 min (inalterado) |
+| Retenção do resultado final | até 15 min | até 15 min (inalterado) |
+| "Voltar ao torneio" no cliente | 3 min | **5 min**; textos dizem "5 minutos fora ou sem jogar" |
+
+**A semântica da inatividade (`coordenador.ts`):**
+- **Começa** na primeira decisão de mesa da conta — carta ou trunfo — que o servidor tomou por ela porque o prazo da vez esgotou (`#expirou` da KingRoom → `aoDecidirPeloHumano` → `marcarDecisaoAutomatica`), sem gesto dela depois.
+- **Zera** com qualquer gesto humano DELA aceito na mesa: jogar carta, escolher trunfo, pedir ou desfazer a próxima mão (`aoGestoHumano` → `registrarGestoHumano`). No lobby vale a regra do lobby (entrar pelo código, bicho, confirmar, iniciar).
+- **Não conta como gesto:** conexão aberta, ping/heartbeat, reconexão automática, entrar na mesa, jogadas de bot, o "pronto" automático do Placar. O "pronto" automático também não **inicia** a contagem (não é jogada).
+- **Pausa** quando a mesa dela termina (esperar as outras mesas, eliminado assistindo, chegada à mesa seguinte), quando a mesa é perdida e reaberta, e no reinício do servidor. **Retoma** do ponto em que parou na próxima decisão tomada por ela. Esperar não acumula: só acumula o tempo com a mesa dela em jogo.
+- **Prazo (5 min):** abandono definitivo, igual ao da ausência. A porta fecha no instante exato: `podeVoltar` inclui a inatividade, e a KingRoom recusa o gesto que chegue depois do prazo (`#portaDoTorneioFechada`), antes mesmo da ronda.
+- **Retirada:** a ronda declara o abandono e retira a conta — na mesa em jogo, o assento passa ao bot na hora (assistência contínua, cortesia do bot; `retirarDoTorneio`), e as conexões dela (mesa e torneio) recebem `TORNEIO_ABANDONADO` e são fechadas. O relógio da vez de OUTRO humano não é reiniciado por isso.
+- **Fim por falta de humano ativo:** ativo = conectado e sem inatividade correndo (quem espera com a inatividade pausada é ativo). Sem nenhum ativo por 5 min, contados de quando o ÚLTIMO deixou de estar ativo → `interrompido`, sem campeão, sem XP.
+- **Gravado no arquivo:** `inativos` (conta → início, recuado do já acumulado) e `inatividadeAcumulada` (conta → ms pausados). Opcionais: arquivo antigo é lido (= sem inatividade) e um servidor anterior ignora os campos. Um arquivo com esses campos malformados é recusado inteiro, como os demais. Escrita em disco só nas transições (início de uma sequência, gesto que zera, pausa), nunca a cada carta.
+- **Reinício:** a inatividade que corria é pausada no boot com o que já somava — o tempo fora do ar entra na conta de quem JÁ estava inativo (o reinício não zera nem dá prazo novo).
+
+**Regra 2 (contexto, NÃO implementada no online):** torneio com só 1 humano não terá prazo. Hoje o online exige 2+ humanos para começar, então a regra não se aplica. Atenção para a integração com o PR #20: lá existe a flag `KING_TORNEIO_UM_HUMANO` (desligada); se for ligada, o prazo de 5 min valeria também para o humano único até a Regra 2 ser implementada.
+
+**Provas (27/11/2026):** `torneio/abandono.test.ts` (relógio controlado: 4:59 volta, 5:00 bloqueia, inativo conectado, gesto zera, espera não conta, heartbeat/reconexão não contam, reinício, 16 e 32, arquivo antigo), `torneio/abandono5min.regressao.test.ts` (reprova contra a regra de 3 min), `rooms/torneioAbandono.test.ts` (sala real: inativo retirado da mesa e do torneio, 4014, o ativo segue até o campeão; gesto zera; reinício não zera), `web/.../prazoDeVolta.test.ts`.

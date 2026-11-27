@@ -1,6 +1,6 @@
 /**
  * O PRAZO DO "VOLTAR AO TORNEIO" ONLINE. Quem decide é o SERVIDOR (4014, pelo relógio dele); o cliente
- * só faz o botão sumir sozinho depois de 3 min sem conexão — nunca reabre uma porta. Relógio controlado.
+ * só faz o botão sumir sozinho depois de 5 min sem conexão — nunca reabre uma porta. Relógio controlado.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MatchMakeError } from "@colyseus/sdk";
@@ -24,22 +24,27 @@ beforeEach(() => { (globalThis as { localStorage?: unknown }).localStorage = new
 afterEach(() => { delete (globalThis as { localStorage?: unknown }).localStorage; });
 
 describe("o registro do último torneio tem prazo", () => {
-  it("3 minutos, como o servidor", () => expect(PRAZO_DE_VOLTA_MS).toBe(3 * MIN));
+  it("5 minutos, como o servidor (decisão de 27/11/2026; eram 3)", () => {
+    expect(PRAZO_DE_VOLTA_MS).toBe(5 * MIN);
+    expect(AVISO_DE_PRAZO_ESGOTADO).toMatch(/5 minutos/);
+  });
 
-  it("dentro do prazo: o botão aparece; a partir de 3 min (e dias depois): some", () => {
+  it("dentro do prazo (4 min 59 s): o botão aparece; a partir de 5 min (e dias depois): some", () => {
     guardarUltimoTorneio("415073", T0);
-    expect(lerUltimoTorneio(T0 + 3 * MIN - 1)).toBe("415073");
-    expect(lerUltimoTorneio(T0 + 3 * MIN)).toBeNull();
-    expect(ultimoTorneioExpirado(T0 + 3 * MIN)).toBe("415073");
+    expect(lerUltimoTorneio(T0 + 4 * MIN)).toBe("415073"); // a regra antiga (3 min) já teria apagado
+    expect(lerUltimoTorneio(T0 + 5 * MIN - 1_000)).toBe("415073");
+    expect(lerUltimoTorneio(T0 + 5 * MIN - 1)).toBe("415073");
+    expect(lerUltimoTorneio(T0 + 5 * MIN)).toBeNull();
+    expect(ultimoTorneioExpirado(T0 + 5 * MIN)).toBe("415073");
     expect(lerUltimoTorneio(T0 + 5 * 24 * 60 * MIN)).toBeNull();
   });
 
   it("conectado, o 'visto em' é renovado — só do MESMO torneio", () => {
     guardarUltimoTorneio("415073", T0);
     renovarUltimoTorneio("415073", T0 + 2 * MIN);
-    expect(lerUltimoTorneio(T0 + 4 * MIN)).toBe("415073");
+    expect(lerUltimoTorneio(T0 + 6 * MIN)).toBe("415073");
     renovarUltimoTorneio("999999", T0 + 10 * MIN); // outro código não mexe no registro
-    expect(lerUltimoTorneio(T0 + 6 * MIN)).toBeNull();
+    expect(lerUltimoTorneio(T0 + 7 * MIN)).toBeNull();
     expect(codigoGuardado()).toBe("415073");
   });
 

@@ -109,8 +109,10 @@ export const CODIGO = {
   /** Código de torneio inexistente ou formato desconhecido. */
   TORNEIO_INVALIDO: 4013,
   /**
-   * O participante ficou ausente além do prazo (3 min) e o torneio seguiu sem ele: o bot assumiu o
-   * assento de vez e a volta está fechada. Aditivo: um cliente anterior só mostra a frase genérica.
+   * O participante ficou ausente — ou inativo, com o servidor jogando por ele — além do prazo (5 min)
+   * e o torneio seguiu sem ele: o bot assumiu o assento de vez e a volta está fechada. Aditivo: um
+   * cliente anterior só mostra a frase genérica. Também vai como `code` de `TORNEIO_RECUSA` /
+   * `ACTION_REJECTED` ("TORNEIO_ABANDONADO") a quem estava conectado e foi retirado.
    */
   TORNEIO_ABANDONADO: 4014,
 } as const;

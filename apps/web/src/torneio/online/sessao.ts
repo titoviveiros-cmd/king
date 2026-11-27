@@ -108,15 +108,16 @@ export function mensagemDoTorneio(e: unknown): string {
 const CHAVE_DO_ULTIMO = "king:torneio-online";
 
 /**
- * O PRAZO DE VOLTA (decisão do dono, 26/11/2026): 3 minutos de ausência contínua. QUEM DECIDE É O
- * SERVIDOR, pelo relógio dele (`TORNEIO_ABANDONADO`, 4014). Aqui o prazo só serve para o botão
- * "Voltar ao torneio" SUMIR sozinho — nunca para abrir uma porta que o servidor fechou.
+ * O PRAZO DE VOLTA (decisão do dono, 26/11/2026; revisto para 5 min em 27/11/2026): 5 minutos de
+ * ausência — ou de inatividade, com o servidor jogando por você. QUEM DECIDE É O SERVIDOR, pelo relógio
+ * dele (`TORNEIO_ABANDONADO`, 4014). Aqui o prazo só serve para o botão "Voltar ao torneio" SUMIR
+ * sozinho — nunca para abrir uma porta que o servidor fechou.
  */
-export const PRAZO_DE_VOLTA_MS = 3 * 60_000;
+export const PRAZO_DE_VOLTA_MS = 5 * 60_000;
 /** O relógio do aparelho voltou para trás mais do que isto: o registro deixa de ser confiável e some. */
 export const TOLERANCIA_DO_RELOGIO_MS = 60_000;
 export const AVISO_DE_PRAZO_ESGOTADO =
-  "O prazo para voltar ao torneio expirou: você ficou mais de 3 minutos fora e um bot assumiu o seu lugar.";
+  "O prazo para voltar ao torneio expirou: você ficou mais de 5 minutos fora ou sem jogar, e um bot assumiu o seu lugar.";
 
 interface RegistroDoUltimo { codigo: string; vistoEm: number | null }
 
@@ -130,7 +131,7 @@ function lerRegistro(): RegistroDoUltimo | null {
 
 /**
  * O registro ainda vale? Precisa de `vistoEm` (registro de versão anterior, sem data = expirado), de
- * menos de 3 min desde a última vez que a conexão foi vista, e de um relógio que não andou para trás.
+ * menos de 5 min desde a última vez que a conexão foi vista, e de um relógio que não andou para trás.
  */
 export function registroValido(r: RegistroDoUltimo | null, agora: number): boolean {
   if (!r || r.vistoEm === null) return false;
