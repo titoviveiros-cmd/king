@@ -331,15 +331,65 @@ test("COPA (32): sair na fase inicial; o resultado volta e as quartas esperam", 
   await expect(page.locator(".mesa")).toHaveCount(0);
 });
 
-test("ELIMINADO: sair não dá classificação artificial — a eliminação é respeitada", async ({ page }) => {
+// ───────── ELIMINADO NÃO CONTINUA (27/11/2026) ─────────
+// O defeito: com o humano eliminado e a chave ainda aberta, o "Continuar mini-torneio" ficava na Home
+// para sempre. Agora: o resultado aparece, o botão some, a referência sai e nada disso volta.
+
+/** Na Home: sem "Continuar"; o resultado da participação, uma vez; recarregar não traz nada de volta. */
+async function homeSemContinuar(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible({ timeout: 20_000 });
+  await expect(continuar(page)).toHaveCount(0);
+  await expect(page.locator(".tn-prazo")).toContainText("você foi eliminado em");
+  expect(await salvo(page)).toBeNull();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible();
+  await expect(continuar(page)).toHaveCount(0);
+  await expect(page.locator(".tn-prazo")).toHaveCount(0);
+}
+
+test("ELIMINADO pela saída voluntária: o resultado aparece NA HORA, sem passar pela Home; depois, nada de 'Continuar'", async ({ page }) => {
   test.setTimeout(240_000);
   await ateAPartida(page, SEMENTES_DO_E2E.mini16.eliminacao, /Mini-torneio: 16 participantes/);
   await jogarMinhasVezes(page, 2);
-  await sairDaPartidaDeVez(page);
-  await continuar(page).click();
+  await page.locator(".topbtn").getByRole("button", { name: "Sair" }).click();
+  await saida(page).getByRole("button", { name: "Sair" }).click();
+  // a eliminação é respeitada e mostrada já, com o aviso da conclusão pelos bots
+  await expect(page.locator(".tn-tabela li.tn-eu.tn-caiu")).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.getByRole("status").filter({ hasText: "Você saiu durante a partida" })).toBeVisible();
+  await tocar(page, "Continuar");
+  await expect(page.locator(".tn-eliminado")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "▶ Jogar" })).toHaveCount(0); // nenhuma mesa a disputar
+  await page.getByRole("button", { name: /Início|Sair|Home/ }).first().click();
+  await homeSemContinuar(page);
+  // um torneio NOVO depois da eliminação funciona normalmente
+  await page.getByRole("button", { name: "Jogar mini-torneio" }).click();
+  const bicho = page.locator(".hm-avdialogo .hm-av").first();
+  if (await bicho.isVisible().catch(() => false)) await bicho.click();
+  await expect(page.locator(".tn-formato")).toHaveCount(2);
+});
+
+test("ELIMINADO jogando até o fim (piloto): ao voltar à Home o botão some e não reaparece", async ({ page }) => {
+  test.setTimeout(240_000);
+  await ateAPartida(page, SEMENTES_DO_E2E.mini16.eliminacao, /Mini-torneio: 16 participantes/);
+  await jogarComPiloto(page);
   await expect(page.locator(".tn-tabela li.tn-eu.tn-caiu")).toHaveCount(1);
   await tocar(page, "Continuar");
   await expect(page.locator(".tn-eliminado")).toBeVisible({ timeout: 20_000 });
+  await page.reload(); // fechou o app ali: a referência não volta a oferecer nada
+  await homeSemContinuar(page);
+});
+
+test("save ANTIGO (0.1.1) com o humano eliminado: não é oferecido; o resultado aparece uma vez", async ({ page }) => {
+  test.setTimeout(240_000);
+  // o torneio da semente 1 com a mesa do humano já perdida (fatos reais: gerados aqui pelo próprio jogo)
+  await ateAPartida(page, SEMENTES_DO_E2E.mini16.eliminacao, /Mini-torneio: 16 participantes/);
+  await jogarComPiloto(page);
+  await expect(page.locator(".tn-tabela li.tn-eu.tn-caiu")).toHaveCount(1);
+  const v3 = await salvo(page);
+  const v1 = { v: 1, formato: v3.formato, semente: v3.semente, avatar: v3.avatar, qa: v3.qa, maoInicial: v3.maoInicial, resultados: v3.resultados, emPartida: null };
+  await page.evaluate((v) => localStorage.setItem("king:torneio", JSON.stringify(v)), v1);
+  await page.goto("/");
+  await homeSemContinuar(page);
 });
 
 test("partida tradicional (Jogar agora): o Sair continua direto para a Home, sem pergunta", async ({ page }) => {

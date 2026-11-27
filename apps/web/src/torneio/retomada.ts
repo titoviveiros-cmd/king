@@ -11,9 +11,10 @@
 //
 // Função pura (fora o motor): recebe a leitura do save e devolve o estado inicial da tela. Quem grava
 // e quem liga a partida à Mesa é o `ModoTorneio`. Rodar duas vezes dá o mesmo resultado.
-import { mesaPorId, registrarResultado, type Torneio } from "./orquestrador.js";
+import { caminhoDoHumano, faseDaEliminacao, ID_DO_HUMANO, mesaPorId, registrarResultado, type Torneio } from "./orquestrador.js";
+import { FORMATOS } from "./formatos.js";
 import { PartidaDoTorneio } from "./partidaDoTorneio.js";
-import type { EstadoDoHumano, Leitura } from "./persistencia.js";
+import { apagarTorneio, lerTorneio, type Armazenamento, type EstadoDoHumano, type Leitura } from "./persistencia.js";
 
 export const AVISO_DE_SAVE_DESCARTADO = "O mini-torneio salvo estava danificado e foi descartado. Comece um novo.";
 /** Saída voluntária: os bots concluíram na hora, a pessoa vê o resultado ao voltar. */
@@ -25,6 +26,32 @@ export const AVISO_DE_SAIDA_CONCLUIDA =
  */
 export const AVISO_DE_PARTIDA_SEM_REGISTRO =
   "Esta partida foi salva sem as jogadas (versão anterior do app): ela volta do início, com o mesmo baralho.";
+
+/**
+ * O resultado da participação de quem foi ELIMINADO (fase e posição na mesa), lido do próprio torneio
+ * — nunca inventado. `null` se o humano não foi eliminado.
+ */
+export function avisoDeEliminacao(t: Torneio): string | null {
+  const fase = faseDaEliminacao(t);
+  if (fase === null) return null;
+  const mesa = caminhoDoHumano(t).find((m) => m.fase === fase && m.resultado)!;
+  const posicao = mesa.resultado!.classificacao.ordem.indexOf(ID_DO_HUMANO) + 1;
+  return `O seu último mini-torneio terminou: você foi eliminado em ${FORMATOS[t.formato].fases[fase]} (${posicao}º na sua mesa). Comece um novo quando quiser.`;
+}
+
+/**
+ * ELIMINADO NÃO CONTINUA: se o torneio salvo tem o humano eliminado, ele acabou PARA ELE — a referência
+ * de retomada sai do aparelho (o save do individual é só a retomada; não há histórico a perder) e a
+ * Home mostra UMA vez o resultado. Devolve o aviso, ou `null` se não havia eliminado. Idempotente.
+ */
+export function encerrarTorneioEliminado(arm?: Armazenamento | null): string | null {
+  const l = arm === undefined ? lerTorneio() : lerTorneio(arm);
+  if (l.tipo !== "ok") return null;
+  const aviso = avisoDeEliminacao(l.restaurado.torneio);
+  if (aviso === null) return null;
+  if (arm === undefined) apagarTorneio(); else apagarTorneio(arm);
+  return aviso;
+}
 
 export type TelaInicial =
   | { t: "escolha" }
@@ -60,6 +87,9 @@ export function prepararRetomada(l: Leitura | null): Inicio {
     return { ...nada, torneio: null, tela: { t: "escolha" }, aviso: AVISO_DE_SAVE_DESCARTADO, efeito: "apagar" };
   }
   const r = l.restaurado;
+  // Eliminado não volta a jogar nem por uma referência antiga: o resultado, e a escolha de um novo.
+  const eliminado = avisoDeEliminacao(r.torneio);
+  if (eliminado !== null) return { ...nada, torneio: null, tela: { t: "escolha" }, aviso: eliminado, efeito: "apagar" };
   if (r.pendente) {
     // INTERRUPÇÃO INVOLUNTÁRIA: a partida volta EXATAMENTE onde estava (refeita pelo motor, jogada a
     // jogada). Sem registro válido, volta do início dela — o único estado válido que sobrou.

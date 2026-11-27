@@ -5,7 +5,7 @@
 import { describe, it, expect } from "vitest";
 import { jogarMesaDeBots } from "./simulacao.js";
 import {
-  avancarFase, caminhoDoHumano, criarTorneio, nomesDaMesa, registrarResultado, situacao, mesasDaFase, campeao, type Torneio,
+  avancarFase, caminhoDoHumano, criarTorneio, faseDaEliminacao, nomesDaMesa, registrarResultado, situacao, mesasDaFase, campeao, type Torneio,
 } from "./orquestrador.js";
 import {
   apagarTorneio, CHAVE_DO_TORNEIO, gravarTorneio, haTorneioParaContinuar, lerTorneio, paraSalvar, restaurar,
@@ -198,7 +198,8 @@ describe("continuar torneio", () => {
     // ...a não ser que a pessoa ainda não tenha visto o resultado da final (saiu durante ela)
     const minha = caminhoDoHumano(t).pop()!; // a última mesa do humano (a final, se chegou lá)
     gravarTorneio(t, { aVer: minha.id, porBots: true }, arm);
-    expect(haTorneioParaContinuar(arm)).toBe(true);
+    // ...e só se ele não foi ELIMINADO (27/11/2026): eliminado não tem "Continuar", nem com resultado a ver
+    expect(haTorneioParaContinuar(arm)).toBe(faseDaEliminacao(t) === null);
     apagarTorneio(arm);
     expect(lerTorneio(arm).tipo).toBe("vazio");
     expect(mesasDaFase(t, 2)).toHaveLength(1);

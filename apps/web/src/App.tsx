@@ -3,6 +3,7 @@ import { useKingGame } from "./game/useKingGame.js";
 import { Home, preparoDoConvite, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
 import type { Avatar } from "./ui/avatares.js";
 import { haTorneioParaContinuar } from "./torneio/persistencia.js";
+import { encerrarTorneioEliminado } from "./torneio/retomada.js";
 import "./torneio/home.css";
 import { Mesa } from "./ui/Mesa.js";
 import { AudioPanel } from "./ui/AudioPanel.js";
@@ -132,8 +133,19 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
 
   // O "CONTINUAR MINI-TORNEIO" NÃO TEM PRAZO (decisão do dono, 27/11/2026 — o torneio com um humano
   // e bots espera dias ou semanas). Nada roda na Home para isso: o botão é lido a cada render.
+  // ELIMINADO NÃO CONTINUA (27/11/2026): ao chegar à Home com um torneio salvo em que o humano foi
+  // eliminado, a referência de retomada sai e o resultado da participação aparece UMA vez — recarregar
+  // não traz nem o botão nem o aviso de volta.
+  const [avisoDoTorneio, setAvisoDoTorneio] = useState<string | null>(null);
+  useEffect(() => {
+    if (torneioAberto) return;
+    const aviso = encerrarTorneioEliminado();
+    if (aviso) setAvisoDoTorneio(aviso);
+  }, [torneioAberto]);
+
   const torneio: TorneioDaHome = {
-    onAbrir: (avatar) => setTorneioAberto({ continuar: false, avatar }),
+    onAbrir: (avatar) => { setAvisoDoTorneio(null); setTorneioAberto({ continuar: false, avatar }); },
+    aviso: avisoDoTorneio,
     // Lido a cada render da Home: é um JSON pequeno, e a resposta muda quando um torneio termina.
     podeContinuar: haTorneioParaContinuar(),
     onContinuar: () => setTorneioAberto({ continuar: true }),

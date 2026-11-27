@@ -31,7 +31,7 @@ import { AVATARES, type Avatar } from "../ui/avatares.js";
 import { ehFormato, type FormatoId } from "./formatos.js";
 import type { FatosDaMesa } from "./desempate.js";
 import {
-  criarTorneio, avancarFase, campeao, registrarResultado, mesaPorId, mesasDaFase, faseAtual, temHumano,
+  criarTorneio, avancarFase, campeao, faseDaEliminacao, registrarResultado, mesaPorId, mesasDaFase, faseAtual, temHumano,
   type Torneio,
 } from "./orquestrador.js";
 import { MAXIMO_DE_ACOES } from "./partidaDoTorneio.js";
@@ -220,9 +220,17 @@ export function apagarTorneio(arm: Armazenamento | null = armazenamentoPadrao())
  * A Home pergunta só isto: existe um torneio para continuar? Um save corrompido responde "não"
  * aqui — o aviso de descarte aparece quando a pessoa abre o torneio, não na Home. Um torneio
  * ENCERRADO só se oferece se a pessoa ainda não viu o próprio resultado (saiu durante a final).
+ *
+ * ELIMINADO NÃO CONTINUA (decisão do dono, 27/11/2026). Antes, só o campeão encerrava o torneio:
+ * com o humano eliminado e a chave ainda aberta (as fases seguintes, de bots, só rodam se ele pedir),
+ * o "Continuar" ficava na Home para sempre. Agora, eliminado em qualquer fase = o torneio acabou PARA
+ * ELE: nenhuma mesa a jogar, nenhum botão de continuação (o resultado é mostrado e a referência sai —
+ * ver `encerrarTorneioEliminado` em `retomada.ts`).
  */
 export function haTorneioParaContinuar(arm: Armazenamento | null = armazenamentoPadrao()): boolean {
   const l = lerTorneio(arm);
   if (l.tipo !== "ok") return false;
-  return campeao(l.restaurado.torneio) === null || l.restaurado.aVer !== null;
+  const t = l.restaurado.torneio;
+  if (faseDaEliminacao(t) !== null) return false;
+  return campeao(t) === null || l.restaurado.aVer !== null;
 }

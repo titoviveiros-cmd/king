@@ -134,10 +134,7 @@ test("mini-torneio: seleção → partida → classificação → avanço/elimin
     await expect(page.locator(".tn-meu-caminho")).toHaveCount(2);
   } else {
     await expect(page.getByRole("status")).toContainText(/Terminou em [34]º/);
-    // retomada no estado de eliminado
-    await page.reload();
-    await tocar(page, /Continuar mini-torneio/);
-    await expect(page.locator(".tn-eliminado")).toBeVisible({ timeout: 20_000 });
+    // ainda na sessão, o eliminado pode ver o resto da chave (só leitura, sem jogar)
     await tocar(page, "Ver quem será o campeão");
     await expect(page.locator(".tn-fim")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("heading", { name: /Campeão:/ })).toBeVisible();
@@ -346,18 +343,15 @@ test("ELIMINAÇÃO nas mesas iniciais: retomada no estado de eliminado, novo min
   await semGrafiaAntiga(page, "eliminação");
   await foto(page, info, "16-eliminado");
 
+  // ELIMINADO NÃO CONTINUA (27/11/2026): recarregar = Home sem "Continuar", com o resultado uma vez
   await page.reload();
-  await tocar(page, "↩ Continuar mini-torneio");
-  await expect(page.locator(".tn-eliminado")).toBeVisible({ timeout: 20_000 });
-
-  // ── "Novo mini-torneio": o salvo sai e a escolha volta limpa ──
-  await tocar(page, "Novo mini-torneio");
-  await expect(page.getByRole("heading", { name: "Escolha o seu torneio" })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem("king:torneio"))).toBeNull();
-  await tocar(page, "← Início");
   await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Continuar mini-torneio/ })).toHaveCount(0);
+  await expect(page.locator(".tn-prazo")).toContainText("você foi eliminado em Mesas iniciais");
+  // ── um torneio NOVO depois da eliminação: a escolha volta limpa, nada salvo do anterior ──
+  expect(await page.evaluate(() => localStorage.getItem("king:torneio"))).toBeNull();
   await abrirMiniTorneio(page);
+  await expect(page.getByRole("heading", { name: "Escolha o seu torneio" })).toBeVisible();
   await expect(page.locator(".tn-formato")).toHaveCount(2);
 });
 

@@ -234,6 +234,15 @@ export default function ModoTorneio({
         const t2 = concluirNaSaida(t, jogo);
         humano.current = { aVer: jogo.mesaId, porBots: !jaTerminada };
         confirmar(t2);
+        // ELIMINADO pela conclusão dos bots: o torneio acabou para ele — o resultado aparece AGORA
+        // (a Home não terá "Continuar" para mostrá-lo depois). Daqui: eliminação, ou um novo torneio.
+        if (faseDaEliminacao(t2) !== null) {
+          setSaidaSobre(null);
+          setAviso(AVISO_DE_SAIDA_CONCLUIDA);
+          g.goHome();
+          setTela({ t: "classificacao", mesaId: jogo.mesaId });
+          return;
+        }
       } catch { /* o save segue com a partida pendente: a abertura seguinte conclui */ }
     }
     setSaidaSobre(null);

@@ -200,6 +200,18 @@ describe("SAÍDA VOLUNTÁRIA: os bots concluem, o resultado entra uma vez", () =
     const t2 = concluirNaSaida(t, p);
     expect(mesaPorId(t2, mesa.id)!.resultado!.fatos).toEqual(esperado);
     expect(concluirNaSaida(t2, p)).toBe(t2); // de novo: nada duplica
+    // (nesta semente os bots, jogando por ele, o eliminam: eliminado não volta — o resultado e um novo)
+    expect(faseDaEliminacao(t2)).toBe(0);
+    const arm = memoria();
+    gravarTorneio(t2, { aVer: mesa.id, porBots: true }, arm);
+    expect(prepararRetomada(lerTorneio(arm))).toMatchObject({ torneio: null, tela: { t: "escolha" }, efeito: "apagar" });
+  });
+
+  it("classificado: resultado visto primeiro na volta, com o aviso; a próxima mesa NÃO começa", () => {
+    const t = ateAVezDoHumano(criarTorneio("mini16", SEMENTES_DO_E2E.mini16.vitoria, AVATAR_DO_E2E, { qa: true, maoInicial: MAO_DO_E2E }));
+    const mesa = minhaMesa(t);
+    const t2 = concluirNaSaida(t, new PartidaDoTorneio(t, mesa));
+    expect(faseDaEliminacao(t2)).toBeNull();
     const arm = memoria();
     gravarTorneio(t2, { aVer: mesa.id, porBots: true }, arm);
     const inicio = prepararRetomada(lerTorneio(arm));
