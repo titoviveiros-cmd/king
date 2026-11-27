@@ -179,7 +179,7 @@ describe("o botão 🏆 Chave na Mesa", () => {
     expect(onClick).toBe("() => { sfxTap(); onConsultarChave(); }");
   });
 
-  it("só o torneio online liga a consulta: nenhum outro chamador da Mesa passa a prop", () => {
+  it("só os mini-torneios (online e solo) ligam a consulta: nenhum outro chamador da Mesa passa a prop", () => {
     const raiz = fileURLToPath(new URL("../../", import.meta.url));
     const usam: string[] = [];
     const varrer = (dir: string) => {
@@ -190,7 +190,7 @@ describe("o botão 🏆 Chave na Mesa", () => {
       }
     };
     varrer(raiz);
-    expect(usam.sort()).toEqual(["Mesa.tsx", "MesaDoTorneioOnline.tsx", "ModoTorneioOnline.tsx"]);
+    expect(usam.sort()).toEqual(["Mesa.tsx", "MesaDoTorneioOnline.tsx", "ModoTorneio.tsx", "ModoTorneioOnline.tsx"]);
   });
 });
 
