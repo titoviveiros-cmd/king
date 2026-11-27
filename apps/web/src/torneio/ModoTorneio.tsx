@@ -30,6 +30,7 @@ import { PartidaDoTorneio } from "./partidaDoTorneio.js";
 import { qaDaUrl, sementeNova } from "./qa.js";
 import { Celebracao } from "./Celebracao.js";
 import { nomeDaMesa } from "./Chave.js";
+import { ConsultaDaChave } from "./ConsultaDaChave.js";
 import {
   TelaApresentacao, TelaAvanco, TelaChave, TelaClassificacao, TelaConfronto, TelaEliminado, TelaEscolha, TelaFim,
   TelaPreparando,
@@ -226,7 +227,28 @@ export default function ModoTorneio({
     setTela({ t: "confronto" });
   }, [g]);
 
-  useBotaoVoltar(tela.t === "partida", sairDaPartida);
+  // ── a CONSULTA DA CHAVE durante a partida (🏆 Chave da Mesa) ──
+  // Guarda a TELA (o objeto) sobre a qual a consulta foi aberta: qualquer troca de tela — fim da
+  // partida, "Recomeçar", sair, prazo vencido — cria um objeto novo e a consulta deixa de valer
+  // sozinha, sem efeito nem estado para limpar. Abrir e fechar não toca em `tela`, no torneio, no
+  // save nem no relógio de presença: é só um painel por cima da Mesa, que segue montada.
+  const [consultaSobre, setConsultaSobre] = useState<Tela | null>(null);
+  const consultaAberta = tela.t === "partida" && consultaSobre === tela;
+  const fecharConsulta = useCallback(() => setConsultaSobre(null), []);
+
+  // O VOLTAR do aparelho com a consulta aberta FECHA A CONSULTA — não sai da partida (o mesmo
+  // contrato da MesaDoTorneioOnline). O `popstate` já consumiu a entrada da Mesa no histórico: ela é
+  // reposta, para o próximo VOLTAR continuar valendo para a Mesa (e a limpeza do `useBotaoVoltar`
+  // seguir achando a dela).
+  const aoVoltarDoAparelho = useCallback(() => {
+    if (consultaAberta) {
+      window.history.pushState({ king: "mesa" }, "");
+      fecharConsulta();
+      return;
+    }
+    sairDaPartida();
+  }, [consultaAberta, fecharConsulta, sairDaPartida]);
+  useBotaoVoltar(tela.t === "partida", aoVoltarDoAparelho);
 
   // O piloto de teste lê a partida do humano de AGORA — e só enquanto ela está na tela.
   const jogoDoPiloto = useRef<PartidaDoTorneio | null>(null);
@@ -283,21 +305,31 @@ export default function ModoTorneio({
   // ─────────────────────────── render ───────────────────────────
   if (tela.t === "partida") {
     if (!jogo || fimDaPartida) return <div className="tn" aria-busy="true" />;
+    // O painel da chave é IRMÃO da Mesa, depois dela no mesmo fragmento (sempre presente): abrir e
+    // fechar não muda a posição da Mesa, então o React não a desmonta — mão, placar, vez e relógio
+    // seguem exatamente onde estavam.
+    const partida = tela;
     return (
-      <Mesa
-        game={jogo}
-        reviewing={g.reviewing}
-        shake={g.shake}
-        castigo={g.castigo}
-        onPlay={g.playCard}
-        onChooseTrump={g.chooseTrump}
-        onAdvance={g.advanceHand}
-        onHome={sairDaPartida}
-        // "Recomeçar" no placar entre mãos: a MESMA mesa, a mesma semente, do início.
-        onRestart={jogar}
-        onOpenAudio={onOpenAudio}
-        suspender={g.suspender}
-      />
+      <>
+        <Mesa
+          game={jogo}
+          reviewing={g.reviewing}
+          shake={g.shake}
+          castigo={g.castigo}
+          onPlay={g.playCard}
+          onChooseTrump={g.chooseTrump}
+          onAdvance={g.advanceHand}
+          onHome={sairDaPartida}
+          // "Recomeçar" no placar entre mãos: a MESMA mesa, a mesma semente, do início.
+          onRestart={jogar}
+          onOpenAudio={onOpenAudio}
+          suspender={g.suspender}
+          onConsultarChave={torneio ? () => setConsultaSobre(partida) : undefined}
+        />
+        {consultaAberta && torneio && (
+          <ConsultaDaChave torneio={torneio} atual={partida.mesaId} onFechar={fecharConsulta} />
+        )}
+      </>
     );
   }
 

@@ -18,7 +18,11 @@ export function nomeDaMesa(t: Torneio, m: Pick<MesaDoTorneio, "fase" | "indice">
   return `${f.fases[m.fase]} ${m.indice + 1}`;
 }
 
-export function Chave({ torneio: t }: { torneio: Torneio }) {
+export function Chave({ torneio: t, atual = null }: {
+  torneio: Torneio;
+  /** A mesa que a pessoa está jogando AGORA (na consulta durante a partida), em destaque. */
+  atual?: string | null;
+}) {
   const f = FORMATOS[t.formato];
   return (
     <div className="tn-chave" role="region" aria-label={`Chave ${f.doNome}`} tabIndex={0}>
@@ -32,7 +36,7 @@ export function Chave({ torneio: t }: { torneio: Torneio }) {
               {Array.from({ length: vagas }, (_, i) => {
                 const m = mesas.find((x) => x.indice === i);
                 return m
-                  ? <CartaoDaMesa key={i} torneio={t} mesa={m} />
+                  ? <CartaoDaMesa key={i} torneio={t} mesa={m} agora={m.id === atual} />
                   : (
                     <div key={i} className="tn-mesa tn-mesa-vaga" aria-label={`${nomeDaMesa(t, { fase, indice: i })}: a definir`}>
                       <span className="tn-mesa-nome">{nomeDaMesa(t, { fase, indice: i })}</span>
@@ -48,13 +52,17 @@ export function Chave({ torneio: t }: { torneio: Torneio }) {
   );
 }
 
-function CartaoDaMesa({ torneio: t, mesa: m }: { torneio: Torneio; mesa: MesaDoTorneio }) {
+function CartaoDaMesa({ torneio: t, mesa: m, agora = false }: { torneio: Torneio; mesa: MesaDoTorneio; agora?: boolean }) {
   const minha = temHumano(m);
   // Com resultado, a ordem é a da classificação (com desempate); sem, a dos assentos.
   const ordem = m.resultado ? m.resultado.classificacao.ordem : m.assentos;
   const pontosDe = (id: number) => (m.resultado ? m.resultado.fatos.pontos[m.assentos.indexOf(id)] : null);
   return (
-    <div className={`tn-mesa ${minha ? "tn-meu-caminho" : ""}`} aria-label={`${nomeDaMesa(t, m)}${minha ? " — a sua mesa" : ""}`}>
+    <div
+      className={`tn-mesa ${minha ? "tn-meu-caminho" : ""} ${agora ? "tn-mesa-agora" : ""}`}
+      aria-current={agora ? "true" : undefined}
+      aria-label={`${nomeDaMesa(t, m)}${agora ? " — a mesa em que você está jogando" : minha ? " — a sua mesa" : ""}`}
+    >
       <span className="tn-mesa-nome">{nomeDaMesa(t, m)}{!m.resultado && <em> · a jogar</em>}</span>
       <ol className="tn-mesa-lista">
         {ordem.map((id, pos) => {
