@@ -885,6 +885,11 @@ export class KingRoom extends Room<{
    * por quem não vai pensar. E os dois passam pelo MESMO caminho de uma jogada humana, com a
    * mesma visão redigida — não existe bot privilegiado.
    */
+  /** A cortesia do bot: a do TORNEIO nas mesas de torneio (a menor das duas), a de sempre nas outras. */
+  #cortesiaDoBot(): number {
+    return this.#torneio ? Math.min(TEMPOS.cortesiaDoBot, TEMPOS.cortesiaDoBotNoTorneio) : TEMPOS.cortesiaDoBot;
+  }
+
   #assistido(seat: Seat): boolean {
     const a = this.state.seats[seat];
     return a.bot || (a.assisted && !a.connected);
@@ -921,7 +926,7 @@ export class KingRoom extends Room<{
 
     if (h.awaitingTrumpFrom !== null) {
       const seat = h.awaitingTrumpFrom;
-      const base = this.#assistido(seat) ? TEMPOS.cortesiaDoBot : TEMPOS.trunfo;
+      const base = this.#assistido(seat) ? this.#cortesiaDoBot() : TEMPOS.trunfo;
       return { tipo: "TRUMP", seat, prazo: base + respiro };
     }
     if (h.handScores !== null) {
@@ -939,7 +944,7 @@ export class KingRoom extends Room<{
     }
     if (h.turn === null) return null;
     const seat = h.turn;
-    if (this.#assistido(seat)) return { tipo: "PLAY", seat, prazo: TEMPOS.cortesiaDoBot + respiro };
+    if (this.#assistido(seat)) return { tipo: "PLAY", seat, prazo: this.#cortesiaDoBot() + respiro };
     // primeira jogada da mão: 13 cartas novas e um contrato novo para ler
     const primeira = h.completedTricks.length === 0 && h.currentTrick.length === 0;
     /**
