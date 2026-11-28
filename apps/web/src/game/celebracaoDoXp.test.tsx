@@ -29,14 +29,14 @@ const CONTA_A = "11111111-1111-4111-8111-111111111111";
 const CONTA_B = "22222222-2222-4222-8222-222222222222";
 const prog = (o: Partial<ProgressoDoJogador> = {}): ProgressoDoJogador =>
   ({ xpTotal: 370, nivel: 3, xpNoNivel: 120, xpDoNivel: 200, playerId: CONTA_A, ...o });
-const xp = (delta: number, p: ProgressoDoJogador | null = prog(), posicao = 1): XpDaPartida =>
-  ({ credito: { xpDelta: delta, posicao }, progresso: p });
+const xp = (delta: number, p: ProgressoDoJogador | null = prog(), posicao = 1, ultimoLancamento: boolean | null = true): XpDaPartida =>
+  ({ credito: { xpDelta: delta, posicao }, progresso: p, ultimoLancamento });
 
 describe("o resultado vem do crédito oficial (v2), nunca da diferença do saldo", () => {
   it("sem subida: o ganho cabe no nível atual — ponto de partida exato", () => {
     expect(resultadoDaPartida(xp(100), PARTIDA)).toEqual({
       referencia: `partida:${PARTIDA}`, conta: CONTA_A, xpGanho: 100, nivelAntes: 3, nivelDepois: 3,
-      xpNoNivelAntes: 20, xpNoNivel: 120, xpDoNivel: 200, xpTotal: 370,
+      xpNoNivelAntes: 20, xpNoNivel: 120, xpDoNivel: 200, xpTotal: 370, atribuicao: "partida",
     });
   });
   it("com subida: o ganho passou do acumulado no nível — UMA subida (v2 credita ≤150, nível custa ≥100)", () => {
@@ -57,11 +57,13 @@ describe("o resultado vem do crédito oficial (v2), nunca da diferença do saldo
   it("CAMINHO OFICIAL: leitor real sobre xp_eventos + meu_progresso → o mesmo resultado", async () => {
     const leitor = criarLeitorDeProgresso(async () => ({
       meuProgresso: async () => ({ data: { xp_total: 370, nivel: 3, xp_no_nivel: 120, xp_do_nivel: 200, player_id: CONTA_A }, error: null }),
-      creditoDaPartida: async (id: string) => ({ data: id === PARTIDA ? { xp_delta: 100, posicao: 2 } : null, error: null }),
+      creditoDaPartida: async (id: string) => ({ data: id === PARTIDA ? { xp_delta: 100, posicao: 2, id: 41 } : null, error: null }),
+      lancamentosDepois: async () => ({ data: [], error: null }),
     }) as never);
     const r = await buscarXpDaPartida(leitor, PARTIDA, { cancelado: () => false, esperas: [0] });
-    expect(r?.credito).toMatchObject({ xpDelta: 100, posicao: 2 });
-    expect(resultadoDaPartida(r, PARTIDA)).toMatchObject({ xpGanho: 100, nivelDepois: 3, xpNoNivelAntes: 20 });
+    expect(r?.credito).toMatchObject({ xpDelta: 100, posicao: 2, lancamento: 41 });
+    expect(r?.ultimoLancamento).toBe(true);
+    expect(resultadoDaPartida(r, PARTIDA)).toMatchObject({ xpGanho: 100, nivelDepois: 3, xpNoNivelAntes: 20, atribuicao: "partida" });
     // partida sem lançamento: nenhuma celebração (e nenhum zero inventado)
     expect(await buscarXpDaPartida(leitor, "44444444-4444-4444-8444-444444444444", { cancelado: () => false, esperas: [0] })).toBeNull();
   });

@@ -11,7 +11,7 @@ import "./demoDoXp.css";
 
 const BASE: ResultadoDoXp = {
   referencia: "simulacao", conta: "simulacao", xpGanho: 115, nivelAntes: 3, nivelDepois: 3,
-  xpNoNivelAntes: 40, xpNoNivel: 155, xpDoNivel: 200, xpTotal: 405,
+  xpNoNivelAntes: 40, xpNoNivel: 155, xpDoNivel: 200, xpTotal: 405, atribuicao: "partida",
 };
 const CENAS: { rotulo: string; r: ResultadoDoXp; painel: boolean }[] = [
   { rotulo: "Ganho sem subir de nível", r: BASE, painel: false },

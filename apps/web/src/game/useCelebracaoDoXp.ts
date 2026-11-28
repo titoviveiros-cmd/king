@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { marcarCelebrados } from "../auth/cosmeticos.js";
 import type { ProgressoDoJogador, LeitorDeProgresso } from "../auth/progresso.js";
 import {
-  desbloqueiosDaSubida, esquecerPendente, lembrarPendente, pendentes, reservarCelebracao, resultadoDaPartida, subiuDeNivel,
+  desbloqueiosDaSubida, esquecerPendente, lembrarPendente, pendentes, reservarCelebracaoComTrava, resultadoDaPartida, subiuDeNivel,
   type ResultadoDoXp,
 } from "./celebracaoDoXp.js";
 import { buscarXpDaPartida, type FaseDoXp, type XpDaPartida } from "./xpDaPartida.js";
@@ -44,12 +44,16 @@ export function useCelebracaoDoXp(xp: XpDaPartida | null, matchId: string | unde
   useEffect(() => {
     if (!resultado || decidido.current === resultado.referencia) return;
     decidido.current = resultado.referencia;
-    if (!reservarCelebracao(resultado.conta, resultado.referencia)) return;
-    setAnimar(true);
-    if (subiuDeNivel(resultado)) {
-      marcarItensDaSubida(resultado);
-      setSubidaAberta(true);
-    }
+    let vivo = true;
+    void reservarCelebracaoComTrava(resultado.conta, resultado.referencia).then((minha) => {
+      if (!vivo || !minha) return;
+      setAnimar(true);
+      if (subiuDeNivel(resultado)) {
+        marcarItensDaSubida(resultado);
+        setSubidaAberta(true);
+      }
+    });
+    return () => { vivo = false; };
   }, [resultado]);
 
   return {
@@ -68,7 +72,8 @@ export function useCelebracaoDoXp(xp: XpDaPartida | null, matchId: string | unde
  * UMA (a mais recente com crédito não celebrado). Uma leitura por pendência, por visita à Home.
  */
 export function useXpQueChegouDepois(
-  leitor: Pick<LeitorDeProgresso, "creditoDaPartida" | "meuProgresso"> | null, progresso: ProgressoDoJogador | null, ativo: boolean,
+  leitor: (Pick<LeitorDeProgresso, "creditoDaPartida" | "meuProgresso"> & Partial<Pick<LeitorDeProgresso, "houveLancamentoDepois">>) | null,
+  progresso: ProgressoDoJogador | null, ativo: boolean,
 ): { resultado: ResultadoDoXp | null; fechar: () => void } {
   const [resultado, setResultado] = useState<ResultadoDoXp | null>(null);
   useEffect(() => {
@@ -83,12 +88,13 @@ export function useXpQueChegouDepois(
         if (cancelado) return;
         if (!r) continue; // segue pendente (crédito ainda não chegou, ou é de outra conta)
         esquecerPendente(matchId);
+        // A atribuição segue a ordem oficial (resultadoDaPartida): sem lançamento posterior, a subida é
+        // desta partida; com outro crédito depois, mostra-se a conta como está, sem "A → B".
         const res = resultadoDaPartida(r, matchId);
-        if (res && reservarCelebracao(res.conta, res.referencia)) {
-          // DEPOIS, o progresso de agora pode já somar outras partidas: a quantidade ganha é exata, mas
-          // atribuir uma subida de nível a ESTA partida não seria seguro — mostra o nível atual, sem
-          // "A → B" (os itens liberados, se houver, a vitrine da Home já celebra pelo nível).
-          setResultado({ ...res, nivelAntes: res.nivelDepois, xpNoNivelAntes: null });
+        if (res && await reservarCelebracaoComTrava(res.conta, res.referencia)) {
+          if (cancelado) return;
+          if (subiuDeNivel(res)) marcarItensDaSubida(res);
+          setResultado(res);
           return;
         }
       }

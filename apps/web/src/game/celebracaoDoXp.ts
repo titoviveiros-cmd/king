@@ -15,8 +15,9 @@
 //     não é inventado);
 //   • o torneio (política proporcional, até 500 XP) pode subir VÁRIOS níveis: o nível anterior tem de
 //     vir do dado oficial do crédito (`nivelAntes`), nunca deduzido aqui.
-// LIMITAÇÃO DECLARADA: se OUTRO crédito da mesma conta cair entre este crédito e a releitura do
-// progresso, a subida pode ser atribuída a esta partida. A quantidade ganha continua exata.
+// CRÉDITOS QUASE SIMULTÂNEOS (corrigido em 28/11/2026): a subida só é atribuída a ESTA partida quando o
+// banco confirma, DEPOIS da releitura do progresso, que não há lançamento posterior desta conta (ordem
+// oficial = `xp_eventos.id`). Senão, o ganho é exato e o nível/barra são os da conta agora (`atribuicao: "conta"`).
 //
 // UMA VEZ POR LANÇAMENTO, POR CONTA, NESTE APARELHO: marcado no instante em que aparece. Recarregar,
 // reconectar, fechar o app, reenviar o mesmo evento, trocar de tela ou abrir outra aba não repete.
@@ -42,6 +43,12 @@ export interface ResultadoDoXp {
   xpNoNivel: number;
   xpDoNivel: number;
   xpTotal: number;
+  /**
+   * "partida" = a evolução é DESTA partida (o progresso relido termina neste lançamento); "conta" = há
+   * (ou pode haver) outro crédito depois: mostra-se o ganho e o estado ATUAL da conta, sem atribuir
+   * subida nem ponto de partida a esta partida.
+   */
+  atribuicao: "partida" | "conta";
 }
 
 export const subiuDeNivel = (r: ResultadoDoXp): boolean => r.nivelDepois > r.nivelAntes;
@@ -65,12 +72,17 @@ export function resultadoDaPartida(xp: XpDaPartida | null, matchId: string | und
   if (!xp || !p || !matchId || !p.playerId || ganho <= 0 || ganho > XP_MAXIMO_DA_PARTIDA) return null;
   if (!coerente(p)) return null;
   const base = { referencia: `partida:${matchId.toLowerCase()}`, conta: p.playerId, xpGanho: ganho, xpNoNivel: p.xpNoNivel, xpDoNivel: p.xpDoNivel, xpTotal: p.xpTotal };
+  // SEM ATRIBUIÇÃO INEQUÍVOCA (outro crédito depois deste, ou não se sabe): o ganho é exato; o nível e
+  // a barra são os da conta AGORA, sem "A → B" e sem ponto de partida atribuídos a esta partida.
+  if (xp.ultimoLancamento !== true) {
+    return { ...base, nivelAntes: p.nivel, nivelDepois: p.nivel, xpNoNivelAntes: null, atribuicao: "conta" };
+  }
   if (ganho <= p.xpNoNivel) {
-    return { ...base, nivelAntes: p.nivel, nivelDepois: p.nivel, xpNoNivelAntes: p.xpNoNivel - ganho };
+    return { ...base, nivelAntes: p.nivel, nivelDepois: p.nivel, xpNoNivelAntes: p.xpNoNivel - ganho, atribuicao: "partida" };
   }
   // O ganho passou do que existe no nível atual: houve UMA subida (v2: no máximo uma).
   if (p.nivel < 2) return null; // incoerente (nível 1 não tem nível anterior)
-  return { ...base, nivelAntes: p.nivel - 1, nivelDepois: p.nivel, xpNoNivelAntes: null };
+  return { ...base, nivelAntes: p.nivel - 1, nivelDepois: p.nivel, xpNoNivelAntes: null, atribuicao: "partida" };
 }
 
 /**
@@ -86,7 +98,7 @@ export function resultadoDoTorneio(
     referencia: `torneio:${c.torneioId.toLowerCase()}`, conta: p.playerId, xpGanho: c.xpDelta,
     nivelAntes: c.nivelAntes, nivelDepois: p.nivel,
     xpNoNivelAntes: c.nivelAntes === p.nivel && c.xpDelta <= p.xpNoNivel ? p.xpNoNivel - c.xpDelta : null,
-    xpNoNivel: p.xpNoNivel, xpDoNivel: p.xpDoNivel, xpTotal: p.xpTotal,
+    xpNoNivel: p.xpNoNivel, xpDoNivel: p.xpDoNivel, xpTotal: p.xpTotal, atribuicao: "partida",
   };
 }
 
@@ -115,6 +127,16 @@ export function jaCelebrado(conta: string, referencia: string): boolean {
  * Reserva a celebração: devolve `true` só para QUEM marcou primeiro. Lê e grava na mesma volta do
  * laço — duas abas abertas no mesmo instante são o único caso em que as duas podem mostrar (uma vez cada).
  */
+/**
+ * A reserva sob a TRAVA DO NAVEGADOR (Web Locks): duas abas do mesmo aparelho nunca reservam o mesmo
+ * lançamento juntas. Sem a API (navegador antigo), cai na reserva simples.
+ */
+export async function reservarCelebracaoComTrava(conta: string, referencia: string): Promise<boolean> {
+  const locks = (globalThis.navigator as { locks?: { request<T>(nome: string, fn: () => T | Promise<T>): Promise<T> } } | undefined)?.locks;
+  if (!locks) return reservarCelebracao(conta, referencia);
+  try { return await locks.request("king:xp:celebracao", () => reservarCelebracao(conta, referencia)); } catch { return reservarCelebracao(conta, referencia); }
+}
+
 export function reservarCelebracao(conta: string, referencia: string): boolean {
   try {
     const todos = lerCelebrados();

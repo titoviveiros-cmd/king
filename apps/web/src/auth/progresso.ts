@@ -45,6 +45,8 @@ export interface SequenciaDoJogador {
 export interface CreditoDaPartida {
   xpDelta: number;
   posicao: number;
+  /** O `id` do lançamento em `xp_eventos` (sequencial: a ordem de confirmação). Ausente = não lido. */
+  lancamento?: number;
   /**
    * PENALIDADE DO REI (Entrega C): as parcelas do XP, COMO O BANCO AS GRAVOU (`xp_composicao`) —
    * só em partida creditada pela regra 2, e só se baterem com o crédito. Ausente (regra 1, banco sem
@@ -89,7 +91,12 @@ export interface LinhaDoMeuProgresso {
 /** O que a leitura precisa do banco. Duas consultas, nenhuma escrita. */
 export interface PortaDeProgresso {
   meuProgresso(): Resposta<LinhaDoMeuProgresso>;
-  creditoDaPartida(partidaId: string): Resposta<{ xp_delta: number; posicao: number }>;
+  creditoDaPartida(partidaId: string): Resposta<{ xp_delta: number; posicao: number; id?: number }>;
+  /**
+   * A ORDEM OFICIAL DOS LANÇAMENTOS (28/11/2026): algum lançamento DESTA conta (RLS) confirmado depois
+   * do lançamento `id`? Opcional: sem ela, a tela não atribui subida de nível a uma partida.
+   */
+  lancamentosDepois?(id: number): Resposta<{ id: number }[]>;
   /**
    * PENALIDADE DO REI (Entrega C): a composição do XP desta partida. Opcional: a porta de quem não a
    * tem (teste, publicação antiga) continua valendo, e o crédito sai sem composição.
@@ -175,6 +182,7 @@ export function criarLeitorDeProgresso(porta: () => Promise<PortaDeProgresso | n
         const { data, error } = await p.creditoDaPartida(matchId);
         if (error || !data || !inteiro(data.xp_delta) || !inteiro(data.posicao)) return null;
         const credito: CreditoDaPartida = { xpDelta: data.xp_delta, posicao: data.posicao };
+        if (Number.isSafeInteger(data.id) && (data.id as number) > 0) credito.lancamento = data.id as number;
         // A composição é um DETALHE do crédito: falhar em lê-la nunca derruba o crédito confirmado.
         try {
           const c = p.composicaoDaPartida ? await p.composicaoDaPartida(matchId) : null;
@@ -184,6 +192,23 @@ export function criarLeitorDeProgresso(porta: () => Promise<PortaDeProgresso | n
           // banco sem a tabela (migração não aplicada), rede: sem composição, e só
         }
         return credito;
+      } catch {
+        return null;
+      }
+    },
+
+    /**
+     * HOUVE LANÇAMENTO DESTA CONTA DEPOIS DO `id`? `true`/`false` só com resposta limpa do banco;
+     * `null` = não se sabe (sem sessão, porta antiga, erro) — e quem chama trata como "não se sabe".
+     */
+    async houveLancamentoDepois(id: number): Promise<boolean | null> {
+      if (!Number.isSafeInteger(id) || id <= 0 || !temSessao()) return null;
+      try {
+        const p = await porta();
+        if (!p?.lancamentosDepois) return null;
+        const { data, error } = await p.lancamentosDepois(id);
+        if (error || !Array.isArray(data)) return null;
+        return data.length > 0;
       } catch {
         return null;
       }
@@ -231,7 +256,9 @@ export function leitorDeProgressoConfigurado(): LeitorDeProgresso | null {
       // colunas de sempre e a sequência simplesmente não aparece. A ordem do rollout não importa.
       meuProgresso: async () => await c.from("meu_progresso").select("*").maybeSingle<LinhaDoMeuProgresso>(),
       creditoDaPartida: async (partidaId) =>
-        await c.from("xp_eventos").select("xp_delta, posicao").eq("partida_id", partidaId).maybeSingle(),
+        await c.from("xp_eventos").select("xp_delta, posicao, id").eq("partida_id", partidaId).maybeSingle(),
+      // A ORDEM: o RLS (`xp_eventos_leio_os_meus`) limita às linhas DESTA conta; `id` é sequencial.
+      lancamentosDepois: async (id) => await c.from("xp_eventos").select("id").gt("id", id).limit(1),
       // `*` pelo mesmo motivo de `meu_progresso`: coluna nova num banco futuro não derruba a leitura.
       // Num banco SEM a migração a tabela não existe: o erro vira "sem composição" lá em cima.
       composicaoDaPartida: async (partidaId) =>

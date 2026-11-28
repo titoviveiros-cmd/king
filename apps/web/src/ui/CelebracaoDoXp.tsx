@@ -92,7 +92,7 @@ export function XpConquistado({ r, posicao = null, onVerSubida }: {
           <button type="button" className="xpc-selo" onClick={() => { sfxTap(); onVerSubida?.(); }} disabled={!onVerSubida}>
             Nível {r.nivelAntes} → <b>Nível {r.nivelDepois}</b>
           </button>
-        ) : <span className="xpc-selo">Nível {r.nivelDepois}</span>}
+        ) : <span className="xpc-selo">Nível {r.nivelDepois}{r.atribuicao === "conta" ? " agora" : ""}</span>}
         <BarraAnimada r={r} />
         <span className="xpc-num">{r.xpNoNivel} / {r.xpDoNivel} XP · faltam {faltam(r)}</span>
       </span>
