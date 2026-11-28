@@ -19,6 +19,17 @@ import {
   type EstadoDoTorneio, type MesaLida,
 } from "./estado.js";
 import { MesaDoTorneioOnline } from "./MesaDoTorneioOnline.js";
+import { Confetes, TrofeuDoCampeao } from "../ConquistaFinal.js";
+
+/** A festa da conquista só na PRIMEIRA vez que a pessoa vê o fim DESTE torneio (recarregar não repete). */
+function primeiraVezNoFim(codigo: string): boolean {
+  try {
+    const k = `king:festa-torneio:${codigo}`;
+    if (sessionStorage.getItem(k)) return false;
+    sessionStorage.setItem(k, "1");
+    return true;
+  } catch { return false; }
+}
 import { RegraDosHumanos } from "../../ui/RegraDosHumanos.js";
 import "../torneio.css";
 import "./torneioOnline.css";
@@ -313,9 +324,32 @@ function TelaAndamento({ e, eu, designada, onAbrirMesa }: {
           ♛ Campeão: <b>{campeao?.nome ?? "—"}</b>{campeao && !campeao.humano ? " (bot)" : ""}
         </p>
       )}
-      <PodioOnline e={e} eu={eu} />
-      <ChaveOnline e={e} eu={eu} />
+      {podioOficial(e) && campeao ? (
+        // A CONQUISTA (referência aprovada em 27/11/2026): a chave ao lado da taça, da placa do campeão e
+        // do pódio OFICIAL do servidor — o mesmo desenho do mini-torneio contra bots.
+        <ConquistaOnline e={e} eu={eu} campeao={campeao} />
+      ) : (
+        <>
+          <PodioOnline e={e} eu={eu} />
+          <ChaveOnline e={e} eu={eu} />
+        </>
+      )}
     </>
+  );
+}
+
+function ConquistaOnline({ e, eu, campeao }: { e: EstadoDoTorneio; eu: number | null; campeao: NonNullable<ReturnType<typeof participante>> }) {
+  const [festa] = useState(() => primeiraVezNoFim(e.codigo));
+  return (
+    <div className="tn-conquista">
+      {festa && <Confetes />}
+      <div className="tn-conquista-chave"><ChaveOnline e={e} eu={eu} /></div>
+      <div className="tn-conquista-trofeu">
+        <TrofeuDoCampeao campeao={{ nome: campeao.nome, avatar: campeao.avatar, bot: !campeao.humano }} />
+        <p className="tn-resultado-rotulo" aria-hidden>RESULTADO FINAL</p>
+        <PodioOnline e={e} eu={eu} />
+      </div>
+    </div>
   );
 }
 

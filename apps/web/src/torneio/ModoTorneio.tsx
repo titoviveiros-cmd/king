@@ -216,6 +216,13 @@ export default function ModoTorneio({
   const consultaAberta = tela.t === "partida" && consultaSobre === tela;
   const fecharConsulta = useCallback(() => setConsultaSobre(null), []);
   const [saidaSobre, setSaidaSobre] = useState<Tela | null>(null);
+  // PAUSAR E CONTINUAR DEPOIS (27/11/2026): a Home, sem concluir nada. O registro de jogadas já está no
+  // save (gravado a cada jogada), então o "Continuar mini-torneio" refaz a MESMA mesa, sem prazo.
+  const pausar = useCallback(() => {
+    setSaidaSobre(null);
+    g.goHome();
+    onSair();
+  }, [g, onSair]);
   const saidaAberta = tela.t === "partida" && saidaSobre === tela;
   const perguntarSaida = useCallback(() => setSaidaSobre(tela), [tela]);
   const ficar = useCallback(() => setSaidaSobre(null), []);
@@ -325,6 +332,15 @@ export default function ModoTorneio({
 
   const sair = useCallback(() => { g.goHome(); onSair(); }, [g, onSair]);
 
+  // A FESTA DA CONQUISTA (confetes) só na PRIMEIRA vez que a tela final aparece: voltar da chave para
+  // ela não repete. A passada dura ~5 s; depois de 6 s a festa sai do DOM.
+  const [festejou, setFestejou] = useState(false);
+  useEffect(() => {
+    if (festejou || (tela.t !== "fim" && tela.t !== "celebracao")) return;
+    const id = setTimeout(() => setFestejou(true), 6000);
+    return () => clearTimeout(id);
+  }, [tela, festejou]);
+
   // ─────────────────────────── render ───────────────────────────
   if (tela.t === "partida") {
     if (!jogo || fimDaPartida) return <div className="tn" aria-busy="true" />;
@@ -352,7 +368,7 @@ export default function ModoTorneio({
         {consultaAberta && torneio && (
           <ConsultaDaChave torneio={torneio} atual={partida.mesaId} onFechar={fecharConsulta} />
         )}
-        {saidaAberta && <ConfirmarSaida onFicar={ficar} onSair={sairDeVez} />}
+        {saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onSair={sairDeVez} />}
       </>
     );
   }
@@ -409,7 +425,7 @@ export default function ModoTorneio({
       const p = t.participantes[c];
       return (
         <>
-          <TelaFim torneio={t} campeaoId={c} onNovo={recomecar} onChave={irParaChave} onSair={sair} />
+          <TelaFim torneio={t} campeaoId={c} onNovo={recomecar} onChave={irParaChave} onSair={sair} festa={!festejou} />
           <Celebracao
             titulo={FORMATOS[t.formato].tituloDoCampeao} frase={FORMATOS[t.formato].fraseDaVitoria} nome={p.nome} avatar={p.avatar} onFim={() => setTela({ t: "fim" })} />
         </>
@@ -418,7 +434,7 @@ export default function ModoTorneio({
     case "fim": {
       const c = campeao(t);
       if (c === null) return <TelaChave torneio={t} acao={null} onSair={sair} />;
-      return <TelaFim torneio={t} campeaoId={c} onNovo={recomecar} onChave={irParaChave} onSair={sair} />;
+      return <TelaFim torneio={t} campeaoId={c} onNovo={recomecar} onChave={irParaChave} onSair={sair} festa={!festejou} />;
     }
   }
   return null;

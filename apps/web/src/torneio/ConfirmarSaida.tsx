@@ -14,9 +14,9 @@ import { sfxTap } from "../audio/sounds.js";
 
 export const PERGUNTA_DE_SAIDA = "Sair da partida?";
 export const EXPLICACAO_DE_SAIDA =
-  "Os adversários terminam esta partida por você, pelas regras do KING, e o resultado vale para a chave. A próxima partida só começa quando você voltar.";
+  "Pausar: a partida fica salva exatamente como está e você continua depois, sem prazo. Sair: os adversários terminam esta partida por você, pelas regras do KING, e o resultado vale para a chave.";
 
-export function ConfirmarSaida({ onFicar, onSair }: { onFicar: () => void; onSair: () => void }) {
+export function ConfirmarSaida({ onFicar, onPausar, onSair }: { onFicar: () => void; onPausar?: () => void; onSair: () => void }) {
   const caixa = useRef<HTMLDivElement>(null);
   const ficar = useRef<HTMLButtonElement>(null);
   const fechar = useRef(onFicar);
@@ -58,7 +58,9 @@ export function ConfirmarSaida({ onFicar, onSair }: { onFicar: () => void; onSai
         <p id="tn-saida-texto" className="tn-consulta-aviso">{EXPLICACAO_DE_SAIDA}</p>
         <div className="tn-saida-botoes">
           <button ref={ficar} className="btn gold" onClick={() => { sfxTap(); fechar.current(); }}>Continuar jogando</button>
-          <button className="btn ghost" onClick={() => { sfxTap(); onSair(); }}>Sair</button>
+          {/* PAUSAR (27/11/2026): volta à Home SEM concluir nada — o "Continuar mini-torneio" traz a mesma mesa. */}
+          {onPausar && <button className="btn violet" onClick={() => { sfxTap(); onPausar(); }}>Pausar e continuar depois</button>}
+          <button className="btn ghost" onClick={() => { sfxTap(); onSair(); }}>Sair (os bots terminam)</button>
         </div>
       </div>
     </div>

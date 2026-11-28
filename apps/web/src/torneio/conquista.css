@@ -1,0 +1,91 @@
+/* A CONQUISTA FINAL (ConquistaFinal.tsx) — referência visual aprovada em 27/11/2026: roxo e dourado,
+   taça com brilho, faixa "CAMPEÃO", placa do campeão, pódio 2-1-3-4 (prata, ouro, bronze, roxo).
+   Deitado: a chave à esquerda, a conquista à direita. Em pé ou estreito: a conquista primeiro, a chave
+   embaixo. Nada encosta, nada corta, nada rola de lado; a festa nunca captura toque. */
+.tn-conquista{position:relative;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(8px,1.6vw,22px);
+  width:100%;min-height:0;align-items:start;}
+.tn-conquista:not(:has(.tn-conquista-chave)){grid-template-columns:minmax(0,1fr);}
+.tn-conquista-chave{min-width:0;max-height:100%;overflow:auto;overscroll-behavior:contain;border-radius:14px;
+  padding:clamp(4px,.8vh,8px);background:rgba(255,255,255,.03);border:1px solid rgba(180,150,255,.22);}
+.tn-conquista-trofeu{min-width:0;display:flex;flex-direction:column;align-items:center;gap:clamp(3px,.9vh,8px);text-align:center;}
+
+/* a taça e o brilho */
+.tn-taca{position:relative;display:grid;place-items:center;width:clamp(58px,13vh,120px);aspect-ratio:1;}
+.tn-taca::before{content:"";position:absolute;inset:-35%;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,214,90,.55) 0%,rgba(255,190,40,.18) 42%,transparent 70%);}
+.tn-taca span{position:relative;font-size:clamp(44px,10.5vh,96px);line-height:1;filter:drop-shadow(0 4px 14px rgba(255,200,60,.65));}
+.tn-faixa-campeao{margin:0;padding:.15em 1.2em;border-radius:10px;font-family:var(--disp);font-weight:900;letter-spacing:.08em;
+  font-size:clamp(.95rem,3.4vh,1.6rem);color:#ffe9a8;background:linear-gradient(180deg,#b3122e,#7c0d22);
+  border:2px solid #f4c542;box-shadow:0 6px 18px -8px #000;}
+.tn-placa-campeao{margin:0;display:flex;align-items:center;gap:.45em;max-width:100%;padding:.2em .9em;border-radius:999px;
+  background:linear-gradient(180deg,rgba(40,16,70,.95),rgba(24,8,44,.95));border:2px solid #f4c542;
+  font-family:var(--disp);font-size:clamp(1rem,3.6vh,1.7rem);color:#fff4cf;box-shadow:0 0 22px -6px rgba(244,197,66,.8);}
+.tn-placa-campeao b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tn-resultado-rotulo{margin:clamp(2px,.6vh,6px) 0 0;font-family:var(--disp);font-weight:800;letter-spacing:.12em;
+  font-size:clamp(.66rem,2.1vh,.9rem);color:var(--gold);}
+
+/* o pódio: DOM em 1-2-3-4, visual em 2-1-3-4 */
+.tn-podio4{list-style:none;margin:0;padding:0;display:flex;align-items:flex-end;justify-content:center;gap:clamp(4px,1vw,10px);width:100%;}
+.tn-degrau{flex:1 1 0;min-width:0;max-width:150px;display:flex;flex-direction:column;align-items:stretch;}
+.tn-degrau-2{order:1}.tn-degrau-1{order:2}.tn-degrau-3{order:3}.tn-degrau-4{order:4}
+.tn-degrau-quem{display:flex;flex-direction:column;align-items:center;gap:1px;padding:.25em .3em;border-radius:10px 10px 0 0;
+  background:rgba(30,12,56,.92);border:1px solid rgba(180,150,255,.3);border-bottom:0;}
+.tn-degrau-quem .tn-av{font-size:clamp(1rem,3.4vh,1.5rem);}
+.tn-degrau-nome{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--disp);font-weight:800;
+  font-size:clamp(.62rem,2.1vh,.88rem);color:var(--ink);}
+.tn-degrau-pts{font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,2vh,.85rem);color:#e9d9ff;}
+.tn-degrau-base{display:grid;place-items:center;border-radius:0 0 10px 10px;font-family:var(--disp);font-weight:900;
+  font-size:clamp(.9rem,3.4vh,1.5rem);color:#2a1300;box-shadow:inset 0 -6px 12px rgba(0,0,0,.25);}
+.tn-degrau-1 .tn-degrau-base{height:clamp(30px,10vh,74px);background:linear-gradient(180deg,#ffe38a,#f4c542 55%,#c98d12);}
+.tn-degrau-2 .tn-degrau-base{height:clamp(24px,7.5vh,56px);background:linear-gradient(180deg,#f2f4f8,#c3c8d3 55%,#8d93a1);}
+.tn-degrau-3 .tn-degrau-base{height:clamp(20px,6vh,46px);background:linear-gradient(180deg,#f3b98a,#cd7f45 55%,#8f4f22);}
+.tn-degrau-4 .tn-degrau-base{height:clamp(16px,4.6vh,36px);background:linear-gradient(180deg,#b9a2ff,#7d5cd6 55%,#4b2f96);color:#f4ecff;}
+.tn-degrau-1 .tn-degrau-quem{border-color:#f4c542;box-shadow:0 0 18px -4px rgba(244,197,66,.85);}
+.tn-degrau.tn-eu .tn-degrau-nome{color:var(--gold);}
+
+/* a mensagem: parabéns (venceu) ou o resultado da pessoa */
+.tn-faixa-msg{width:100%;max-width:560px;padding:.3em .8em;border-radius:12px;font-size:clamp(.74rem,2.4vh,1rem);
+  color:var(--ink);background:rgba(244,197,66,.08);border:1px solid rgba(244,197,66,.45);}
+.tn-faixa-msg b{color:var(--gold);}
+.tn-faixa-msg-venci{font-family:var(--disp);font-weight:800;border-width:2px;box-shadow:0 0 20px -8px rgba(244,197,66,.9);}
+.tn-conquista-acoes{margin-top:clamp(2px,.6vh,6px);flex-wrap:wrap;justify-content:center;}
+
+/* a festa: uma passada só, sem capturar toque */
+.tn-confetes{position:fixed;inset:0;z-index:3;pointer-events:none;overflow:hidden;}
+.tn-confete{position:absolute;top:-4vh;width:8px;height:14px;border-radius:2px;opacity:0;
+  transform:rotate(var(--giro));animation:tn-cai 4.8s ease-in 1 forwards;}
+.tn-confete-0{background:#f4c542}.tn-confete-1{background:#b48cff}.tn-confete-2{background:#ffe9a8}
+@keyframes tn-cai{0%{opacity:0;transform:translateY(0) rotate(var(--giro))}10%{opacity:1}
+  100%{opacity:0;transform:translateY(108vh) rotate(calc(var(--giro) + 540deg))}}
+
+/* em pé / estreito: a conquista primeiro, a chave embaixo */
+@media (orientation:portrait),(max-width:620px){
+  .tn-conquista{grid-template-columns:minmax(0,1fr);}
+  .tn-conquista-trofeu{order:-1;}
+  .tn-conquista-chave{max-height:none;}
+}
+@media (prefers-reduced-motion:reduce){ .tn-confetes{display:none;} }
+
+/* O PÓDIO DO ONLINE (PodioOnline, marcação inalterada) com o MESMO visual de degraus dentro da conquista. */
+.tn-conquista .tno-podio{list-style:none;margin:0;padding:0;display:flex;align-items:flex-end;justify-content:center;
+  gap:clamp(4px,1vw,10px);width:100%;}
+.tn-conquista .tno-lugar{flex:1 1 0;min-width:0;max-width:150px;display:flex;flex-direction:column;align-items:center;gap:1px;
+  padding:.3em .3em .5em;border-radius:10px;background:rgba(30,12,56,.92);border:1px solid rgba(180,150,255,.3);}
+.tn-conquista .tno-lugar-2{order:1;padding-bottom:clamp(18px,6vh,44px);background:linear-gradient(180deg,rgba(30,12,56,.95) 55%,#9aa0ad);}
+.tn-conquista .tno-lugar-1{order:2;padding-bottom:clamp(26px,9vh,64px);border-color:#f4c542;box-shadow:0 0 18px -4px rgba(244,197,66,.85);
+  background:linear-gradient(180deg,rgba(30,12,56,.95) 50%,#f4c542);}
+.tn-conquista .tno-lugar-3{order:3;padding-bottom:clamp(14px,4.6vh,34px);background:linear-gradient(180deg,rgba(30,12,56,.95) 58%,#cd7f45);}
+.tn-conquista .tno-lugar-4{order:4;padding-bottom:clamp(10px,3.2vh,24px);background:linear-gradient(180deg,rgba(30,12,56,.95) 62%,#7d5cd6);}
+.tn-conquista .tno-lugar > span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tn-conquista .tno-lugar-titulo{font-size:clamp(.55rem,1.8vh,.75rem);color:#e9d9ff;}
+.tn-conquista .tno-lugar-nome{font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,2.1vh,.88rem);}
+.tn-conquista .tno-lugar.tn-eu .tno-lugar-nome{color:var(--gold);}
+
+/* Celular DEITADO (altura baixa): o título vira uma linha discreta e a taça encolhe — a conquista cabe
+   com o pódio e as ações sem empurrar nada para fora. */
+@media (orientation:landscape) and (max-height:500px){
+  .tn-fim .tn-fim-titulo{margin:0;font-size:clamp(.8rem,4.2vh,1.2rem);}
+  .tn-taca{width:clamp(40px,11vh,70px);}
+  .tn-taca span{font-size:clamp(30px,8.5vh,56px);}
+  .tn-conquista-trofeu{gap:3px;}
+}

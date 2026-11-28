@@ -392,6 +392,114 @@ test("save ANTIGO (0.1.1) com o humano eliminado: não é oferecido; o resultado
   await homeSemContinuar(page);
 });
 
+// ───────── PAUSAR E CONTINUAR DEPOIS (27/11/2026) ─────────
+test("PAUSAR e continuar depois: a Home com 'Continuar', e a MESMA mesa volta — nada concluído", async ({ page }) => {
+  test.setTimeout(240_000);
+  await ateAPartida(page, 7, /Mini-torneio: 16 participantes/);
+  await jogarMinhasVezes(page, 2);
+  await naMinhaVez(page);
+  const antes = await retrato(page);
+  const mesa = (await salvo(page)).emPartida;
+  await page.locator(".topbtn").getByRole("button", { name: "Sair" }).click();
+  await saida(page).getByRole("button", { name: "Pausar e continuar depois" }).click();
+  await expect(continuar(page)).toBeVisible({ timeout: 20_000 });
+  expect(await salvo(page)).toMatchObject({ emPartida: mesa, aVer: null });
+  expect(Object.keys((await salvo(page)).resultados)).not.toContain(mesa);
+  await page.reload();
+  await continuar(page).click();
+  await expect(page.locator(".mesa .hud")).toBeVisible({ timeout: 20_000 });
+  await naMinhaVez(page);
+  expect(await retrato(page)).toBe(antes);
+  expect(doMotor(antes)).toBe(true);
+});
+
+// ───────── A CONQUISTA FINAL (referência aprovada em 27/11/2026) ─────────
+const TELAS_DA_CONQUISTA = [
+  { width: 852, height: 393 }, { width: 667, height: 375 }, { width: 800, height: 360 },
+  { width: 852, height: 300 }, { width: 1600, height: 900 }, { width: 375, height: 812 },
+];
+async function fotoConquista(page: Page, nome: string) {
+  const dir = process.env.KING_TELAS_DIR;
+  if (!dir) return;
+  await page.screenshot({ path: `${dir}/${nome}.png` });
+}
+/** Joga cada fase saindo (os bots concluem pelo piloto = Bot Normal) até a tela final. */
+async function ateAConquista(page: Page, semente: number, formato: RegExp, fases: number) {
+  await ateAPartida(page, semente, formato);
+  for (let f = 0; f < fases; f++) {
+    if (f > 0) {
+      await expect(page.locator(".tn-confronto")).toBeVisible({ timeout: 90_000 });
+      await tocar(page, "▶ Jogar");
+      await expect(page.locator(".mesa .hud")).toBeVisible({ timeout: 20_000 });
+    }
+    await jogarMinhasVezes(page, 1);
+    await sairDaPartidaDeVez(page);
+    await continuar(page).click();
+    await expect(page.locator(".tn-tabela li")).toHaveCount(4, { timeout: 20_000 });
+    await tocar(page, "Continuar");
+    if (f < fases - 1) {
+      await expect(page.locator(".tn-avanco")).toBeVisible({ timeout: 20_000 });
+      await tocar(page, "Continuar");
+    }
+  }
+  // a celebração curta (8 s) do campeão humano se dispensa com um toque; depois, a conquista
+  const celebra = page.locator(".tn-celebra");
+  if (await celebra.count()) { await page.keyboard.press("Escape"); await expect(celebra).toHaveCount(0, { timeout: 12_000 }); }
+  await expect(page.locator(".tn-fim .tn-conquista")).toBeVisible({ timeout: 20_000 });
+}
+const medirConquista = (page: Page) => page.evaluate(() => {
+  const dentro = (sel: string) => [...document.querySelectorAll(sel)].every((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= -0.5 && b.right <= innerWidth + 0.5; });
+  return {
+    lateral: document.documentElement.scrollWidth > innerWidth,
+    taca: !!document.querySelector(".tn-taca"),
+    placa: document.querySelector(".tn-placa-campeao")?.getAttribute("aria-label"),
+    degraus: [...document.querySelectorAll(".tn-podio4 > li")].map((l) => l.getAttribute("aria-label")),
+    dentro: dentro(".tn-placa-campeao, .tn-podio4 > li, .tn-faixa-msg, .tn-conquista-acoes .btn, .tn-faixa-campeao"),
+    nomesInteiros: [...document.querySelectorAll(".tn-degrau-nome")].every((n) => n.scrollWidth <= n.clientWidth + 1 || getComputedStyle(n).textOverflow === "ellipsis"),
+  };
+});
+
+for (const [rotulo, semente, formato, fases] of [["16", SEMENTES_DO_E2E.mini16.vitoria, /Mini-torneio: 16 participantes/, 3], ["32", SEMENTES_DO_E2E.copa32.vitoria, /Copa Completa: 32 participantes/, 4]] as const) {
+  test(`CONQUISTA (${rotulo}): a pessoa campeã — taça, placa, pódio de 4 oficial, 'Parabéns'; em 6 telas; recarregar não repete`, async ({ page }) => {
+    test.setTimeout(480_000);
+    await ateAConquista(page, semente, formato, fases);
+    await expect(page.locator(".tn-fim.tn-fim-venci")).toBeVisible();
+    await expect(page.locator(".tn-faixa-msg")).toContainText("Parabéns!");
+    await expect(page.locator(".tn-degrau-1.tn-eu")).toHaveCount(1);
+    for (const tela of TELAS_DA_CONQUISTA) {
+      await page.setViewportSize(tela);
+      await page.waitForTimeout(300);
+      const m = await medirConquista(page);
+      expect(m, `${tela.width}x${tela.height}`).toMatchObject({ lateral: false, taca: true, dentro: true, nomesInteiros: true });
+      expect(m.degraus).toHaveLength(4);
+      expect(m.degraus[0]).toMatch(/^1º lugar, campeão: .+ — você/);
+      await fotoConquista(page, `conquista-${rotulo}-humano-${tela.width}x${tela.height}`);
+    }
+    await page.setViewportSize({ width: 852, height: 393 });
+    await page.reload(); // o torneio acabou e foi visto: sem festa de novo, sem "Continuar"
+    await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible({ timeout: 20_000 });
+    await expect(continuar(page)).toHaveCount(0);
+    await expect(page.locator(".tn-confete")).toHaveCount(0);
+  });
+}
+
+test("CONQUISTA com um BOT campeão (a pessoa eliminada): o campeão verdadeiro, o resultado dela, sem 'Parabéns'", async ({ page }) => {
+  test.setTimeout(300_000);
+  await ateAPartida(page, SEMENTES_DO_E2E.mini16.eliminacao, /Mini-torneio: 16 participantes/);
+  await jogarMinhasVezes(page, 1);
+  await page.locator(".topbtn").getByRole("button", { name: "Sair" }).click();
+  await saida(page).getByRole("button", { name: "Sair" }).click();
+  await expect(page.locator(".tn-tabela li.tn-eu.tn-caiu")).toHaveCount(1, { timeout: 20_000 });
+  await tocar(page, "Continuar");
+  await tocar(page, "Ver quem será o campeão");
+  await expect(page.locator(".tn-fim .tn-conquista")).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator(".tn-fim-venci")).toHaveCount(0);
+  await expect(page.locator(".tn-placa-campeao")).toHaveAttribute("aria-label", / \(bot\)$/);
+  await expect(page.locator(".tn-faixa-msg")).toContainText("Você parou nas Mesas iniciais");
+  await expect(page.getByText(/Parabéns|Você venceu/)).toHaveCount(0);
+  await fotoConquista(page, "conquista-16-bot-852x393");
+});
+
 test("partida tradicional (Jogar agora): o Sair continua direto para a Home, sem pergunta", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Jogar agora/ }).click();

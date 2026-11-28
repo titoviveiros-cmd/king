@@ -12,6 +12,7 @@ import {
   ID_DO_HUMANO, caminhoDoHumano, classificou, mesasDaFase, temHumano, type MesaDoTorneio, type Torneio,
 } from "./orquestrador.js";
 import { Chave, nomeDaMesa } from "./Chave.js";
+import { ConquistaFinal, type LugarFinal } from "./ConquistaFinal.js";
 
 const toque = (f: () => void) => () => { sfxTap(); f(); };
 
@@ -297,35 +298,65 @@ export function TelaEliminado({ torneio: t, onVerResto, onNovo, onSair }: {
 
 // ───────────────────────────── fim (estático) ─────────────────────────────
 
-export function TelaFim({ torneio: t, campeaoId, onNovo, onChave, onSair }: {
-  torneio: Torneio; campeaoId: number; onNovo: () => void; onChave: () => void; onSair: () => void;
+/**
+ * OS QUATRO DA MESA FINAL, na ordem OFICIAL (a classificação registrada) e com os pontos registrados —
+ * o pódio da conquista. Vazio se a final ainda não tem resultado (nunca se inventa campeão).
+ */
+export function podioDoTorneio(t: Torneio): LugarFinal[] {
+  const f = FORMATOS[t.formato];
+  const final = mesasDaFase(t, f.fases.length - 1)[0];
+  const r = final?.resultado;
+  if (!final || !r) return [];
+  return r.classificacao.ordem.slice(0, 4).map((id, i) => {
+    const p = t.participantes[id];
+    const pts = r.fatos.pontos[final.assentos.indexOf(id)];
+    const posicao = (i + 1) as LugarFinal["posicao"];
+    const bot = id !== ID_DO_HUMANO;
+    const eu = id === ID_DO_HUMANO;
+    return {
+      posicao, nome: p.nome, avatar: p.avatar, pontos: pts, bot, eu,
+      rotulo: `${posicao}º lugar${posicao === 1 ? ", campeão" : ""}: ${p.nome}${bot ? " (bot)" : ""}${eu ? " — você" : ""}, ${pts} pontos na final`,
+    };
+  });
+}
+
+/**
+ * A TELA FINAL = a CONQUISTA (referência aprovada em 27/11/2026): a chave em modo de consulta, a taça,
+ * a placa do campeão e o pódio dos quatro — com os dados oficiais. Venceu a pessoa: "Parabéns" e a
+ * frase da vitória. Venceu outro: o verdadeiro campeão é celebrado e a pessoa lê o próprio resultado.
+ * `festa` (confetes) só na primeira vez — quem chama controla.
+ */
+export function TelaFim({ torneio: t, campeaoId, onNovo, onChave, onSair, festa = false }: {
+  torneio: Torneio; campeaoId: number; onNovo: () => void; onChave: () => void; onSair: () => void; festa?: boolean;
 }) {
   const f = FORMATOS[t.formato];
   const p = t.participantes[campeaoId];
-  const d = desenhoDoAvatar(p.avatar);
   const venci = campeaoId === ID_DO_HUMANO;
   const minha = caminhoDoHumano(t).slice(-1)[0] as MesaDoTorneio | undefined;
+  const meuResultado = !venci && minha?.resultado
+    ? (minha.fase === f.fases.length - 1 && classificou(minha, ID_DO_HUMANO)
+      ? "Você foi vice-campeão."
+      : `Você parou ${contracao("em", f.fases[minha.fase])} (${minha.resultado.classificacao.ordem.indexOf(ID_DO_HUMANO) + 1}º).`)
+    : null;
   return (
     <Moldura torneio={t} titulo="Resultado do torneio" onSair={onSair}>
       <div className={`tn-fim ${venci ? "tn-fim-venci" : ""}`}>
-        <span className="tn-trofeu" aria-hidden>🏆</span>
-        <h1 className={`tn-h1 tn-h1-grande ${venci ? "tn-caixa-alta" : ""}`}>{venci ? f.tituloDoCampeao : `Campeão: ${p.nome}`}</h1>
-        {venci && <p className="tn-sub tn-vitoria">{f.fraseDaVitoria}</p>}
-        <p className="tn-campeao-linha">
-          <span className="tn-av" role="img" aria-label={d.rotulo}>{d.glifo}</span> {p.nome}
-        </p>
-        {!venci && minha?.resultado && (
-          <p className="tn-sub">
-            {minha.fase === f.fases.length - 1 && classificou(minha, ID_DO_HUMANO)
-              ? "Você foi vice-campeão."
-              : `Você parou ${contracao("em", f.fases[minha.fase])} (${minha.resultado.classificacao.ordem.indexOf(ID_DO_HUMANO) + 1}º).`}
-          </p>
-        )}
-        <div className="tn-acoes">
-          <button className="btn gold" autoFocus onClick={toque(onNovo)}>Começar outro mini-torneio</button>
-          <button className="btn violet" onClick={toque(onChave)}>Ver a chave</button>
-          <button className="btn violet" onClick={toque(onSair)}>Home</button>
-        </div>
+        <h1 className={`tn-h1 tn-fim-titulo ${venci ? "tn-caixa-alta" : ""}`}>{venci ? f.tituloDoCampeao : `Campeão: ${p.nome}`}</h1>
+        <ConquistaFinal
+          chave={<Chave torneio={t} />}
+          campeao={{ nome: p.nome, avatar: p.avatar, bot: !venci }}
+          lugares={podioDoTorneio(t)}
+          venci={venci}
+          festa={festa}
+          mensagem={venci
+            ? <><b>Parabéns!</b> <span className="tn-sub tn-vitoria">{f.fraseDaVitoria}</span></>
+            : <span className="tn-sub">{meuResultado}</span>}
+          acoes={<>
+            <button className="btn gold" autoFocus onClick={toque(onNovo)}>Começar outro mini-torneio</button>
+            <button className="btn violet" onClick={toque(onChave)}>Ver a chave</button>
+            <button className="btn violet" onClick={toque(onSair)}>Home</button>
+          </>}
+        />
       </div>
     </Moldura>
   );
