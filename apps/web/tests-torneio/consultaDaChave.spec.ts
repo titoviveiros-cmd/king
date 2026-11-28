@@ -192,7 +192,11 @@ test("mini-torneio (16): consultar a chave no meio da partida, sem sair dela", a
     const mesaDaAna = (await painel.locator(".tno-mesa-agora").textContent()) ?? "";
     for (const [i, outro] of [b.page, c.page].entries()) {
       // quem está na mesa da Ana fica nela: sair dali não muda nada na chave
-      if (!mesaDaAna.includes(CONVIDADOS[i][0])) await outro.locator(".mesa .btn.ghost", { hasText: "Sair" }).click();
+      if (!mesaDaAna.includes(CONVIDADOS[i][0])) {
+        // 27/11/2026: o "Sair" no meio da partida abre o painel; "Ausentar-me" = o servidor joga por ele
+        await outro.locator(".mesa .btn.ghost", { hasText: "Sair" }).click();
+        await outro.getByRole("button", { name: "Ausentar-me (volto em até 5 min)" }).click();
+      }
     }
     if (alvos > 0) {
       await expect(mesasDeOutros.locator(".tno-mesa-encerrada").first(), "a chave não acompanhou o servidor com a consulta aberta")

@@ -8,11 +8,14 @@ import type { FormatoDoTorneio, SuaMesa, VoceNoTorneio } from "@king/protocol";
 import { servidorConfigurado } from "../../net/servidor.js";
 import {
   abridorDeTorneio, abrirTorneioComPrazo, AVISO_DE_PRAZO_ESGOTADO, AVISO_DO_TORNEIO_ANTERIOR, deveEsquecerOUltimo,
-  esquecerUltimoTorneio, guardarUltimoTorneio, lerUltimoTorneio, mensagemDoTorneio, prazoDeVoltaEsgotado,
+  esquecerUltimoTorneio, gravarPrazoDoServidor, guardarUltimoTorneio, lerUltimoTorneio, mensagemDoTorneio, prazoDeVoltaEsgotado,
   codigoGuardado, provedorDoTorneio, renovarUltimoTorneio, ultimoTorneioExpirado,
   type AbridorDeTorneio, type PedidoDeTorneio, type SessaoDoTorneio,
 } from "./sessao.js";
 import type { EstadoDoTorneio } from "./estado.js";
+
+/** O aviso de quem se ausentou de propósito (a volta é pelo botão, dentro do prazo do servidor). */
+export const AVISO_DE_AUSENCIA = "Você se ausentou: um bot joga por você até você voltar. Volte pelo botão abaixo dentro do prazo — quem conta o tempo é o servidor.";
 
 /** De quanto em quanto tempo o "visto em" é renovado com a conexão viva — e o botão é reavaliado. */
 export const PULSO_DA_RETOMADA_MS = 10_000;
@@ -38,6 +41,22 @@ export interface TorneioOnline {
   ultimo: string | null;
   /** Aviso discreto (não é erro): o prazo de volta expirou e o botão saiu. */
   aviso: string | null;
+  /**
+   * O PRAZO DE VOLTA que o SERVIDOR disse (27/11/2026), contado no relógio MONOTÔNICO deste aparelho a
+   * partir do instante em que a resposta chegou: `ate` é um `performance.now()`. `null` = o servidor
+   * disse que nada está correndo, ou ainda não disse nada (aí não há contagem na tela).
+   */
+  prazo: { ate: number; motivo: "ausencia" | "inatividade" } | null;
+  /** O intervalo entre fases, pelo servidor: `ate` em `performance.now()`. */
+  intervalo: { fase: number; ate: number } | null;
+  /** A pessoa saiu DE VEZ (confirmado pelo servidor): a frase dele. O último estado fica para consulta. */
+  saiuDeVez: string | null;
+  /** "Estou pronto" (intervalo entre fases). */
+  pronto(): void;
+  /** Saída TEMPORÁRIA: avisa o servidor, guarda o prazo que ele disser e desconecta. */
+  ausentar(): Promise<void>;
+  /** Saída DEFINITIVA (já confirmada na tela). */
+  abandonar(): void;
   criar(formato: FormatoDoTorneio, nick: string, avatar: string): void;
   entrar(codigo: string, nick: string, avatar: string): void;
   confirmar(sim: boolean): void;
@@ -68,6 +87,11 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
   const [recusa, setRecusa] = useState<string | null>(null);
   const [ultimo, setUltimo] = useState<string | null>(() => lerUltimoTorneio());
   const [aviso, setAviso] = useState<string | null>(null);
+  const [prazo, setPrazo] = useState<TorneioOnline["prazo"]>(null);
+  const [intervalo, setIntervalo] = useState<TorneioOnline["intervalo"]>(null);
+  const [saiuDeVez, setSaiuDeVez] = useState<string | null>(null);
+  /** Quem espera a resposta do "Ausentar-me" (o prazo do servidor). */
+  const esperaDoPrazo = useRef<(() => void) | null>(null);
 
   // O PRAZO DE VOLTA, NO CLIENTE: conectado, o "visto em" é renovado; fora, o registro vencido é
   // apagado e o botão some sozinho, com um aviso discreto. Quem decide de verdade é o servidor.
@@ -94,6 +118,9 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     if (!abrir || sessao.current || conexao === "conectando") return;
     setErro(null);
     setAviso(null);
+    setSaiuDeVez(null);
+    setPrazo(null);
+    setIntervalo(null);
     setConexao("conectando");
     try {
       const s = await abrirTorneioComPrazo(abrir, pedido);
@@ -103,6 +130,20 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
       s.aoMudarEstado((e) => setEstado(e));
       s.ao("TORNEIO_VOCE", (v) => setVoce(v));
       s.ao("TORNEIO_SUA_MESA", (m) => setMinhaMesa(m));
+      // O PRAZO, PELO SERVIDOR: conta a partir de quando chegou, no relógio monotônico; e fica gravado
+      // (`prazoAte`) para o "Voltar ao torneio" saber até quando — sem nunca renovar sozinho.
+      s.ao("TORNEIO_PRAZO", (p) => {
+        setPrazo(p.restaMs === null || p.motivo === null ? null : { ate: performance.now() + p.restaMs, motivo: p.motivo });
+        gravarPrazoDoServidor(s.codigo, p.restaMs);
+        esperaDoPrazo.current?.();
+      });
+      s.ao("TORNEIO_INTERVALO", (iv) => setIntervalo({ fase: iv.fase, ate: performance.now() + iv.restaMs }));
+      s.ao("TORNEIO_SAIU", (r) => {
+        esquecerUltimoTorneio();
+        setUltimo(null);
+        setSaiuDeVez(r.message);
+        setPrazo(null);
+      });
       s.ao("TORNEIO_RECUSA", (r) => {
         // RETIRADO PELO SERVIDOR (ausência ou inatividade além do prazo, com a conexão ainda aberta): a
         // volta já está fechada — o "Voltar ao torneio" sai e fica só o aviso discreto.
@@ -140,6 +181,25 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
   useEffect(() => () => { sessao.current?.sair(); sessao.current = null; }, []);
 
   const enviar = sessao.current;
+  const ausentar = useCallback(async () => {
+    const s = sessao.current;
+    if (!s) return;
+    // Espera o servidor dizer o prazo (até 3 s); sem resposta, sai assim mesmo — e a tela não inventa contagem.
+    await new Promise<void>((ok) => {
+      const id = setTimeout(() => { esperaDoPrazo.current = null; ok(); }, 3_000);
+      esperaDoPrazo.current = () => { clearTimeout(id); esperaDoPrazo.current = null; ok(); };
+      s.enviar("TORNEIO_AUSENTAR", {});
+    });
+    s.sair();
+    sessao.current = null;
+    setEstado(null);
+    setVoce(null);
+    setMinhaMesa(null);
+    setIntervalo(null);
+    setUltimo(lerUltimoTorneio());
+    setAviso(AVISO_DE_AUSENCIA);
+    setConexao("fora");
+  }, []);
   return {
     indisponivel,
     conexao,
@@ -150,6 +210,12 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     recusa,
     ultimo,
     aviso,
+    prazo,
+    intervalo,
+    saiuDeVez,
+    pronto: () => { setRecusa(null); enviar?.enviar("TORNEIO_PRONTO", {}); },
+    ausentar,
+    abandonar: () => { setRecusa(null); enviar?.enviar("TORNEIO_ABANDONAR", {}); },
     criar: (formato, nick, avatar) => { void conectar({ tipo: "criar", formato, nick, avatar }); },
     entrar: (codigo, nick, avatar) => { void conectar({ tipo: "entrar", codigo: codigo.replace(/\D/g, ""), nick, avatar }); },
     confirmar: (sim) => { setRecusa(null); enviar?.enviar("TORNEIO_CONFIRMAR", { confirmado: sim }); },
@@ -161,6 +227,8 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
       setEstado(null);
       setVoce(null);
       setMinhaMesa(null);
+      setIntervalo(null);
+      setSaiuDeVez(null);
       setConexao("fora");
     },
   };

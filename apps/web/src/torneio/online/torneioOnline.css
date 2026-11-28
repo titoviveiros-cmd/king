@@ -75,3 +75,23 @@
 .tno-lugar-4{border-color:rgba(180,150,255,.7);} .tno-lugar-4 .tno-lugar-titulo{color:var(--violet,#b49bff);}
 .tno-lugar.tn-eu{box-shadow:0 0 0 2px var(--gold);}
 @media (max-width:560px){ .tno-podio{grid-template-columns:1fr 1fr;} }
+
+/* ── O TEMPO DO TORNEIO ONLINE (27/11/2026): prazo dito pelo servidor, intervalo entre fases, saída ── */
+.tno-prazo-servidor{margin:0;padding:6px 12px;border-radius:12px;text-align:center;font-size:clamp(.74rem,2.3vh,.95rem);
+  color:#ffe9a8;background:rgba(124,13,34,.55);border:1px solid rgba(244,197,66,.55);}
+.tno-prazo-flutuante{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 3px);transform:translateX(-50%);z-index:90;
+  max-width:min(44vw,380px);padding:3px 10px;font-size:clamp(.66rem,2vh,.82rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  pointer-events:none;box-shadow:0 6px 18px -8px #000;opacity:.92;}
+.tno-volta-prazo{font-weight:800;color:var(--gold);}
+.tno-intervalo{display:flex;flex-direction:column;align-items:center;gap:clamp(3px,.8vh,8px);margin:0 auto;padding:8px 12px;
+  width:min(100%,560px);border-radius:14px;background:rgba(244,197,66,.08);border:1px solid rgba(244,197,66,.45);}
+.tno-intervalo-titulo{margin:0;font-family:var(--disp);font-size:clamp(.9rem,3vh,1.25rem);text-align:center;}
+.tno-intervalo-relogio{color:var(--gold);font-variant-numeric:tabular-nums;}
+.tno-intervalo .tn-sub{margin:0;text-align:center;}
+.tno-prontos{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;}
+.tno-pronto{display:flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:rgba(30,12,56,.9);
+  border:1px solid rgba(180,150,255,.3);font-size:clamp(.7rem,2.1vh,.88rem);}
+.tno-pronto.tno-ok{border-color:#5ad18a;}
+.tno-pronto .tn-nome{max-width:12ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tno-saida .tn-saida-botoes{justify-content:center;}
+.tno-abandonar{border-color:#c0392b;color:#ffb3a8;}

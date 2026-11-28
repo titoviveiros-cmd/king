@@ -43,6 +43,12 @@ export interface EstadoDoTorneio {
   motivo: string;
   participantes: ParticipanteLido[];
   mesas: MesaLida[];
+  /** Intervalo entre fases: a fase que espera para abrir, ou `null`. (Servidor anterior: sempre `null`.) */
+  intervalo: number | null;
+  /** Ids de participante esperados no "Estou pronto". */
+  aguardados: number[];
+  /** Ids de participante que já tocaram "Estou pronto". */
+  prontos: number[];
 }
 
 function lista(v: unknown): unknown[] {
@@ -71,6 +77,9 @@ export function lerEstadoDoTorneio(bruto: unknown): EstadoDoTorneio | null {
     capacidade: numero(e.capacidade, FORMATOS[formato].participantes),
     campeao: campeao >= 0 ? campeao : null,
     motivo: texto(e.motivo),
+    intervalo: status === "andamento" && numero(e.intervalo, -1) >= 0 ? numero(e.intervalo) : null,
+    aguardados: numeros(e.aguardados),
+    prontos: numeros(e.prontos),
     participantes: lista(e.participantes).map((x) => {
       const p = (x ?? {}) as Record<string, unknown>;
       return {

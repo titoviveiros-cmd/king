@@ -11,6 +11,7 @@ import { servidor } from "../../server/dist/app.js";
 import { configurarTempos } from "../../server/dist/match/tempos.js";
 import { armazemEmDisco, configurarArmazem } from "../../server/dist/torneio/armazem.js";
 import { verificarDiretorio } from "../../server/dist/torneio/configuracao.js";
+import { configurarLimites } from "../../server/dist/torneio/coordenador.js";
 import { chmodSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +29,10 @@ configurarTempos({
   chegadaNaMesaDoTorneio: 2_000,
   descarteDaMesaDoTorneio: 60_000,
 });
+
+// O INTERVALO ENTRE FASES (27/11/2026) fica curto aqui (5 s por padrão), mas EXISTE: os testes veem a
+// contagem, o "Estou pronto" e a abertura automática pelo mesmo servidor compilado.
+configurarLimites({ intervaloEntreFasesMs: Number(process.env.KING_E2E_INTERVALO_MS ?? 5_000) });
 
 // PERSISTÊNCIA EM DISCO, como em produção: diretório temporário 0700, conferido pela MESMA função do
 // boot (dono, permissão, sonda de gravação) e gravado a cada mudança das partidas jogadas pela interface.

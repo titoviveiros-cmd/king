@@ -19,6 +19,8 @@ import {
   type EstadoDoTorneio, type MesaLida,
 } from "./estado.js";
 import { MesaDoTorneioOnline } from "./MesaDoTorneioOnline.js";
+import { SaidaDoTorneioOnline } from "./SaidaDoTorneioOnline.js";
+import { prazoGuardado, relogioDoPrazo } from "./sessao.js";
 import { Confetes, TrofeuDoCampeao } from "../ConquistaFinal.js";
 
 /** A festa da conquista só na PRIMEIRA vez que a pessoa vê o fim DESTE torneio (recarregar não repete). */
@@ -70,6 +72,39 @@ export default function ModoTorneioOnline({
   const [consultaEm, setConsultaEm] = useState<string | null>(null);
   const fecharConsulta = useCallback(() => setConsultaEm(null), []);
 
+  // O PAINEL DE SAÍDA (27/11/2026): continuar, ausentar-me (5 min, servidor) ou abandonar de vez.
+  const [saidaAberta, setSaidaAberta] = useState(false);
+  const painelDeSaida = saidaAberta && (
+    <SaidaDoTorneioOnline
+      onFicar={() => setSaidaAberta(false)}
+      onAusentar={() => {
+        // Ausente de propósito: na volta, a mesa NÃO reabre sozinha — a pessoa cai na chave e toca
+        // "Ir para a mesa" quando quiser (enquanto isso o bot segue jogando por ela, e o prazo corre).
+        if (designada) mesasFechadas.add(designada.mesaId);
+        setMesaAberta(null);
+        setSaidaAberta(false); setConsultaEm(null); void t.ausentar();
+      }}
+      onAbandonar={() => { setSaidaAberta(false); setConsultaEm(null); t.abandonar(); }}
+    />
+  );
+
+  // SAIU DE VEZ: confirmado pelo servidor. A chave fica como estava quando a pessoa saiu — dito assim,
+  // para não parecer ao vivo. Nada de mesa, nada de "Voltar ao torneio".
+  if (t.saiuDeVez) {
+    return (
+      <Moldura titulo="Você saiu do torneio" onSair={sair}>
+        <p className="tno-faixa tno-faixa-caiu" role="status">{t.saiuDeVez}</p>
+        {t.estado && t.estado.status !== "lobby" && (
+          <>
+            <p className="tn-sub">A chave como estava quando você saiu (ela não se atualiza mais aqui):</p>
+            <ChaveOnline e={t.estado} eu={t.voce?.participanteId ?? null} />
+          </>
+        )}
+        <div className="tn-acoes"><button className="btn gold" onClick={toque(sair)}>Início</button></div>
+      </Moldura>
+    );
+  }
+
   if (t.indisponivel) {
     return <Moldura titulo="Mini-torneio online" onSair={onSair}><p className="tn-aviso" role="status">{t.indisponivel}</p></Moldura>;
   }
@@ -92,7 +127,11 @@ export default function ModoTorneioOnline({
           onConsultarChave={() => setConsultaEm(designada.codigo)}
           consultaAberta={consultaEm === designada.codigo}
           onFecharConsulta={fecharConsulta}
+          onPedirSaida={() => setSaidaAberta(true)}
         />
+        {/* O prazo de volta, se o SERVIDOR disser que um está correndo (o servidor joga por você). */}
+        <AvisoDoPrazo prazo={t.prazo} flutuante />
+        {painelDeSaida}
         {consultaEm === designada.codigo && (
           <ConsultaDaChave
             e={t.estado}
@@ -112,14 +151,21 @@ export default function ModoTorneioOnline({
 
   const e = t.estado;
   const eu = t.voce?.participanteId ?? null;
+  // Participante VIVO de um torneio em andamento: o "← Início" pergunta (ausentar-me / abandonar).
+  const situacao = minhaSituacao(e, eu);
+  const vivo = e.status === "andamento" && t.conexao === "conectado" && (situacao.tipo === "jogando" || situacao.tipo === "aguardando");
   return (
-    <Moldura titulo={FORMATOS[e.formato].nome} formato={e.formato} onSair={sair} rotuloSair={e.status === "lobby" ? "Sair" : "Início"}>
+    <Moldura titulo={FORMATOS[e.formato].nome} formato={e.formato} onSair={vivo ? () => setSaidaAberta(true) : sair} rotuloSair={e.status === "lobby" ? "Sair" : "Início"}>
+      {painelDeSaida}
+      {/* Só para quem ainda está no torneio (jogando ou esperando): eliminado e fim não têm prazo. */}
+      <AvisoDoPrazo prazo={vivo ? t.prazo : null} />
       {t.conexao === "reconectando" && <p className="tn-aviso" role="status">Reconectando ao torneio…</p>}
       {t.conexao === "encerrada" && <p className="tn-aviso" role="status">{t.aviso ?? "A conexão com o torneio foi encerrada."}</p>}
       {t.recusa && <p className="tn-aviso" role="alert">{t.recusa}</p>}
       {e.status === "lobby"
         ? <TelaLobby t={t} e={e} eu={eu} />
-        : <TelaAndamento e={e} eu={eu} designada={designada?.mesaId ?? null} onAbrirMesa={(id) => { mesasFechadas.delete(id); setMesaAberta(id); }} />}
+        : <TelaAndamento e={e} eu={eu} designada={designada?.mesaId ?? null} onAbrirMesa={(id) => { mesasFechadas.delete(id); setMesaAberta(id); }}
+            intervalo={t.intervalo} onPronto={t.pronto} />}
     </Moldura>
   );
 }
@@ -150,6 +196,11 @@ function TelaEntrada({ t, nick, avatar, codigoInicial, onSair }: {
   // existe mais, o "Voltar ao torneio" some na hora, sem recarregar.
   const ultimo = t.ultimo;
   const ocupado = t.conexao === "conectando";
+  // O prazo que o SERVIDOR disse para este torneio (gravado quando ele disse). Sem ele, sem contagem.
+  const agora = useRelogioDeParede(!!ultimo);
+  const guardado = prazoGuardado();
+  const resta = guardado && guardado.codigo === ultimo ? guardado.prazoAte - agora : null;
+  const prazoEsgotado = resta !== null && resta <= 0;
   return (
     <Moldura titulo="Mini-torneio online" onSair={onSair}>
       <h1 className="tn-h1">Mini-torneio online</h1>
@@ -192,11 +243,14 @@ function TelaEntrada({ t, nick, avatar, codigoInicial, onSair }: {
         <button className="btn gold" disabled={ocupado || codigo.length !== 6} onClick={toque(() => t.entrar(codigo, nick, avatar))}>
           Entrar no torneio
         </button>
-        {ultimo && ultimo !== codigo && (
-          <button className="tn-continuar" disabled={ocupado} onClick={toque(() => t.entrar(ultimo, nick, avatar))}>
+        {ultimo && ultimo !== codigo && !prazoEsgotado && (
+          <button className="tn-continuar" disabled={ocupado} onClick={toque(() => t.entrar(ultimo, nick, avatar))}
+            aria-label={`Voltar ao torneio ${ultimo}${resta !== null ? `: prazo de ${relogioDoPrazo(resta)}, contado pelo servidor` : ""}`}>
             ↩ Voltar ao torneio {ultimo}
+            {resta !== null && <span className="tno-volta-prazo"> · prazo {relogioDoPrazo(resta)}</span>}
           </button>
         )}
+        {ultimo && prazoEsgotado && <p className="tn-sub tno-prazo" role="status">{AVISO_DE_PRAZO_ESGOTADO_NA_TELA}</p>}
       </div>
     </Moldura>
   );
@@ -276,8 +330,9 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
 
 // ───────────────────────────── andamento e fim ─────────────────────────────
 
-function TelaAndamento({ e, eu, designada, onAbrirMesa }: {
+function TelaAndamento({ e, eu, designada, onAbrirMesa, intervalo, onPronto }: {
   e: EstadoDoTorneio; eu: number | null; designada: string | null; onAbrirMesa: (mesaId: string) => void;
+  intervalo: TorneioOnline["intervalo"]; onPronto: () => void;
 }) {
   const f = FORMATOS[e.formato];
   const s = minhaSituacao(e, eu);
@@ -286,6 +341,8 @@ function TelaAndamento({ e, eu, designada, onAbrirMesa }: {
   let faixa: ReactNode;
   switch (s.tipo) {
     case "jogando":
+      // No INTERVALO a mesa ainda não abriu: quem fala é o painel do intervalo.
+      if (e.intervalo !== null) { faixa = null; break; }
       faixa = (
         <div className="tno-faixa tno-faixa-jogar" role="status">
           <span>Sua mesa: <b>{nomeDaMesaOnline(e, s.mesa)}</b>{s.mesa.estado === "jogando" ? " — em jogo" : " — abrindo…"}</span>
@@ -317,6 +374,7 @@ function TelaAndamento({ e, eu, designada, onAbrirMesa }: {
         {e.status === "andamento" ? `${f.fases[e.fase]} · fase ${e.fase + 1} de ${f.fases.length}` : "Resultado final"}
         {" · "}{humanos} humanos e {bots} bots
       </p>
+      {e.intervalo !== null && <PainelDoIntervalo e={e} eu={eu} intervalo={intervalo} onPronto={onPronto} />}
       {faixa}
       {/* No fim, quem caiu no caminho também vê quem levou o título — a chave é de todos. */}
       {e.status === "encerrado" && s.tipo === "eliminado" && (
@@ -335,6 +393,94 @@ function TelaAndamento({ e, eu, designada, onAbrirMesa }: {
         </>
       )}
     </>
+  );
+}
+
+/** O relógio da tela (monotônico), a cada meio segundo enquanto `ativo`. */
+function useRelogio(ativo: boolean): number {
+  const [agora, setAgora] = useState(() => performance.now());
+  useEffect(() => {
+    if (!ativo) return;
+    setAgora(performance.now());
+    const id = setInterval(() => setAgora(performance.now()), 500);
+    return () => clearInterval(id);
+  }, [ativo]);
+  return agora;
+}
+/** Idem, no relógio de parede (para o prazo gravado, que sobrevive a fechar o app). */
+function useRelogioDeParede(ativo: boolean): number {
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => {
+    if (!ativo) return;
+    setAgora(Date.now());
+    const id = setInterval(() => setAgora(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [ativo]);
+  return agora;
+}
+
+const AVISO_DE_PRAZO_ESGOTADO_NA_TELA = "O prazo para voltar a este torneio terminou (pelo servidor): um bot assumiu o seu lugar.";
+
+/**
+ * O PRAZO DE VOLTA, COMO O SERVIDOR O DISSE — só quando ele diz que um contador está correndo. A
+ * contagem é local (monotônica) a partir da resposta e é corrigida a cada ronda do servidor; chegou a
+ * zero, a tela não promete nada: espera a confirmação dele.
+ */
+export function AvisoDoPrazo({ prazo, flutuante = false }: { prazo: TorneioOnline["prazo"]; flutuante?: boolean }) {
+  const agora = useRelogio(!!prazo);
+  if (!prazo) return null;
+  const resta = prazo.ate - agora;
+  // Sobre a MESA (flutuante) a frase é curta: não pode cobrir a mesa; na chave, a frase inteira.
+  const texto = resta <= 0
+    ? "O prazo terminou. Aguardando a confirmação do servidor…"
+    : prazo.motivo === "inatividade"
+      ? flutuante
+        ? `Jogue em até ${relogioDoPrazo(resta)} ou um bot assume de vez`
+        : `O servidor está jogando por você. Jogue em até ${relogioDoPrazo(resta)} ou um bot assume o seu lugar de vez.`
+      : `Prazo para voltar: ${relogioDoPrazo(resta)}.`;
+  return <p className={`tno-prazo-servidor${flutuante ? " tno-prazo-flutuante" : ""}`} role="status" aria-live="off">⏳ {texto}</p>;
+}
+
+/**
+ * O INTERVALO ENTRE FASES (até 60 s): quanto falta (pelo servidor), quem já está pronto e o "Estou
+ * pronto" de quem é esperado. Todos os humanos da próxima fase prontos → começa já; senão, sozinho.
+ */
+export function PainelDoIntervalo({ e, eu, intervalo, onPronto }: {
+  e: EstadoDoTorneio; eu: number | null; intervalo: TorneioOnline["intervalo"]; onPronto: () => void;
+}) {
+  const agora = useRelogio(true);
+  const fase = e.intervalo;
+  if (fase === null) return null;
+  const f = FORMATOS[e.formato];
+  const resta = intervalo && intervalo.fase === fase ? intervalo.ate - agora : null;
+  const esperado = eu !== null && e.aguardados.includes(eu);
+  const pronto = eu !== null && e.prontos.includes(eu);
+  return (
+    <section className="tno-intervalo" aria-label="Intervalo entre fases">
+      <p className="tno-intervalo-titulo" role="status">
+        <b>{f.fases[fase]}</b>{" "}
+        {resta === null ? "começa em até 1 minuto" : resta <= 0 ? "começando…" : <>começa em <b className="tno-intervalo-relogio">{relogioDoPrazo(resta)}</b></>}
+      </p>
+      <p className="tn-sub">Ou antes, assim que todos os humanos da próxima fase tocarem “Estou pronto”. O intervalo não conta como ausência de jogo.</p>
+      <ul className="tno-prontos" aria-label="Humanos da próxima fase">
+        {e.aguardados.map((id) => {
+          const p = participante(e, id);
+          const ok = e.prontos.includes(id);
+          return (
+            <li key={id} className={`tno-pronto ${ok ? "tno-ok" : ""} ${id === eu ? "tn-eu" : ""}`}>
+              <span className="tn-av" aria-hidden>{desenhoDoAvatar(p?.avatar).glifo}</span>
+              <span className="tn-nome">{p?.nome ?? "?"}{id === eu && " (você)"}</span>
+              <span className="tno-estado">{ok ? "✓ pronto" : "aguardando"}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {esperado && (
+        <div className="tn-acoes">
+          <button className="btn gold" disabled={pronto} onClick={toque(onPronto)}>{pronto ? "✓ Você está pronto" : "Estou pronto"}</button>
+        </div>
+      )}
+    </section>
   );
 }
 

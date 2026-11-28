@@ -224,7 +224,8 @@ describe("a consulta não sai da partida (na fonte)", () => {
   it("o VOLTAR do aparelho com a consulta aberta só a fecha — e repõe a entrada da Mesa no histórico", () => {
     const mesa = codigo(MESA_DO_TORNEIO);
     expect(mesa).toContain("useBotaoVoltar(g.screen === \"mesa\", aoVoltarDoAparelho)");
-    expect(mesa).toMatch(/if \(consultaAberta && onFecharConsulta\) \{\s*window\.history\.pushState\(\{ king: "mesa" \}, ""\);\s*onFecharConsulta\(\);\s*return;\s*\}\s*voltar\(\);/);
+    expect(mesa).toMatch(/if \(consultaAberta && onFecharConsulta\) \{\s*window\.history\.pushState\(\{ king: "mesa" \}, ""\);\s*onFecharConsulta\(\);\s*return;\s*\}\s*if \(onPedirSaida && g\.game\?\.phase\(\) !== "matchEnd"\) \{\s*window\.history\.pushState\(\{ king: "mesa" \}, ""\);\s*onPedirSaida\(\);\s*return;\s*\}\s*voltar\(\);/);
+    // 27/11/2026: no meio da partida, o VOLTAR (sem consulta aberta) abre o painel de saída de 3 opções.
     const ramo = codigo(MODO).match(/<MesaDoTorneioOnline[\s\S]*?\/>/)![0];
     expect(ramo).toContain("consultaAberta={consultaEm === designada.codigo}");
     expect(ramo).toContain("onFecharConsulta={fecharConsulta}");

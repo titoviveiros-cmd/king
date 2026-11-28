@@ -20,6 +20,7 @@ import { provedorDoTorneio } from "./sessao.js";
 
 export function MesaDoTorneioOnline({
   codigo, nick, avatar, titulo, onVoltarAChave, onOpenAudio, onConsultarChave, consultaAberta = false, onFecharConsulta,
+  onPedirSaida,
 }: {
   codigo: string;
   nick: string;
@@ -32,6 +33,12 @@ export function MesaDoTorneioOnline({
   /** A consulta está aberta agora: o VOLTAR do aparelho a fecha em vez de sair da mesa. */
   consultaAberta?: boolean;
   onFecharConsulta?: () => void;
+  /**
+   * O "Sair" no MEIO da partida (27/11/2026) abre o painel de 3 opções do torneio online (continuar,
+   * ausentar-me, abandonar) — quem o desenha é o ModoTorneioOnline. Com a partida encerrada (Placar
+   * Final), o "Início" volta à chave direto, como sempre.
+   */
+  onPedirSaida?: () => void;
 }) {
   const abridor = useMemo(() => {
     const s = servidorConfigurado();
@@ -56,8 +63,13 @@ export function MesaDoTorneioOnline({
       onFecharConsulta();
       return;
     }
+    if (onPedirSaida && g.game?.phase() !== "matchEnd") {
+      window.history.pushState({ king: "mesa" }, "");
+      onPedirSaida();
+      return;
+    }
     voltar();
-  }, [consultaAberta, onFecharConsulta, voltar]);
+  }, [consultaAberta, onFecharConsulta, onPedirSaida, voltar, g.game]);
   useBotaoVoltar(g.screen === "mesa", aoVoltarDoAparelho);
 
   if (g.screen !== "mesa" || !g.game) {
@@ -114,7 +126,7 @@ export function MesaDoTorneioOnline({
       onPlay={g.playCard}
       onChooseTrump={g.chooseTrump}
       onAdvance={g.advanceHand}
-      onHome={voltar}
+      onHome={onPedirSaida && g.game.phase() !== "matchEnd" ? onPedirSaida : voltar}
       onRestart={voltar}
       onOpenAudio={onOpenAudio}
       suspender={g.suspender}

@@ -42,6 +42,9 @@ import { Celebracao } from "./Celebracao.js";
 import { ConsultaDaChave } from "./ConsultaDaChave.js";
 import { ConfirmarSaida } from "./ConfirmarSaida.js";
 import {
+  chaveLocalDoTorneio, contarPausa, contarSaidaComBots, encerrarMedicao, medirMesaNaTela,
+} from "./tempoDoTorneioSolo.js";
+import {
   TelaApresentacao, TelaAvanco, TelaChave, TelaClassificacao, TelaConfronto, TelaEliminado, TelaEscolha, TelaFim,
   TelaPreparando,
 } from "./telas.js";
@@ -219,6 +222,7 @@ export default function ModoTorneio({
   // PAUSAR E CONTINUAR DEPOIS (27/11/2026): a Home, sem concluir nada. O registro de jogadas já está no
   // save (gravado a cada jogada), então o "Continuar mini-torneio" refaz a MESMA mesa, sem prazo.
   const pausar = useCallback(() => {
+    if (atual.current) contarPausa(chaveLocalDoTorneio(atual.current));
     setSaidaSobre(null);
     g.goHome();
     onSair();
@@ -234,6 +238,7 @@ export default function ModoTorneio({
   const sairDeVez = useCallback(() => {
     const jogo = g.game;
     const t = atual.current;
+    if (t) contarSaidaComBots(chaveLocalDoTorneio(t));
     if (jogo instanceof PartidaDoTorneio && t) {
       try {
         const jaTerminada = jogo.finished();
@@ -331,6 +336,22 @@ export default function ModoTorneio({
   }, [torneio]);
 
   const sair = useCallback(() => { g.goHome(); onSair(); }, [g, onSair]);
+
+  // ── TELEMETRIA MÍNIMA (27/11/2026): tempo com a mesa na tela e visível = jogo efetivo; o resto é
+  // "fora". Fim do torneio para a pessoa (campeã, eliminada, ou o fim visto) → UM evento, sem PII.
+  const naMesa = tela.t === "partida" ? chaveLocalDoTorneio(torneio ?? { formato: "mini16", semente: 0 }) : null;
+  // (Só MEDE: nenhum prazo, nenhuma expiração — o torneio individual continua sem prazo.)
+  useEffect(() => (naMesa ? medirMesaNaTela(naMesa) : undefined), [naMesa]);
+  const fimParaAPessoa = tela.t === "fim" || tela.t === "celebracao" || tela.t === "eliminado";
+  useEffect(() => {
+    const t = atual.current;
+    if (!fimParaAPessoa || !t) return;
+    encerrarMedicao(chaveLocalDoTorneio(t), {
+      formato: t.formato,
+      campeao: campeao(t) === ID_DO_HUMANO,
+      partidas: t.mesas.filter((m) => m.assentos.includes(ID_DO_HUMANO) && m.resultado).length,
+    });
+  }, [fimParaAPessoa]);
 
   // A FESTA DA CONQUISTA (confetes) só na PRIMEIRA vez que a tela final aparece: voltar da chave para
   // ela não repete. A passada dura ~5 s; depois de 6 s a festa sai do DOM.

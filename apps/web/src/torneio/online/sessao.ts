@@ -119,13 +119,25 @@ export const TOLERANCIA_DO_RELOGIO_MS = 60_000;
 export const AVISO_DE_PRAZO_ESGOTADO =
   "O prazo para voltar ao torneio expirou: você ficou mais de 5 minutos fora ou sem jogar, e um bot assumiu o seu lugar.";
 
-interface RegistroDoUltimo { codigo: string; vistoEm: number | null }
+interface RegistroDoUltimo {
+  codigo: string;
+  vistoEm: number | null;
+  /**
+   * O fim do prazo de volta COMO O SERVIDOR O DISSE (27/11/2026): `agora + restaMs` no instante em que
+   * a resposta chegou. Sem ele (o servidor não disse nada), a tela não mostra contagem nenhuma.
+   */
+  prazoAte?: number | null;
+}
 
 function lerRegistro(): RegistroDoUltimo | null {
   try {
     const v = JSON.parse(localStorage.getItem(CHAVE_DO_ULTIMO) ?? "null") as { codigo?: unknown; vistoEm?: unknown } | null;
     if (typeof v?.codigo !== "string" || !/^\d{6}$/.test(v.codigo)) return null;
-    return { codigo: v.codigo, vistoEm: Number.isSafeInteger(v.vistoEm) ? (v.vistoEm as number) : null };
+    const prazoAte = (v as { prazoAte?: unknown }).prazoAte;
+    return {
+      codigo: v.codigo, vistoEm: Number.isSafeInteger(v.vistoEm) ? (v.vistoEm as number) : null,
+      prazoAte: Number.isSafeInteger(prazoAte) ? (prazoAte as number) : null,
+    };
   } catch { return null; }
 }
 
@@ -135,6 +147,8 @@ function lerRegistro(): RegistroDoUltimo | null {
  */
 export function registroValido(r: RegistroDoUltimo | null, agora: number): boolean {
   if (!r || r.vistoEm === null) return false;
+  // O servidor disse até quando: passou disso, a volta está fechada — o botão some.
+  if (r.prazoAte != null && agora >= r.prazoAte) return false;
   const passou = agora - r.vistoEm;
   return passou < PRAZO_DE_VOLTA_MS && passou > -TOLERANCIA_DO_RELOGIO_MS;
 }
@@ -153,12 +167,27 @@ export function ultimoTorneioExpirado(agora = Date.now()): string | null {
   const r = lerRegistro();
   return r && !registroValido(r, agora) ? r.codigo : null;
 }
-export function guardarUltimoTorneio(codigo: string, agora = Date.now()): void {
-  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ codigo, vistoEm: agora })); } catch { /* sem storage: segue */ }
+export function guardarUltimoTorneio(codigo: string, agora = Date.now(), prazoAte: number | null = null): void {
+  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ codigo, vistoEm: agora, prazoAte })); } catch { /* sem storage: segue */ }
 }
-/** Conectado agora: renova o "visto em" do registro — só se ele é deste mesmo torneio. */
+/**
+ * Conectado agora: renova o "visto em" do registro — só se ele é deste mesmo torneio. O prazo do
+ * servidor, se houver, NÃO é renovado por isto: só uma resposta nova do servidor o muda.
+ */
 export function renovarUltimoTorneio(codigo: string, agora = Date.now()): void {
-  if (lerRegistro()?.codigo === codigo) guardarUltimoTorneio(codigo, agora);
+  const r = lerRegistro();
+  if (r?.codigo === codigo) guardarUltimoTorneio(codigo, agora, r.prazoAte ?? null);
+}
+/** O servidor disse quanto falta (ou que nada está correndo: `null`). Grava o fim, pelo relógio de agora. */
+export function gravarPrazoDoServidor(codigo: string, restaMs: number | null, agora = Date.now()): void {
+  const r = lerRegistro();
+  if (r?.codigo !== codigo) return;
+  guardarUltimoTorneio(codigo, r.vistoEm ?? agora, restaMs === null ? null : agora + Math.max(0, restaMs));
+}
+/** O fim do prazo dito pelo servidor para o torneio guardado (ou `null`: o servidor não disse). */
+export function prazoGuardado(): { codigo: string; prazoAte: number } | null {
+  const r = lerRegistro();
+  return r && r.prazoAte != null ? { codigo: r.codigo, prazoAte: r.prazoAte } : null;
 }
 export function esquecerUltimoTorneio(): void {
   try { localStorage.removeItem(CHAVE_DO_ULTIMO); } catch { /* idem */ }
@@ -194,6 +223,12 @@ export function torneioInexistente(e: unknown): boolean {
 export function deveEsquecerOUltimo(pedido: PedidoDeTorneio, erro: unknown, guardado: string | null): boolean {
   return pedido.tipo === "entrar" && guardado !== null && pedido.codigo === guardado
     && (torneioInexistente(erro) || prazoDeVoltaEsgotado(erro));
+}
+
+/** "m:ss" de um prazo em ms (nunca negativo). */
+export function relogioDoPrazo(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 export const AVISO_DO_TORNEIO_ANTERIOR = "O torneio anterior não está mais disponível. Crie um novo ou entre com outro código.";

@@ -39,6 +39,18 @@ async function abrirTorneioOnline(page: Page, apelido: string, avatar: string): 
   await expect(page.getByRole("heading", { name: "Mini-torneio online" })).toBeVisible({ timeout: 20_000 });
 }
 
+/**
+ * Sai da mesa pelo painel de saída (27/11/2026): "Ausentar-me" — o servidor joga por ela — e, se
+ * `voltar`, volta à chave pelo "Voltar ao torneio" (a mesa não reabre sozinha depois da ausência).
+ */
+async function ausentar(page: Page, voltar = true): Promise<void> {
+  await page.locator(".mesa .btn.ghost", { hasText: "Sair" }).click();
+  await page.getByRole("button", { name: "Ausentar-me (volto em até 5 min)" }).click();
+  if (!voltar) return;
+  await page.getByRole("button", { name: /Voltar ao torneio/ }).click();
+  await expect(page.locator(".tn-chave")).toBeVisible({ timeout: 20_000 });
+}
+
 /** Nada vaza para o lado: a página nunca ganha rolagem horizontal. */
 async function semRolagemLateral(page: Page): Promise<void> {
   const r = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
@@ -52,11 +64,13 @@ async function acompanharAteCampeao(pages: Page[], prazoMs = 240_000): Promise<v
     for (const page of pages) {
       if (await page.locator(".mesa").isVisible().catch(() => false)) {
         await semRolagemLateral(page);
-        await page.locator(".mesa .btn.ghost", { hasText: "Sair" }).click().catch(() => undefined);
+        await ausentar(page).catch(() => undefined);
       }
       const placarFinal = page.getByRole("button", { name: "Home" });
       if (await placarFinal.isVisible().catch(() => false)) await placarFinal.click().catch(() => undefined);
     }
+    // o INTERVALO entre fases: quem é esperado toca "Estou pronto" (a fase começa antes dos 5 s)
+    for (const page of pages) await page.getByRole("button", { name: "Estou pronto" }).click({ timeout: 500 }).catch(() => undefined);
     const prontos = await Promise.all(pages.map((p) => p.locator(".tno-faixa-campeao").isVisible().catch(() => false)));
     if (prontos.every(Boolean)) return;
     await pages[0].waitForTimeout(500);
@@ -102,7 +116,7 @@ test("dois amigos e 14 bots: lobby, mesas reais, chave ao vivo e campeão único
       await semRolagemLateral(p);
     }
     // ── volta à chave: a chave inteira, humanos e bots, a fase e a situação ──
-    for (const p of [a.page, b.page]) await p.locator(".mesa .btn.ghost", { hasText: "Sair" }).click();
+    for (const p of [a.page, b.page]) await ausentar(p);
     for (const p of [a.page, b.page]) {
       await expect(p.locator(".tn-chave")).toBeVisible({ timeout: 10_000 });
       await expect(p.locator(".tn-col")).toHaveCount(3); // Mesas iniciais → Semifinal → Final
