@@ -25,6 +25,7 @@
 //     chave uma vez; a pessoa vê o resultado quando voltar; a próxima mesa espera o "▶ Jogar".
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useKingGame } from "../game/useKingGame.js";
+import { TEMPOS } from "../game/timings.js";
 import { Mesa } from "../ui/Mesa.js";
 import { useBotaoVoltar } from "../ui/useBotaoVoltar.js";
 import type { Avatar } from "../ui/avatares.js";
@@ -93,7 +94,8 @@ export default function ModoTorneio({
   onSair: () => void;
   onOpenAudio: () => void;
 }) {
-  const g = useKingGame();
+  // O bot do TORNEIO anda no passo próprio (350 ms); o "Jogar agora" segue no de sempre.
+  const g = useKingGame({ passoDoBot: TEMPOS.botPassoNoTorneio });
   // A RETOMADA É LIDA NA MONTAGEM, antes do primeiro quadro: quem toca "Continuar mini-torneio" nunca
   // vê a escolha de formato piscar. Uma partida interrompida sem querer volta direto à Mesa, refeita
   // pelo registro de jogadas, no ponto exato; um resultado ainda não visto aparece antes de tudo.

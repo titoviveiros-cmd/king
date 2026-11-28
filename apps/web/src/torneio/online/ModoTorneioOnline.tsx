@@ -22,6 +22,8 @@ import { MesaDoTorneioOnline } from "./MesaDoTorneioOnline.js";
 import { SaidaDoTorneioOnline } from "./SaidaDoTorneioOnline.js";
 import { prazoGuardado, relogioDoPrazo } from "./sessao.js";
 import { Confetes, TrofeuDoCampeao } from "../ConquistaFinal.js";
+import { XpConquistado } from "../../ui/CelebracaoDoXp.js";
+import type { ResultadoDoXp } from "../../game/celebracaoDoXp.js";
 
 /** A festa da conquista só na PRIMEIRA vez que a pessoa vê o fim DESTE torneio (recarregar não repete). */
 function primeiraVezNoFim(codigo: string): boolean {
@@ -484,7 +486,11 @@ export function PainelDoIntervalo({ e, eu, intervalo, onPronto }: {
   );
 }
 
-function ConquistaOnline({ e, eu, campeao }: { e: EstadoDoTorneio; eu: number | null; campeao: NonNullable<ReturnType<typeof participante>> }) {
+export function ConquistaOnline({ e, eu, campeao, xp = null }: {
+  e: EstadoDoTorneio; eu: number | null; campeao: NonNullable<ReturnType<typeof participante>>;
+  /** O XP do torneio — só com crédito oficial (política proporcional desligada: ninguém passa). */
+  xp?: ResultadoDoXp | null;
+}) {
   const [festa] = useState(() => primeiraVezNoFim(e.codigo));
   return (
     <div className="tn-conquista">
@@ -494,6 +500,7 @@ function ConquistaOnline({ e, eu, campeao }: { e: EstadoDoTorneio; eu: number | 
         <TrofeuDoCampeao campeao={{ nome: campeao.nome, avatar: campeao.avatar, bot: !campeao.humano }} />
         <p className="tn-resultado-rotulo" aria-hidden>RESULTADO FINAL</p>
         <PodioOnline e={e} eu={eu} />
+        {xp && <XpConquistado r={xp} />}
       </div>
     </div>
   );

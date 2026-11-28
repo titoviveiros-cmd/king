@@ -11,6 +11,8 @@
 //     (`pointer-events: none`) e some com `prefers-reduced-motion`. Partículas determinísticas
 //     (posição pelo índice), como na celebração de 8 s.
 import type { ReactNode } from "react";
+import type { ResultadoDoXp } from "../game/celebracaoDoXp.js";
+import { XpConquistado } from "../ui/CelebracaoDoXp.js";
 import { desenhoDoAvatar } from "../ui/avatares.js";
 import "./conquista.css";
 
@@ -100,7 +102,7 @@ export function TrofeuDoCampeao({ campeao, titulo = "Campeão" }: { campeao: { n
  * A TELA DE CONQUISTA: a chave (só consulta) ao lado da taça, da placa do campeão e do pódio. `festa`
  * liga os confetes (a primeira vez); `acoes` são os botões da modalidade.
  */
-export function ConquistaFinal({ chave, campeao, lugares, venci, mensagem, festa, acoes, titulo = "Campeão" }: {
+export function ConquistaFinal({ chave, campeao, lugares, venci, mensagem, festa, acoes, titulo = "Campeão", xp = null }: {
   chave?: ReactNode;
   campeao: { nome: string; avatar?: string; bot: boolean };
   lugares: LugarFinal[];
@@ -110,6 +112,11 @@ export function ConquistaFinal({ chave, campeao, lugares, venci, mensagem, festa
   festa: boolean;
   acoes: ReactNode;
   titulo?: string;
+  /**
+   * O XP DO TORNEIO (28/11/2026) — SÓ com crédito oficial confirmado (política proporcional, PR #20).
+   * Enquanto a política está desligada, ninguém passa isto: nenhuma tela mostra ganho fictício.
+   */
+  xp?: ResultadoDoXp | null;
 }) {
   return (
     <div className={`tn-conquista ${venci ? "tn-conquista-venci" : ""}`}>
@@ -120,6 +127,7 @@ export function ConquistaFinal({ chave, campeao, lugares, venci, mensagem, festa
         <p className="tn-resultado-rotulo" aria-hidden>RESULTADO FINAL</p>
         <PodioDosQuatro lugares={lugares} />
         <div className={`tn-faixa-msg ${venci ? "tn-faixa-msg-venci" : ""}`}>{mensagem}</div>
+        {xp && <XpConquistado r={xp} />}
         <div className="tn-acoes tn-conquista-acoes">{acoes}</div>
       </div>
     </div>

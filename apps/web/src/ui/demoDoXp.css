@@ -1,0 +1,5 @@
+/* SIMULAÇÃO (só builds de teste): o aviso é impossível de não ver. */
+.xpc-aviso-demo{margin:0;padding:4px 10px;border-radius:10px;background:#5b1020;border:1px dashed #ffb3a8;color:#ffe9e4;
+  font-weight:800;font-size:clamp(.66rem,2vh,.82rem);}
+.xpc-demo-cenas{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;}
+.xpc-demo-cenas .btn{min-height:34px;font-size:clamp(.62rem,1.9vh,.78rem);}

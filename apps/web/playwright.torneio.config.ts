@@ -16,6 +16,8 @@ const VIEWPORTS = [
   { w: 667, h: 375 },
   { w: 800, h: 360 },
   { w: 852, h: 393 },
+  // 28/11/2026: o celular deitado mais BAIXO pedido na homologação.
+  { w: 740, h: 320 },
 ];
 
 export default defineConfig({

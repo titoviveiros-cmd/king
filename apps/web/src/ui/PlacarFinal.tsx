@@ -13,7 +13,9 @@ import { anunciarFimDePartida } from "../analytics/partida.js";
 import { InsigniaEmLinha, etiquetaDoAvatar } from "./Insignia.js";
 import { BalaoSocial, BotaoSocial, reacoesDaMesa, type MesaMultiplayer } from "./MesaOnline.js";
 import { useXpDaPartida, xpParaExibir } from "../game/xpDaPartida.js";
-import { XpNoFim, XpPendente } from "./Progresso.js";
+import { XpDetalhes, XpNoFim, XpPendente } from "./Progresso.js";
+import { useCelebracaoDoXp } from "../game/useCelebracaoDoXp.js";
+import { SubidaDeNivel, XpConquistado } from "./CelebracaoDoXp.js";
 import { NovoRecorde } from "./Recordes.js";
 import { useNovoRecorde } from "../game/useNovoRecorde.js";
 import { leitorDeRecordesConfigurado, marcarCelebrado } from "../auth/recordes.js";
@@ -69,6 +71,11 @@ export function PlacarFinal({
   const novoRecorde = useNovoRecorde(game, mp ? { matchId: mp.matchId, creditoConfirmado: xp !== null } : null,
     mp ? leitorDeRecordesConfigurado() : null);
   const [recordeFechado, setRecordeFechado] = useState(false);
+
+  // A EXPERIÊNCIA DO XP (28/11/2026): animada só na PRIMEIRA vez deste lançamento nesta conta e neste
+  // aparelho; a subida de nível abre depois da encenação e do "novo recorde", uma vez, e se fecha com
+  // um toque. Sem crédito confirmado, nada é celebrado (e a partida fica pendente para a Home).
+  const cel = useCelebracaoDoXp(xp, mp?.matchId, buscaDoXp.fase);
 
   // PARA A MEDIÇÃO: a MINHA posição e se ela é dividida com alguém. Não o placar bruto — só o
   // resultado que responde "quem termina em que lugar volta a jogar?".
@@ -299,7 +306,7 @@ export function PlacarFinal({
                   "entra na Fase 7" — promessa de algo que o jogo não entregava. Agora é o crédito
                   que o banco confirmou para ESTA partida, e o nível relido depois dele. Por último
                   na coluna e em tom menor: quem venceu continua sendo o assunto desta tela. */}
-              {xp ? <XpNoFim xp={xp} matchId={mp?.matchId} /> : <XpPendente fase={buscaDoXp.fase} />}
+              {xp && cel.resultado && cel.animar ? <XpAnimado xp={xp} cel={cel} matchId={mp?.matchId} /> : xp ? <XpNoFim xp={xp} matchId={mp?.matchId} /> : <XpPendente fase={buscaDoXp.fase} />}
             </>
           )}
         </div>
@@ -309,6 +316,20 @@ export function PlacarFinal({
       {completo && novoRecorde && !recordeFechado && (
         <NovoRecordeUmaVez recorde={novoRecorde} onFechar={() => setRecordeFechado(true)} />
       )}
+      {completo && !(novoRecorde && !recordeFechado) && cel.resultado && cel.subidaAberta && (
+        <SubidaDeNivel r={cel.resultado} onFechar={cel.fecharSubida} />
+      )}
+    </div>
+  );
+}
+
+/** A EXPERIÊNCIA CONQUISTADA animada (primeira vez deste lançamento) + a conta e a sequência de sempre. */
+function XpAnimado({ xp, cel, matchId }: { xp: NonNullable<ReturnType<typeof xpParaExibir>>; cel: ReturnType<typeof useCelebracaoDoXp>; matchId?: string }) {
+  if (!cel.resultado) return null;
+  return (
+    <div className="fimxp-animado">
+      <XpConquistado r={cel.resultado} posicao={xp.credito.posicao} onVerSubida={cel.subiu ? cel.abrirSubida : undefined} />
+      <XpDetalhes xp={xp} matchId={matchId} />
     </div>
   );
 }

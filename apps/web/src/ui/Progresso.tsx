@@ -136,6 +136,28 @@ export function XpNoFim({ xp, matchId }: { xp: XpDaPartida; matchId?: string }) 
 }
 
 /**
+ * O que acompanha a EXPERIÊNCIA CONQUISTADA animada (28/11/2026): a conta do XP (penalidade do Rei,
+ * redução diária) e a sequência — as mesmas regras de `XpNoFim`, sem repetir o "+N" nem a barra.
+ */
+export function XpDetalhes({ xp, matchId }: { xp: XpDaPartida; matchId?: string }) {
+  const seq = sequenciaDaPartida(xp, matchId);
+  const conta = contaDoXp(xp.credito.composicao);
+  if (!conta && seq === null) return null;
+  return (
+    <div className="fimxp fimxp-detalhes" role="note" aria-label={`${conta ? descreverConta(conta) : ""}${conta && seq !== null ? "; " : ""}${seq !== null ? `sequência de ${dias(seq)}` : ""}`}>
+      {conta && (
+        <span className="fimxp-conta" aria-hidden>
+          <span className="fimxp-bruto">{conta.bruto}</span>
+          {conta.rei > 0 && <span className="fimxp-rei">−{conta.rei} Rei de Copas</span>}
+          {conta.diaria > 0 && <span className="fimxp-diaria">−{conta.diaria} redução diária</span>}
+        </span>
+      )}
+      {seq !== null && <span className="fimxp-seq" aria-hidden>🔥 Sequência: {dias(seq)}</span>}
+    </div>
+  );
+}
+
+/**
  * O XP AINDA NÃO CONFIRMADO (Entrega C). O crédito é gravado pelo servidor segundos depois do fim; até
  * o banco confirmar, a tela diz que está confirmando — e NENHUM número: nem bruto, nem penalidade do
  * Rei, nem redução, nem líquido. Se as tentativas acabarem sem crédito, diz que segue em confirmação

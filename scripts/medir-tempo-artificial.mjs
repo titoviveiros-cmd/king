@@ -18,6 +18,7 @@ const ATUAL = {
   individual: { botPasso: 520, leituraDaVaza: 1150, fimDeMao: 1800, distribuicao: 1020 },
   online: { cortesiaDoBot: 900, leituraDaVaza: 1150, pisoDoPlacar: 8000 },
 };
+// 28/11/2026: aplicadas SÓ nos torneios (botPassoNoTorneio = 350; cortesiaDoBotNoTorneio = 600).
 const PROPOSTA = {
   individual: { botPasso: 350, leituraDaVaza: 1150, fimDeMao: 1800, distribuicao: 1020 },
   online: { cortesiaDoBot: 600, leituraDaVaza: 1150, pisoDoPlacar: 8000 },
@@ -58,8 +59,8 @@ const saida = {
   sementes: `1000..${1000 + N - 1}`,
   porPartida: { maos: r(maos), vazas: r(vazas), jogadas: r(jogadas) },
   tempoArtificialPorPartidaSegundos: {
-    individual: { atual: r(individual(ATUAL.individual)), proposta: r(individual(PROPOSTA.individual)) },
-    online2humanos: { atual: r(online2(ATUAL.online)), proposta: r(online2(PROPOSTA.online)) },
+    individual: { tradicional: r(individual(ATUAL.individual)), torneio: r(individual(PROPOSTA.individual)) },
+    online2humanos: { tradicional: r(online2(ATUAL.online)), torneio: r(online2(PROPOSTA.online)) },
   },
   observacao: "limite inferior (castigo e vaza do King com leitura comum); tempo humano fora da conta",
 };

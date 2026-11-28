@@ -51,7 +51,8 @@ function maoDaUrl(): number | null {
  * O modo multiplayer é um hook irmão (`useKingOnline`) com a MESMA forma de retorno; a Mesa não
  * sabe qual dos dois a está alimentando.
  */
-export function useKingGame() {
+export function useKingGame(opcoes: { passoDoBot?: number } = {}) {
+  const passoDoBot = opcoes.passoDoBot ?? TEMPOS.botPasso;
   const ref = useRef<KingGame | null>(null);
   const [screen, setScreen] = useState<"home" | "mesa">("home");
   const ap = useApresentacao();
@@ -127,9 +128,9 @@ export function useKingGame() {
         return;
       }
       // handEnd / matchEnd / vez do humano → aguarda clique
-    }, TEMPOS.botPasso);
+    }, passoDoBot);
     return () => clearInterval(id);
-  }, [screen, afterPlay, bump, emPausa]);
+  }, [screen, afterPlay, bump, emPausa, passoDoBot]);
 
   useSonsDeTransicao(ref.current, screen === "mesa");
 

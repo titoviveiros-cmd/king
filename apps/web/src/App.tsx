@@ -22,6 +22,15 @@ import { PainelConta } from "./ui/PainelConta.js";
 import { aoConviteDoApp } from "./nativo/linkDoApp.js";
 import { leitorDeProgressoConfigurado } from "./auth/progresso.js";
 import { useMeuProgresso } from "./game/useMeuProgresso.js";
+import { useXpQueChegouDepois } from "./game/useCelebracaoDoXp.js";
+import { SubidaDeNivel } from "./ui/CelebracaoDoXp.js";
+
+// A SIMULAÇÃO DO XP (só homologação): fora dos builds de teste, `DemoDoXp` é `null` e o import() fica
+// num ramo morto — o bundle de produção não contém o arquivo.
+const DemoDoXp = import.meta.env.VITE_KING_DEMO_XP === "1" ? lazy(() => import("./ui/DemoDoXp.js")) : null;
+const pedeDemoDoXp = (): boolean => {
+  try { return new URLSearchParams(window.location.search).has("demo-xp"); } catch { return false; }
+};
 import { cosmeticosConfigurados, DESBLOQUEAVEIS, liberadosNo } from "./auth/cosmeticos.js";
 import { useCosmeticos } from "./game/useCosmeticos.js";
 import { NovoItemDesbloqueado, VitrineDeItens } from "./ui/Cosmeticos.js";
@@ -236,6 +245,9 @@ function ModoLocal({
   const progresso = useMeuProgresso(leitorDeProgressoConfigurado(), naHome);
   // OS ITENS DA COROA (Entrega B): lidos junto com o progresso. Sem vitrine, nada muda na Home.
   const cosmeticos = useCosmeticos(cosmeticosConfigurados(), progresso);
+  // O XP QUE CHEGOU DEPOIS (28/11/2026): crédito confirmado depois do Placar Final, celebrado UMA vez.
+  const xpDepois = useXpQueChegouDepois(leitorDeProgressoConfigurado(), progresso, naHome);
+  const [demoXp, setDemoXp] = useState(() => DemoDoXp !== null && pedeDemoDoXp());
   const [itensAbertos, setItensAbertos] = useState(false);
   const [recordesAbertos, setRecordesAbertos] = useState(false);
 
@@ -292,6 +304,12 @@ function ModoLocal({
             onVer={() => { cosmeticos.dispensarCelebracao(); setItensAbertos(true); }}
             onFechar={cosmeticos.dispensarCelebracao}
           />
+        )}
+        {!itensAbertos && !contaAberta && !recordesAbertos && cosmeticos.celebrar.length === 0 && xpDepois.resultado && (
+          <SubidaDeNivel r={xpDepois.resultado} origem="Da sua última partida online" onFechar={xpDepois.fechar} />
+        )}
+        {DemoDoXp && demoXp && (
+          <Suspense fallback={null}><DemoDoXp onFechar={() => setDemoXp(false)} /></Suspense>
         )}
         {contaAberta && (
           <PainelConta

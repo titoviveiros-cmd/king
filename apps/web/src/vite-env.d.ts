@@ -4,6 +4,8 @@
 interface ImportMetaEnv {
   /** URL pública do servidor multiplayer (Colyseus Cloud). Ausente = só modo local/bots. */
   readonly VITE_KING_SERVER_URL?: string;
+  /** SÓ builds de teste (homologação LAN/E2E): liga a SIMULAÇÃO da experiência de XP em `?demo-xp`. */
+  readonly VITE_KING_DEMO_XP?: string;
   /** Token PÚBLICO de projeto do PostHog (`phc_…`). Ausente = analytics em silêncio. */
   readonly VITE_POSTHOG_KEY?: string;
   /** Host de ingestão do PostHog (https). Ausente = analytics em silêncio. */

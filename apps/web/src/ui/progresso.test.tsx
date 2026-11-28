@@ -203,7 +203,8 @@ describe("Placar Final — o XP da partida", () => {
     const fim = codigo.indexOf("</>", inicio);
     expect(inicio).toBeGreaterThan(-1);
     // crédito confirmado → o bloco do XP; senão, o estado da confirmação (sem número nenhum)
-    expect(codigo.slice(inicio, fim)).toContain("{xp ? <XpNoFim xp={xp} matchId={mp?.matchId} /> : <XpPendente fase={buscaDoXp.fase} />}");
+    // 28/11/2026: na PRIMEIRA vez do lançamento, a experiência animada; depois (recarga), o bloco de sempre
+    expect(codigo.slice(inicio, fim)).toContain("{xp && cel.resultado && cel.animar ? <XpAnimado xp={xp} cel={cel} matchId={mp?.matchId} /> : xp ? <XpNoFim xp={xp} matchId={mp?.matchId} /> : <XpPendente fase={buscaDoXp.fase} />}");
     expect(codigo.match(/<XpNoFim/g)).toHaveLength(1); // um lugar só: re-render não duplica
     expect(codigo.match(/<XpPendente/g)).toHaveLength(1);
   });
