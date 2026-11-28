@@ -25,13 +25,16 @@ import {
   type DefinirAvatar, type DefinirConfirmacao, type OpcoesDoTorneio, type ServidorParaClienteTorneio,
 } from "../protocol/index.js";
 import {
-  AVISO_DE_ABANDONO, abandonou, abrirMesa, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar,
+  AVISO_DE_ABANDONO, abandonarDeVez, abandonou, abrirMesa, elegiveisDoIntervalo, emIntervalo, fecharIntervaloSeAcabou,
+  marcarPronto, prazoDeVolta, restoDoIntervalo, resumoDeDuracao, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar,
   desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, iniciar, inscrever, marcarAusente,
   marcarDecisaoAutomatica, marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa,
   podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarResultado, temHumano,
   totalDeFases,
   type MesaOnline, type TorneioOnline,
 } from "../torneio/coordenador.js";
+/** A frase da saída definitiva (escolha da pessoa, já confirmada na tela). */
+export const AVISO_DE_SAIDA_DEFINITIVA = "Você saiu do torneio. Um bot assumiu o seu lugar até o fim, e os demais seguem jogando.";
 import { armazemEmUso } from "../torneio/armazem.js";
 import { aceitaRetirada, depositarMesa } from "../torneio/mesasDoTorneio.js";
 import { SALA_KING } from "./nomesDasSalas.js";
@@ -173,6 +176,12 @@ export const EstadoPublicoDoTorneio = schema({
   motivo: "string",
   participantes: [ParticipanteDoTorneio],
   mesas: [MesaPublicaDoTorneio],
+  /** Intervalo entre fases: a fase que espera para abrir, ou -1 (sem intervalo). Aditivo. */
+  intervalo: "number",
+  /** Ids de participante que podem tocar "Estou pronto" neste intervalo. */
+  aguardados: ["number"],
+  /** Ids de participante que já tocaram "Estou pronto". */
+  prontos: ["number"],
 }, "EstadoPublicoDoTorneio");
 export type EstadoPublicoDoTorneio = InstanceType<typeof EstadoPublicoDoTorneio>;
 
@@ -260,6 +269,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     estado.totalFases = totalDeFases(this.#t);
     estado.participantes = new ArraySchema<ParticipanteDoTorneio>();
     estado.mesas = new ArraySchema<MesaPublicaDoTorneio>();
+    estado.intervalo = -1;
+    estado.aguardados = new ArraySchema<number>();
+    estado.prontos = new ArraySchema<number>();
     this.setState(estado);
 
     if (recuperado) {
@@ -278,7 +290,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       this.#salvar();
       this.#refletir();
       if (this.#t.status === "andamento") {
-        void this.#abrirMesas();
+        // Intervalo gravado: continua de onde estava, pelo relógio do servidor (o reinício não o renova).
+        if (emIntervalo(this.#t)) this.#armarFimDoIntervalo();
+        else void this.#abrirMesas();
       } else if (this.#t.status === "encerrado" || this.#t.status === "interrompido") {
         // A chave final fica visível só pelo que resta da retenção.
         this.#encerrando = true;
@@ -311,6 +325,38 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     });
     this.onMessage("TORNEIO_SAIR", (client: ClienteDoTorneio) => {
       if (this.#t.status === "lobby") void client.leave(CloseCode.CONSENTED);
+    });
+    // INTERVALO ENTRE FASES: "Estou pronto". Todos os elegíveis prontos → a fase começa já.
+    this.onMessage("TORNEIO_PRONTO", (client: ClienteDoTorneio) => {
+      if (!this.#noRitmo(client)) return;
+      const playerId = client.userData?.playerId ?? "";
+      if (!emIntervalo(this.#t)) return this.#recusar(client, "FORA_DA_FASE", "Não há intervalo agora");
+      if (!marcarPronto(this.#t, playerId)) return;
+      this.#mudou();
+      this.#talvezFecharIntervalo();
+    });
+    // SAÍDA TEMPORÁRIA: a ausência conta JÁ (relógio do servidor) e o bot joga por ele na mesa, até
+    // ele voltar dentro dos 5 min. O prazo devolvido é o do servidor — o cliente só o mostra.
+    this.onMessage("TORNEIO_AUSENTAR", (client: ClienteDoTorneio) => {
+      if (!this.#noRitmo(client)) return;
+      const playerId = client.userData?.playerId ?? "";
+      if (this.#t.status !== "andamento" || !participanteDe(this.#t, playerId) || abandonou(this.#t, playerId)) {
+        return this.#recusar(client, "FORA_DA_FASE", "Não há partida do torneio da qual se ausentar agora");
+      }
+      marcarAusente(this.#t, playerId, Date.now());
+      this.#salvar();
+      this.#naMesaDe(playerId, (mesa) => mesa.assistirNoTorneio?.(playerId));
+      this.#mandarPrazo(playerId, false);
+    });
+    // SAÍDA DEFINITIVA (já confirmada na tela): o bot assume de vez, sem volta; os demais seguem.
+    this.onMessage("TORNEIO_ABANDONAR", (client: ClienteDoTorneio) => {
+      if (!this.#noRitmo(client)) return;
+      const playerId = client.userData?.playerId ?? "";
+      const r = abandonarDeVez(this.#t, playerId, Date.now());
+      if (r === "fora") return this.#recusar(client, "FORA_DA_FASE", "Não há torneio em andamento do qual sair");
+      this.#retirar(playerId, true);
+      this.#mudou();
+      this.#talvezFecharIntervalo();
     });
     // Qualquer outra mensagem — inclusive "resultado", "avançar", "classificar" — não existe aqui.
     // O cliente não tem como dizer nada sobre partidas: elas só chegam pelas salas que as jogaram.
@@ -398,6 +444,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#mudou();
     this.#contarQuemE(client);
     this.#mandarMesaSeHouver(id.playerId);
+    this.#mandarPrazo(id.playerId, true);
+    this.#mandarIntervalo(client);
   }
 
   onReconnect(client: ClienteDoTorneio): void {
@@ -418,6 +466,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#refletir();
     this.#contarQuemE(client);
     this.#mandarMesaSeHouver(playerId);
+    this.#mandarPrazo(playerId, true);
+    this.#mandarIntervalo(client);
   }
 
   async onDrop(client: ClienteDoTorneio, code?: number): Promise<void> {
@@ -497,7 +547,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     for (const m of mesasParaAbrir(this.#t)) {
       if (!this.#vivo || this.#t.status !== "andamento") return;
       const chave = randomUUID();
-      if (!abrirMesa(this.#t, m.id, chave)) continue;
+      if (!abrirMesa(this.#t, m.id, chave, Date.now())) continue;
       this.#salvar();
       if (temHumano(this.#t, m)) void this.#abrirSala(m, chave);
       else void this.#simular(m, chave);
@@ -526,11 +576,11 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
         // (o início de uma sequência, ou o gesto que a zera) — nunca a cada carta.
         aoDecidirPeloHumano: (playerId) => {
           if (!this.#tentativaViva(m.id, chave)) return;
-          if (marcarDecisaoAutomatica(this.#t, playerId, Date.now())) this.#salvar();
+          if (marcarDecisaoAutomatica(this.#t, playerId, Date.now())) { this.#salvar(); this.#mandarPrazo(playerId, true); }
         },
         aoGestoHumano: (playerId) => {
           if (!this.#tentativaViva(m.id, chave)) return;
-          if (registrarGestoHumano(this.#t, playerId, Date.now())) this.#salvar();
+          if (registrarGestoHumano(this.#t, playerId, Date.now())) { this.#salvar(); this.#mandarPrazo(playerId, true); }
         },
       });
       const sala = await matchMaker.createRoom(SALA_KING, { mesaDoTorneio: bilhete });
@@ -577,7 +627,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
    * a conexão que ainda houver (o inativo está conectado) recebe o aviso e é encerrada. A volta já é
    * recusada por `podeVoltar` (4014). Quem ficou não é tocado.
    */
-  #retirar(playerId: string): void {
+  #retirar(playerId: string, voluntaria = false): void {
     const p = participanteDe(this.#t, playerId);
     const m = p ? mesaAtualDe(this.#t, p.id) : undefined;
     const roomId = m ? this.#salasDasMesas.get(m.id) : undefined;
@@ -591,9 +641,57 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#conexoes.delete(playerId);
     this.#caidos.delete(playerId);
     if (this.clients.includes(c)) {
-      this.#recusar(c, "TORNEIO_ABANDONADO", AVISO_DE_ABANDONO);
+      if (voluntaria) this.#enviar(c, "TORNEIO_SAIU", { message: AVISO_DE_SAIDA_DEFINITIVA });
+      else this.#recusar(c, "TORNEIO_ABANDONADO", AVISO_DE_ABANDONO);
       void c.leave(CloseCode.CONSENTED);
     }
+  }
+
+  /** A KingRoom viva da mesa atual desta conta, se houver. */
+  #naMesaDe(playerId: string, fn: (mesa: { assistirNoTorneio?(p: string): void; retirarDoTorneio(p: string): void }) => void): void {
+    const p = participanteDe(this.#t, playerId);
+    const m = p ? mesaAtualDe(this.#t, p.id) : undefined;
+    const roomId = m ? this.#salasDasMesas.get(m.id) : undefined;
+    const mesa = roomId ? matchMaker.getLocalRoomById(roomId) : undefined;
+    if (aceitaRetirada(mesa)) {
+      try { fn(mesa); } catch { /* a mesa não derruba o torneio */ }
+    }
+  }
+
+  // ══════════════════ INTERVALO ENTRE FASES ══════════════════
+
+  #timerDoIntervalo: { clear(): void } | null = null;
+
+  /** Agenda o fim automático do intervalo no instante gravado (`ate`, relógio do servidor). */
+  #armarFimDoIntervalo(): void {
+    this.#timerDoIntervalo?.clear();
+    const resta = restoDoIntervalo(this.#t, Date.now());
+    if (resta === null) return;
+    this.#timerDoIntervalo = this.clock.setTimeout(() => this.#talvezFecharIntervalo(), resta + 5);
+    for (const c of this.#conexoes.values()) this.#mandarIntervalo(c);
+  }
+
+  /** Fecha o intervalo se acabou (prazo, todos prontos, ninguém elegível) e abre as mesas. */
+  #talvezFecharIntervalo(): void {
+    if (!this.#vivo || !fecharIntervaloSeAcabou(this.#t, Date.now())) return;
+    this.#timerDoIntervalo?.clear();
+    this.#timerDoIntervalo = null;
+    this.#mudou();
+    void this.#abrirMesas();
+  }
+
+  #mandarIntervalo(c: ClienteDoTorneio): void {
+    const iv = this.#t.intervalo;
+    const resta = restoDoIntervalo(this.#t, Date.now());
+    if (iv && resta !== null) this.#enviar(c, "TORNEIO_INTERVALO", { fase: iv.fase, restaMs: resta });
+  }
+
+  /** O prazo de volta desta conta, como o servidor o vê agora (só para ela). */
+  #mandarPrazo(playerId: string, conectada: boolean): void {
+    const c = this.#conexoes.get(playerId);
+    if (!c || !this.clients.includes(c)) return;
+    const p = prazoDeVolta(this.#t, playerId, Date.now(), conectada && !this.#caidos.has(playerId));
+    this.#enviar(c, "TORNEIO_PRAZO", { restaMs: p?.restaMs ?? null, motivo: p?.motivo ?? null });
   }
 
   /** O ÚNICO caminho de um resultado para dentro do torneio. Quem chama é a sala que jogou (ou o motor). */
@@ -607,10 +705,14 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#salasDasMesas.delete(mesaId);
     this.#salvar();
     this.#mudou();
+    // A mesa acabou: a inatividade de quem sentava nela PAUSOU — o prazo que a tela mostra muda já.
+    const m = mesaPorId(this.#t, mesaId);
+    if (m) for (const id of m.assentos) { const p = this.#t.participantes[id]; if (p?.humano && p.playerId) this.#mandarPrazo(p.playerId, true); }
     if (this.#t.status === "encerrado") return this.#aoTerminar();
     if (r.avancou) {
       for (const c of this.#conexoes.values()) this.#contarQuemE(c);
-      void this.#abrirMesas();
+      if (emIntervalo(this.#t)) this.#armarFimDoIntervalo();
+      else void this.#abrirMesas();
     }
   }
 
@@ -636,7 +738,15 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
 
   #aoTerminar(): void {
     this.#encerrando = true;
+    this.#timerDoIntervalo?.clear();
+    this.#timerDoIntervalo = null;
     this.#salvar();
+    // Fim (campeão, interrupção, expiração): nenhum prazo corre mais — a tela de ninguém fica contando.
+    for (const cli of this.#conexoes.values()) {
+      if (this.clients.includes(cli)) this.#enviar(cli, "TORNEIO_PRAZO", { restaMs: null, motivo: null });
+    }
+    // TELEMETRIA MÍNIMA: durações e contagens, nada de conta, nome, código, carta ou token.
+    try { console.info(`[torneio:duracao] ${JSON.stringify(resumoDeDuracao(this.#t))}`); } catch { /* medir nunca derruba */ }
     this.#refletir();
     for (const roomId of this.#salasDasMesas.values()) void matchMaker.getLocalRoomById(roomId)?.disconnect();
     this.#salasDasMesas.clear();
@@ -649,6 +759,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   #ronda(): void {
     if (this.#encerrando) return;
     if (this.#rondaDaPresenca()) return;
+    this.#talvezFecharIntervalo();
+    if (this.#t.status === "andamento") for (const c of this.#conexoes.keys()) this.#mandarPrazo(c, true);
     const eraLobby = this.#t.status === "lobby";
     if (!expirarSeVencido(this.#t, Date.now())) return;
     this.#mudou();
@@ -689,6 +801,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       console.warn(`[torneio] ${efeito.abandonaram.length} participante(s) abandonaram o torneio ${this.#t.codigo}: o bot assume`);
       for (const c of efeito.abandonaram) this.#retirar(c);
       this.#mudou();
+      this.#talvezFecharIntervalo();
     } else if (marcas() !== antes) {
       this.#salvar();
     }
@@ -723,6 +836,15 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     e.fase = faseAtual(t);
     e.campeao = t.campeao ?? -1;
     e.motivo = t.motivo ?? "";
+    e.intervalo = t.status === "andamento" && t.intervalo ? t.intervalo.fase : -1;
+    const idDe = (c: string) => participanteDe(t, c)?.id;
+    const ids = (cs: string[]) => cs.map(idDe).filter((x): x is number => x !== undefined);
+    e.aguardados.clear();
+    e.prontos.clear();
+    if (e.intervalo >= 0) {
+      for (const id of ids(elegiveisDoIntervalo(t))) e.aguardados.push(id);
+      for (const id of ids(t.intervalo!.prontos)) e.prontos.push(id);
+    }
     const conectado = (playerId: string | null) =>
       !!playerId && playerId !== semConexao && this.#conexoes.has(playerId);
 

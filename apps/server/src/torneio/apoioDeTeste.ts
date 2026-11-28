@@ -125,6 +125,12 @@ export class Participante {
   voce: VoceNoTorneio | null = null;
   mesas: SuaMesa[] = [];
   recusas: RecusaDoTorneio[] = [];
+  /** Os prazos de volta que o servidor mandou (27/11/2026). */
+  prazos: { restaMs: number | null; motivo: string | null; em: number }[] = [];
+  /** Os avisos de intervalo entre fases. */
+  intervalos: { fase: number; restaMs: number; em: number }[] = [];
+  /** A confirmação da saída definitiva. */
+  saidas: { message: string }[] = [];
   mesa: JogadorDeMesa | null = null;
   /** Se falso, recebe "sua mesa" mas não entra (abandono). */
   entraNaMesa = true;
@@ -142,6 +148,9 @@ export class Participante {
     this.saiu = null;
     sala.onMessage("TORNEIO_VOCE", (m: VoceNoTorneio) => { this.voce = m; });
     sala.onMessage("TORNEIO_RECUSA", (m: RecusaDoTorneio) => { this.recusas.push(m); });
+    sala.onMessage("TORNEIO_PRAZO", (m: { restaMs: number | null; motivo: string | null }) => { this.prazos.push({ ...m, em: Date.now() }); });
+    sala.onMessage("TORNEIO_INTERVALO", (m: { fase: number; restaMs: number }) => { this.intervalos.push({ ...m, em: Date.now() }); });
+    sala.onMessage("TORNEIO_SAIU", (m: { message: string }) => { this.saidas.push(m); });
     sala.onMessage("TORNEIO_SUA_MESA", (m: SuaMesa) => {
       this.mesas.push(m);
       if (this.entraNaMesa) void this.entrarNaMesa(m.codigo);
@@ -182,6 +191,10 @@ export interface EstadoLido {
   campeao: number;
   participantes: { id: number; nome: string; humano: boolean; conectado: boolean; confirmado: boolean; anfitriao: boolean; eliminado: boolean; avatar: string }[];
   mesas: { id: string; fase: number; estado: string; assentos: number[]; ordem: number[]; pontos: number[] }[];
+  /** Intervalo entre fases: a fase que espera, ou -1. */
+  intervalo: number;
+  aguardados: number[];
+  prontos: number[];
 }
 
 export function lerEstado(s: unknown): EstadoLido {
@@ -193,6 +206,9 @@ export function lerEstado(s: unknown): EstadoLido {
     codigo: String(o.codigo ?? ""),
     fase: Number(o.fase ?? 0),
     campeao: Number(o.campeao ?? -1),
+    intervalo: Number(o.intervalo ?? -1),
+    aguardados: lista(o.aguardados) as number[],
+    prontos: lista(o.prontos) as number[],
     participantes: lista(o.participantes).map((p) => ({ ...(p as object) }) as EstadoLido["participantes"][number]),
     mesas: lista(o.mesas).map((m) => {
       const x = m as Record<string, unknown>;

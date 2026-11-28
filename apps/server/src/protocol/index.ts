@@ -451,6 +451,12 @@ export interface ClienteParaServidorTorneio {
   TORNEIO_CONFIRMAR: DefinirConfirmacao;
   TORNEIO_INICIAR: Record<string, never>;
   TORNEIO_SAIR: Record<string, never>;
+  /** Intervalo entre fases: "Estou pronto" (só humanos elegíveis da fase seguinte). */
+  TORNEIO_PRONTO: Record<string, never>;
+  /** Saída TEMPORÁRIA: o bot joga por você até você voltar, dentro do prazo de 5 min (servidor). */
+  TORNEIO_AUSENTAR: Record<string, never>;
+  /** Saída DEFINITIVA, já confirmada na tela: o bot assume de vez, sem volta. */
+  TORNEIO_ABANDONAR: Record<string, never>;
 }
 
 export interface VoceNoTorneio {
@@ -473,8 +479,32 @@ export interface RecusaDoTorneio {
   message: string;
 }
 
+/**
+ * O PRAZO DE VOLTA desta conta, calculado pelo SERVIDOR (relógio e marcas dele). `restaMs: null` =
+ * nenhum contador correndo. O cliente conta para baixo a partir do instante em que recebeu — nunca
+ * pelo relógio do aparelho — e o servidor reenvia a cada ronda.
+ */
+export interface PrazoDeVoltaNoTorneio {
+  restaMs: number | null;
+  motivo: "ausencia" | "inatividade" | null;
+}
+
+/** O intervalo entre fases: quanto falta (servidor) para as mesas da fase `fase` abrirem sozinhas. */
+export interface IntervaloDoTorneio {
+  fase: number;
+  restaMs: number;
+}
+
+/** Confirmação da saída definitiva: a conta não volta a este torneio. */
+export interface SaidaDoTorneio {
+  message: string;
+}
+
 export interface ServidorParaClienteTorneio {
   TORNEIO_VOCE: VoceNoTorneio;
   TORNEIO_SUA_MESA: SuaMesa;
   TORNEIO_RECUSA: RecusaDoTorneio;
+  TORNEIO_PRAZO: PrazoDeVoltaNoTorneio;
+  TORNEIO_INTERVALO: IntervaloDoTorneio;
+  TORNEIO_SAIU: SaidaDoTorneio;
 }

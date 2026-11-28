@@ -67,6 +67,13 @@ export const LIMITES_PADRAO = Object.freeze({
    * prazo: encerrado como abandonado, sem campeão, logo sem XP.
    */
   torneioSemHumanosMs: 5 * 60_000,
+  /**
+   * INTERVALO ENTRE FASES (decisão do dono, 27/11/2026): até 60 s entre o fim oficial de uma fase e a
+   * abertura das mesas da seguinte. Começa antes se TODOS os humanos elegíveis da fase seguinte
+   * tocarem "Estou pronto"; bots nunca atrasam; sem humano elegível, não há intervalo. Não conta como
+   * inatividade (a inatividade já está pausada entre mesas).
+   */
+  intervaloEntreFasesMs: 60_000,
 });
 
 /**
@@ -76,7 +83,17 @@ export const LIMITES_PADRAO = Object.freeze({
 export const LIMITES_DO_TORNEIO: { -readonly [K in keyof typeof LIMITES_PADRAO]: number } = { ...LIMITES_PADRAO };
 /** Só para testes. */
 export function configurarLimites(p: Partial<typeof LIMITES_DO_TORNEIO>): void { Object.assign(LIMITES_DO_TORNEIO, p); }
-export function restaurarLimites(): void { Object.assign(LIMITES_DO_TORNEIO, LIMITES_PADRAO); }
+/**
+ * A BASE dos testes: a suíte antiga foi escrita antes do intervalo entre fases e o desliga (0) no
+ * setup do Vitest (`src/testes/semIntervalo.ts`); os testes do intervalo o ligam explicitamente.
+ * Produção nunca chama isto.
+ */
+let baseDosTestes: Partial<typeof LIMITES_DO_TORNEIO> = {};
+export function definirBaseDosLimitesParaTestes(p: Partial<typeof LIMITES_DO_TORNEIO>): void {
+  baseDosTestes = { ...p };
+  Object.assign(LIMITES_DO_TORNEIO, p);
+}
+export function restaurarLimites(): void { Object.assign(LIMITES_DO_TORNEIO, LIMITES_PADRAO, baseDosTestes); }
 
 export type StatusDoTorneio = "lobby" | "andamento" | "encerrado" | "interrompido";
 export type EstadoDaMesa = "pendente" | "jogando" | "encerrada";
@@ -128,6 +145,18 @@ export interface MesaOnline {
    */
   chave: string | null;
   resultado: ResultadoOnline | null;
+  /** SERVER-ONLY. Quando a tentativa atual foi aberta (telemetria de duração). Ausente em arquivo antigo. */
+  abertaEm?: number;
+}
+
+/** O intervalo em curso entre duas fases (relógio do servidor; gravado: o reinício não renova). */
+export interface IntervaloEntreFases {
+  /** A fase cujas mesas esperam o intervalo acabar. */
+  fase: number;
+  desde: number;
+  ate: number;
+  /** Contas que tocaram "Estou pronto". */
+  prontos: string[];
 }
 
 export interface TorneioOnline {
@@ -169,6 +198,12 @@ export interface TorneioOnline {
    * as outras; ou o servidor reiniciou). Retomam na próxima decisão tomada por ela; um gesto zera.
    */
   inatividadeAcumulada?: Record<string, number>;
+  /** O intervalo entre fases em curso (ou nada). Arquivo anterior não tem (= sem intervalo). */
+  intervalo?: IntervaloEntreFases | null;
+  /** SERVER-ONLY. Duração de cada intervalo já encerrado, em ms (telemetria). */
+  intervalosMs?: number[];
+  /** SERVER-ONLY. Conta → quando saiu DE VEZ por escolha própria (subconjunto de `abandonos`). */
+  saidasVoluntarias?: Record<string, number>;
 }
 
 export type Recusa =
@@ -622,22 +657,192 @@ export function prepararPresencaNaRecuperacao(t: TorneioOnline, agora: number): 
   pausarInatividade(t, contas, agora);
 }
 
+// ─────────────── SAÍDA DEFINITIVA (decisão do dono, 27/11/2026) ───────────────
+//
+// A pessoa escolheu, com confirmação, abandonar o torneio: o efeito é EXATAMENTE o do abandono por
+// prazo (o bot assume o assento de vez, a volta é recusada, os demais seguem), só que AGORA — sem
+// esperar 5 min. Não dá crédito nenhum: quem abandona não termina como participante ativo, e o
+// torneio online não credita XP nesta entrega. Idempotente; eliminado ou fora do torneio: nada muda.
+
+export type ResultadoDaSaida = "saiu" | "ja-saiu" | "fora";
+
+export function abandonarDeVez(t: TorneioOnline, playerId: string, agora: number): ResultadoDaSaida {
+  const p = participanteDe(t, playerId);
+  if (t.status !== "andamento" || !p) return "fora";
+  if (abandonou(t, playerId)) return "ja-saiu";
+  if (eliminado(t, p.id)) return "fora";
+  t.abandonos ??= {};
+  t.abandonos[playerId] = agora;
+  t.saidasVoluntarias ??= {};
+  t.saidasVoluntarias[playerId] = agora;
+  return "saiu";
+}
+
+// ─────────────── O PRAZO DE VOLTA, DITO PELO SERVIDOR ───────────────
+
+export interface PrazoDeVolta {
+  /** Quanto falta, pelo relógio do servidor, para a volta fechar. */
+  restaMs: number;
+  /** O que está correndo: a ausência (desconectado) ou a inatividade (o servidor joga por ele). */
+  motivo: "ausencia" | "inatividade";
+}
+
+/**
+ * Quanto resta para a volta desta conta fechar — só quando um contador ESTÁ CORRENDO (ausência ou
+ * inatividade com a mesa em jogo). Esperando a próxima mesa, ou presente e jogando: `null` (não há
+ * prazo correndo, e mostrar um seria enganoso). O cálculo usa só marcas gravadas pelo servidor:
+ * recarregar, reconectar ou bater ponto não muda nada aqui.
+ */
+export function prazoDeVolta(t: TorneioOnline, playerId: string, agora: number, conectada: boolean): PrazoDeVolta | null {
+  if (!humanoVivoNoTorneio(t, playerId)) return null;
+  const p = participanteDe(t, playerId);
+  if (!p || eliminado(t, p.id)) return null;
+  const candidatos: PrazoDeVolta[] = [];
+  const desde = t.ausencias?.[playerId];
+  if (!conectada && desde !== undefined) {
+    candidatos.push({ restaMs: Math.max(0, desde + LIMITES_DO_TORNEIO.ausenciaMaxMs - agora), motivo: "ausencia" });
+  }
+  if (t.inativos?.[playerId] !== undefined) {
+    candidatos.push({ restaMs: Math.max(0, LIMITES_DO_TORNEIO.inatividadeMaxMs - tempoInativo(t, playerId, agora)), motivo: "inatividade" });
+  }
+  if (!candidatos.length) return null;
+  return candidatos.sort((a, b) => a.restaMs - b.restaMs)[0];
+}
+
+// ─────────────── O INTERVALO ENTRE FASES ───────────────
+
+/** Há intervalo correndo agora? */
+export const emIntervalo = (t: TorneioOnline): boolean => t.status === "andamento" && !!t.intervalo;
+
+/**
+ * Quem pode tocar "Estou pronto": os humanos sentados nas mesas da fase que espera, que não
+ * abandonaram. Bots e eliminados não contam (nunca atrasam ninguém).
+ */
+export function elegiveisDoIntervalo(t: TorneioOnline): string[] {
+  const iv = t.intervalo;
+  if (!iv) return [];
+  return mesasDaFase(t, iv.fase).flatMap((m) => humanosDaMesa(t, m)).filter((c) => !abandonou(t, c));
+}
+
+function abrirIntervalo(t: TorneioOnline, fase: number, agora: number): void {
+  if (LIMITES_DO_TORNEIO.intervaloEntreFasesMs <= 0) return; // intervalo desligado
+  t.intervalo = { fase, desde: agora, ate: agora + LIMITES_DO_TORNEIO.intervaloEntreFasesMs, prontos: [] };
+  if (elegiveisDoIntervalo(t).length === 0) t.intervalo = null; // só bots seguem: ninguém a esperar
+}
+
+function fecharIntervalo(t: TorneioOnline, agora: number): void {
+  const iv = t.intervalo;
+  if (!iv) return;
+  t.intervalosMs ??= [];
+  t.intervalosMs.push(Math.max(0, Math.min(agora, iv.ate) - iv.desde));
+  t.intervalo = null;
+}
+
+/**
+ * Fecha o intervalo se ele terminou: prazo vencido (relógio do servidor) OU todos os elegíveis
+ * prontos (ou nenhum elegível sobrou — todos abandonaram). Devolve `true` se fechou AGORA. Idempotente.
+ */
+export function fecharIntervaloSeAcabou(t: TorneioOnline, agora: number): boolean {
+  const iv = t.intervalo;
+  if (!iv || t.status !== "andamento") return false;
+  const elegiveis = elegiveisDoIntervalo(t);
+  if (agora >= iv.ate || elegiveis.every((c) => iv.prontos.includes(c))) {
+    fecharIntervalo(t, agora);
+    return true;
+  }
+  return false;
+}
+
+/** "Estou pronto". Só de quem é elegível, só com intervalo em curso. Devolve se o estado mudou. */
+export function marcarPronto(t: TorneioOnline, playerId: string): boolean {
+  const iv = t.intervalo;
+  if (!iv || t.status !== "andamento") return false;
+  if (!elegiveisDoIntervalo(t).includes(playerId) || iv.prontos.includes(playerId)) return false;
+  iv.prontos.push(playerId);
+  return true;
+}
+
+/** Quanto falta para o intervalo acabar sozinho (relógio do servidor), ou `null` sem intervalo. */
+export const restoDoIntervalo = (t: TorneioOnline, agora: number): number | null =>
+  t.intervalo ? Math.max(0, t.intervalo.ate - agora) : null;
+
+// ─────────────── TELEMETRIA MÍNIMA (sem PII: nenhuma conta, nome, carta ou código) ───────────────
+
+export interface ResumoDeDuracao {
+  formato: FormatoId;
+  status: StatusDoTorneio;
+  humanos: number;
+  fasesJogadas: number;
+  /** Do início ao fim (ou à interrupção), em ms. */
+  totalMs: number | null;
+  /** Por fase: da primeira mesa aberta ao último resultado. */
+  fasesMs: (number | null)[];
+  /** Duração de cada mesa COM humano (abertura → resultado). */
+  mesasComHumanoMs: number[];
+  /** Espera média de quem avançou: do resultado da própria mesa ao fim da fase. */
+  esperaMediaEntreMesasMs: number | null;
+  intervalosMs: number[];
+  abandonosPorPrazo: number;
+  saidasVoluntarias: number;
+}
+
+export function resumoDeDuracao(t: TorneioOnline): ResumoDeDuracao {
+  const fases = t.mesas.reduce((f, m) => Math.max(f, m.fase + 1), 0);
+  const fasesMs: (number | null)[] = [];
+  const esperas: number[] = [];
+  for (let f = 0; f < fases; f++) {
+    const ms = mesasDaFase(t, f);
+    const inicio = Math.min(...ms.map((m) => m.abertaEm ?? Infinity));
+    const fins = ms.map((m) => m.resultado?.registradoEm);
+    const fim = fins.every((x): x is number => x !== undefined) ? Math.max(...fins) : null;
+    fasesMs.push(fim !== null && Number.isFinite(inicio) ? fim - inicio : null);
+    if (fim !== null) {
+      for (const m of ms) {
+        if (!m.resultado) continue;
+        for (const c of humanosDaMesa(t, m)) {
+          const p = participanteDe(t, c);
+          if (p && classificouNa(m, p.id) && f < totalDeFases(t) - 1) esperas.push(fim - m.resultado.registradoEm);
+        }
+      }
+    }
+  }
+  const abandonos = Object.keys(t.abandonos ?? {});
+  const voluntarias = Object.keys(t.saidasVoluntarias ?? {});
+  return {
+    formato: t.formato,
+    status: t.status,
+    humanos: t.participantes.filter((p) => p.humano).length,
+    fasesJogadas: fases,
+    totalMs: t.iniciadoEm !== null && t.encerradoEm !== null ? t.encerradoEm - t.iniciadoEm : null,
+    fasesMs,
+    mesasComHumanoMs: t.mesas.filter((m) => temHumano(t, m) && m.resultado && m.abertaEm !== undefined)
+      .map((m) => m.resultado!.registradoEm - m.abertaEm!),
+    esperaMediaEntreMesasMs: esperas.length ? Math.round(esperas.reduce((a, b) => a + b, 0) / esperas.length) : null,
+    intervalosMs: [...(t.intervalosMs ?? [])],
+    abandonosPorPrazo: abandonos.filter((c) => !voluntarias.includes(c)).length,
+    saidasVoluntarias: voluntarias.length,
+  };
+}
+
 // ═══════════════════════════════ MESAS: ABRIR, PERDER, REGISTRAR ═══════════════════════════════
 
 /** As mesas da fase atual que ainda precisam ser abertas. */
 export const mesasParaAbrir = (t: TorneioOnline): MesaOnline[] =>
-  t.status === "andamento" ? mesasDaFase(t, faseAtual(t)).filter((m) => m.estado === "pendente") : [];
+  t.status === "andamento" && !t.intervalo ? mesasDaFase(t, faseAtual(t)).filter((m) => m.estado === "pendente") : [];
 
 /**
  * Abre uma tentativa da mesa: pendente → jogando, com uma chave nova. Só a sala que recebeu ESTA
  * chave pode reportar o resultado.
  */
-export function abrirMesa(t: TorneioOnline, mesaId: string, chave: string): boolean {
+export function abrirMesa(t: TorneioOnline, mesaId: string, chave: string, agora = Date.now()): boolean {
   const m = mesaPorId(t, mesaId);
   if (!m || t.status !== "andamento" || m.estado !== "pendente" || m.fase !== faseAtual(t)) return false;
+  // Durante o intervalo entre fases, nenhuma mesa da fase seguinte abre.
+  if (t.intervalo) return false;
   m.estado = "jogando";
   m.tentativas += 1;
   m.chave = chave;
+  m.abertaEm = agora;
   return true;
 }
 
@@ -732,6 +937,8 @@ export function avancar(t: TorneioOnline, agora: number): void {
     const b = atuais[2 * k + 1].resultado!.classificacao.ordem;
     t.mesas.push(novaMesa(t, f + 1, k, cruzarClassificados(a, b)));
   }
+  // As mesas da fase seguinte já existem (a chave as mostra), mas só abrem depois do intervalo.
+  abrirIntervalo(t, f + 1, agora);
 }
 
 // ═══════════════════════════════ FIM, INTERRUPÇÃO, EXPIRAÇÃO ═══════════════════════════════
@@ -741,6 +948,7 @@ export function interromper(t: TorneioOnline, motivo: string, agora: number): vo
   t.status = "interrompido";
   t.motivo = motivo;
   t.encerradoEm = agora;
+  if (t.intervalo) fecharIntervalo(t, agora);
   for (const m of t.mesas) if (!m.resultado) { m.chave = null; if (m.estado === "jogando") m.estado = "pendente"; }
 }
 
@@ -793,6 +1001,17 @@ export function desserializar(texto: string): TorneioOnline | null {
     if (!Object.entries(v as Record<string, unknown>).every(([k, x]) => k !== "" && ehInteiro(x))) return null;
     if (campo === "inatividadeAcumulada" && Object.values(v as Record<string, number>).some((x) => x < 0)) return null;
   }
+  // Intervalo entre fases e telemetria (27/11/2026): opcionais; qualquer outra forma é recusada.
+  if (o.intervalo !== undefined && o.intervalo !== null) {
+    const iv = o.intervalo as Record<string, unknown>;
+    if (typeof iv !== "object" || !ehInteiro(iv.fase) || !ehInteiro(iv.desde) || !ehInteiro(iv.ate) || (iv.ate as number) < (iv.desde as number)) return null;
+    if (!Array.isArray(iv.prontos) || !iv.prontos.every(ehTexto) || new Set(iv.prontos).size !== iv.prontos.length) return null;
+  }
+  if (o.intervalosMs !== undefined && !(Array.isArray(o.intervalosMs) && o.intervalosMs.every((x) => ehInteiro(x) && x >= 0))) return null;
+  if (o.saidasVoluntarias !== undefined) {
+    const v = o.saidasVoluntarias;
+    if (!v || typeof v !== "object" || Array.isArray(v) || !Object.entries(v as Record<string, unknown>).every(([k, x]) => k !== "" && ehInteiro(x))) return null;
+  }
   const t = o as unknown as TorneioOnline;
   for (const i of t.inscritos) {
     if (!i || !ehTexto(i.playerId) || !ehTexto(i.nick) || !ehTexto(i.avatar) || typeof i.confirmado !== "boolean" || !ehInteiro(i.ordem)) return null;
@@ -809,6 +1028,7 @@ export function desserializar(texto: string): TorneioOnline | null {
     if (m.id !== idDaMesaOnline(m.fase, m.indice)) return null;
     if (!Array.isArray(m.assentos) || m.assentos.length !== ASSENTOS_POR_MESA || !m.assentos.every((id) => ehInteiro(id) && id >= 0 && id < n)) return null;
     if (!["pendente", "jogando", "encerrada"].includes(m.estado) || !(m.chave === null || ehTexto(m.chave))) return null;
+    if (m.abertaEm !== undefined && !ehInteiro(m.abertaEm)) return null;
     if (m.resultado !== null) {
       const r = m.resultado;
       if (!r || !ehTexto(r.chave) || !ehTexto(r.partidaId) || !ehInteiro(r.registradoEm) || !fatosValidos(r.fatos)) return null;
@@ -866,6 +1086,13 @@ function consistente(t: TorneioOnline, n: number): boolean {
   }
   const naFase0 = mesasDaFase(t, 0).flatMap((m) => m.assentos).sort((x, y) => x - y);
   if (naFase0.join() !== Array.from({ length: n }, (_, i) => i).join()) return false;
+  // O intervalo só existe entre fases: na última fase montada, com TODAS as mesas dela ainda fechadas,
+  // num torneio em andamento; e os prontos são contas humanas do torneio.
+  if (t.intervalo) {
+    if (t.status !== "andamento" || t.intervalo.fase !== ultimaComMesa || t.intervalo.fase === 0) return false;
+    if (mesasDaFase(t, ultimaComMesa).some((m) => m.estado !== "pendente")) return false;
+    if (!t.intervalo.prontos.every((c) => humanos.includes(c))) return false;
+  }
   const final = ultimaComMesa === fases - 1 ? mesasDaFase(t, ultimaComMesa)[0] : undefined;
   if (t.status === "encerrado") {
     if (!final?.resultado || t.campeao !== final.resultado.classificacao.ordem[0] || t.encerradoEm === null) return false;

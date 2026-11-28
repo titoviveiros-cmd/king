@@ -710,6 +710,22 @@ export class KingRoom extends Room<{
     if (this.state.status === "playing" && p && (p.seat === seat || p.tipo === "READY")) this.#reagendar();
   }
 
+  /**
+   * AUSÊNCIA TEMPORÁRIA declarada pela pessoa ("Ausentar-me"): o bot joga por ela já, com a cortesia
+   * curta, até ela voltar a entrar na mesa (`#entrarNaMesaDoTorneio` desfaz a assistência). Não
+   * fecha porta nenhuma: o prazo de 5 min é do coordenador. Idempotente.
+   */
+  assistirNoTorneio(playerId: string): void {
+    if (!this.#torneio) return;
+    const seat = this.state.seats.findIndex((a) => !a.bot && a.playerId === playerId);
+    if (seat < 0) return;
+    const assento = this.state.seats[seat];
+    if (assento.assisted) return;
+    assento.assisted = true;
+    const p = this.#pendencia;
+    if (this.state.status === "playing" && p && (p.seat === seat || p.tipo === "READY")) this.#reagendar();
+  }
+
   /** Numa mesa de torneio, a composição é do torneio: pronto, bots, avatar e toalha não se mexem. */
   #recusarNaMesaDeTorneio(client: ClienteDoKing): boolean {
     if (!this.#torneio) return false;

@@ -51,6 +51,12 @@ export interface ConfigDaMesaDoTorneio {
  */
 export interface MesaQueAceitaRetirada {
   retirarDoTorneio(playerId: string): void;
+  /**
+   * AUSÊNCIA TEMPORÁRIA declarada pela pessoa ("Ausentar-me", 27/11/2026): o bot joga por ela JÁ,
+   * com a cortesia curta, até ela voltar à mesa (a entrada dela desfaz a assistência). Não fecha
+   * porta nenhuma — o prazo de 5 min é do coordenador.
+   */
+  assistirNoTorneio?(playerId: string): void;
 }
 export const aceitaRetirada = (sala: unknown): sala is MesaQueAceitaRetirada =>
   !!sala && typeof (sala as Partial<MesaQueAceitaRetirada>).retirarDoTorneio === "function";
