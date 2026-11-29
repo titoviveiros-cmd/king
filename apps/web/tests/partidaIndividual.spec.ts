@@ -8,10 +8,13 @@
  *   • a Home e os diálogos cabem em todas as telas da suíte.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 const PROJETO = "852x393";
 const CHAVE = "king:partida";
 const DIA = 24 * 60 * 60_000;
+/** Uma partida inteira (10 mãos, conta para recorde) em que falta só a última carta da pessoa. */
+const QUASE_NO_FIM = readFileSync(new URL("./fixtures/partidaQuaseNoFim.json", import.meta.url), "utf8").trim();
 
 /** Um mini-torneio de 16 recém-sorteado (esquema 3): só a semente importa, o resto é refeito. */
 const TORNEIO_SALVO = {
@@ -267,10 +270,77 @@ test.describe("regras", () => {
     expect((await salva(page))!.acoes).toBeDefined();
   });
 
-  test("partida concluída (mão 10): a retomada sai, e o fim vai à Home sem pergunta", async ({ page }) => {
+  const terminada = async (p: Page) => ((await salva(p))?.conferencia ?? "").endsWith("|1");
+  const verResultado = (p: Page) => botao(p, /Ver resultado/);
+  const recordes = (p: Page) => p.evaluate(() => (JSON.parse(localStorage.getItem("king:recordes:solo") ?? "null")?.top ?? []) as { id: string; pontos: number }[]);
+  const placarInteiro = (p: Page) => p.locator(".fimacoes").getByRole("button", { name: "Home" });
+  async function jogarAUltimaCarta(page: Page): Promise<void> {
+    await page.addInitScript((s) => {
+      if (!sessionStorage.getItem("semeado")) { localStorage.setItem("king:partida", s); sessionStorage.setItem("semeado", "1"); }
+    }, QUASE_NO_FIM);
+    await page.goto("/");
+    await continuar(page).click();
+    await naMinhaVez(page);
+    await page.locator('.hand .card[role="button"]').first().dispatchEvent("click");
+    const sel = page.locator('.hand .card.sel[role="button"]');
+    if (await sel.count()) await sel.first().dispatchEvent("click");
+    await expect.poll(() => terminada(page), { timeout: 20_000, intervals: [50] }).toBe(true);
+  }
+
+  test("app fechado ENTRE a última carta e o placar: o resultado volta inteiro, com UM recorde, e depois sai", async ({ page, context }) => {
+    test.setTimeout(120_000);
+    await jogarAUltimaCarta(page);
+    await expect(page.locator(".fimtitulo")).toHaveCount(0); // o placar ainda não apareceu
+    const guardada = await salva(page);
+    expect(await recordes(page)).toEqual([]);
+    await page.close({ runBeforeUnload: false });
+
+    const outra = await context.newPage();
+    await outra.goto("/");
+    await expect(verResultado(outra)).toBeVisible();
+    await expect(continuar(outra)).toHaveCount(0);
+    expect(await salva(outra)).toEqual(guardada);
+
+    // Fechado de novo, agora NO MEIO do placar: o resultado segue guardado, e o recorde é o mesmo.
+    await verResultado(outra).click();
+    await expect(outra.locator(".fimtitulo")).toBeVisible({ timeout: 10_000 });
+    await expect.poll(() => recordes(outra)).toEqual([expect.objectContaining({ id: "fixture-quase-no-fim" })]);
+    expect(await salva(outra)).toEqual(guardada);
+    const registrado = await recordes(outra);
+    await outra.reload();
+
+    await verResultado(outra).click();
+    await expect(placarInteiro(outra)).toBeAttached({ timeout: 60_000 });
+    await expect(outra.locator(".fimtitulo")).not.toHaveText("…");
+    expect(await recordes(outra)).toEqual(registrado); // nunca um segundo registro
+    await expect(outra.getByText("NOVO RECORDE", { exact: false }).first()).toBeVisible(); // celebrado agora, uma vez
+    expect(await salva(outra)).toBeNull(); // visto inteiro: nada mais a recuperar
+    await outra.reload();
+    await expect(botao(outra, /Jogar agora/)).toBeVisible();
+    await expect(botao(outra, /Ver resultado|Continuar partida/)).toHaveCount(0);
+    expect(await recordes(outra)).toEqual(registrado);
+  });
+
+  test("resultado não visto: começar outra avisa; confirmado, o recorde vale e a partida nova fica salva", async ({ page }) => {
+    await jogarAUltimaCarta(page);
+    await page.reload();
+    await botao(page, /Jogar agora/).click();
+    const aviso = dialogo(page, "Você tem um resultado para ver");
+    await expect(aviso.getByRole("button")).toHaveText(["Ver resultado", "Cancelar", "Começar nova partida"]);
+    await aviso.getByRole("button", { name: "Cancelar" }).click();
+    await expect(verResultado(page)).toBeVisible();
+    expect(await recordes(page)).toEqual([]);
+    await botao(page, /Jogar agora/).click();
+    await aviso.getByRole("button", { name: "Começar nova partida" }).click();
+    await escolherAvatar(page);
+    expect((await recordes(page)).map((r) => r.id)).toEqual(["fixture-quase-no-fim"]);
+    expect((await salva(page))!.id).not.toBe("fixture-quase-no-fim");
+  });
+
+  test("partida concluída (mão 10): com o placar inteiro a retomada sai, e o fim vai à Home sem pergunta", async ({ page }) => {
     test.setTimeout(240_000);
     await comecar(page, "/?seed=42&mao=10");
-    for (let i = 0; i < 15 && (await salva(page)); i++) {
+    for (let i = 0; i < 15 && !(await terminada(page)); i++) {
       await naMinhaVez(page);
       const trunfo = await page.locator(".trumpbtn").count();
       if (trunfo) { await page.locator(".trumpbtn").first().click(); continue; }
@@ -281,9 +351,10 @@ test.describe("regras", () => {
       if (n === 1) break;
       await expect.poll(() => page.locator(".hand .card").count()).toBeLessThan(n);
     }
-    await expect.poll(() => salva(page), { timeout: 30_000 }).toBeNull();
-    const home = page.locator(".fimacoes").getByRole("button", { name: "Home" });
+    await expect.poll(() => terminada(page), { timeout: 30_000 }).toBe(true);
+    const home = placarInteiro(page);
     await expect(home).toBeVisible({ timeout: 60_000 });
+    expect(await salva(page)).toBeNull();
     await home.click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(botao(page, /Jogar agora/)).toBeVisible();

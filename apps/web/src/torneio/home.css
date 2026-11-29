@@ -11,6 +11,8 @@
    pelo topo e os "↩ Continuar" pela base; o espaço (14px) passa da sombra do botão dourado, e os ícones
    trocam de linha JUNTOS. Sem jogo salvo, a fileira é a de sempre. */
 .home .hm-modalidade{display:flex;flex-direction:column;align-items:center;gap:14px;}
+/* O jogo salvo SEM CONTA: tracejado, porque ainda não é de ninguém (e recuperar pede confirmação). */
+.home .tn-continuar.hm-recuperar{border-style:dashed;}
 .home .hm-utilidades{display:contents;}
 .home .row.hm-com-salvos{align-items:flex-start;row-gap:12px;}
 .home .row.hm-com-salvos .hm-modalidade{align-self:stretch;justify-content:space-between;}

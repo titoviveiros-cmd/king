@@ -18,6 +18,7 @@ import { useCelebracaoDoXp } from "../game/useCelebracaoDoXp.js";
 import { SubidaDeNivel, XpConquistado } from "./CelebracaoDoXp.js";
 import { NovoRecorde } from "./Recordes.js";
 import { useNovoRecorde } from "../game/useNovoRecorde.js";
+import { PartidaIndividual } from "../game/partidaIndividual.js";
 import { leitorDeRecordesConfigurado, marcarCelebrado } from "../auth/recordes.js";
 
 /**
@@ -38,11 +39,13 @@ const MARCOS: Record<Etapa, number> = {
 const DUR_CONTAGEM = TEMPOS.fim.duracaoContagem;
 
 export function PlacarFinal({
-  game, onRestart, onHome, mp,
+  game, onRestart, onHome, mp, onResultadoVisto,
 }: {
   game: LeituraDaPartida;
   onRestart: () => void;
   onHome: () => void;
+  /** Só na partida individual: o resultado apareceu INTEIRO, e o jogo salvo pode sair. */
+  onResultadoVisto?: () => void;
   /** Presente só no multiplayer: resolve o avatar de cada assento e abre a conversa do fim. */
   mp?: MesaMultiplayer;
 }) {
@@ -90,8 +93,13 @@ export function PlacarFinal({
   useEffect(() => {
     if (fimAnunciado.current) return;
     fimAnunciado.current = true;
-    anunciarFimDePartida({ modo, posicao: minhaPosicao, empate: meuEmpate, partidaId: mp?.matchId });
-  }, [modo, minhaPosicao, meuEmpate, mp?.matchId]);
+    // Na individual, o id local também deduplica: um resultado recuperado não conta o fim outra vez.
+    const partidaId = mp?.matchId ?? (game instanceof PartidaIndividual ? game.idDaPartida : undefined);
+    anunciarFimDePartida({ modo, posicao: minhaPosicao, empate: meuEmpate, partidaId });
+  }, [modo, minhaPosicao, meuEmpate, mp?.matchId, game]);
+
+  const resultadoInteiro = etapa === "completo";
+  useEffect(() => { if (resultadoInteiro) onResultadoVisto?.(); }, [resultadoInteiro, onResultadoVisto]);
 
   // ---- encenação ----
   //

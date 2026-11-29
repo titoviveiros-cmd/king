@@ -8,8 +8,8 @@
 // vai em evento. Sem ele, um reload no meio da partida (a Mesa remonta e o servidor manda o estado
 // de novo) ou no Placar Final (a tela remonta) contaria a mesma partida outra vez.
 //
-// No modo local não há id nem como remontar a mesma partida: recarregar a página perde a partida,
-// e "Jogar novamente" é, corretamente, uma partida nova.
+// No modo local, a partida individual salva também tem id (local): um resultado recuperado depois de o
+// app fechar não conta o fim de novo. "Jogar novamente" é, corretamente, uma partida nova.
 import { analytics, type Modo, type Payload } from "./analytics.js";
 import { memoria as memoriaDoNavegador, type Memoria } from "./memoria.js";
 

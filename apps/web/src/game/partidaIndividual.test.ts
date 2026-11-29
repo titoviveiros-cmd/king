@@ -8,11 +8,15 @@ import { join } from "node:path";
 import { buildBotView, chooseNormalCard, chooseNormalTrump, type MatchState } from "@king/engine";
 import { CHAVE_DO_TORNEIO, apagarTorneio, gravarTorneio, haTorneioParaContinuar, lerTorneio } from "../torneio/persistencia.js";
 import { criarTorneio } from "../torneio/orquestrador.js";
-import { registrarSolo } from "../auth/recordes.js";
+import { registrarSolo, topSolo } from "../auth/recordes.js";
 import { CHAVES_DOS_JOGOS_SALVOS } from "../auth/servicosDaConta.js";
-import { apagarSavesDaConta, armazenamentoDoDono, idDaSessao, type Armazenamento } from "./donoDosSaves.js";
+import {
+  CONTA_DESCONHECIDA, apagarSavesDaConta, armazenamentoDoDono, idDaSessao, recuperarSaveSemDono, savesSemDono, type Armazenamento,
+} from "./donoDosSaves.js";
+import { guardarRecordeDoResultadoNaoVisto } from "./usePartidaIndividual.js";
 import {
   CHAVE_DA_PARTIDA, PartidaIndividual, apagarPartida, gravarPartida, haPartidaParaContinuar, lerPartida,
+  resumoDaPartidaSalva,
 } from "./partidaIndividual.js";
 
 class Memoria implements Armazenamento {
@@ -99,30 +103,36 @@ describe("a retomada é exata", () => {
 });
 
 describe("concluir, encerrar e saves que não valem", () => {
-  it("partida terminada não é gravada nem oferecida; apagar remove só a desta partida", () => {
+  it("terminada e ainda não vista: fica salva como RESULTADO (nunca 'Continuar'), idêntica; vista, sai só ela", () => {
     const arm = new Memoria();
     const p = nova(7, 10);
     gravarPartida(p, {}, arm);
-    expect(haPartidaParaContinuar(arm)).toBe(true);
-    const outra = nova(8);
-    apagarPartida(outra, arm);
+    expect(resumoDaPartidaSalva(arm)).toEqual({ tipo: "andamento", mao: 10 });
     expect(haPartidaParaContinuar(arm)).toBe(true);
     terminar(p);
-    expect(gravarPartida(p, {}, arm)).toBe(false);
+    expect(gravarPartida(p, {}, arm)).toBe(true);
+    expect(resumoDaPartidaSalva(arm)).toEqual({ tipo: "resultado", mao: 10 });
+    expect(haPartidaParaContinuar(arm)).toBe(false);
+    const volta = lerPartida(arm)!;
+    expect(volta.finished()).toBe(true);
+    expect(volta.phase()).toBe("matchEnd");
+    expect(estado(volta)).toEqual(estado(p)); // placar, posições e as dez mãos
+    expect(volta.summary()).toEqual(p.summary());
+    expect(volta.rankings()).toEqual(p.rankings());
+    apagarPartida(nova(8), arm);
+    expect(resumoDaPartidaSalva(arm)?.tipo).toBe("resultado");
     apagarPartida(p, arm);
     expect(arm.getItem(CHAVE_DA_PARTIDA)).toBeNull();
-    expect(haPartidaParaContinuar(arm)).toBe(false);
+    expect(resumoDaPartidaSalva(arm)).toBeNull();
   });
 
-  it("um save de partida já concluída nunca vira 'Continuar'", () => {
+  it("uma partida INTEIRA, gravada a cada jogada, deixa o resultado salvo na última carta", () => {
     const arm = new Memoria();
-    const p = nova(7, 10);
-    gravarPartida(p, {}, arm);
-    const salvo = JSON.parse(arm.getItem(CHAVE_DA_PARTIDA)!);
+    const p = nova(20261129);
+    p.aoMudar = () => { gravarPartida(p, {}, arm); };
     terminar(p);
-    arm.setItem(CHAVE_DA_PARTIDA, JSON.stringify({ ...salvo, acoes: p.acoes(), conferencia: p.conferencia() }));
-    expect(lerPartida(arm)).toBeNull();
-    expect(haPartidaParaContinuar(arm)).toBe(false);
+    expect(resumoDaPartidaSalva(arm)?.tipo).toBe("resultado");
+    expect(estado(lerPartida(arm)!)).toEqual(estado(p));
   });
 
   it("corrompido, adulterado ou de versão desconhecida: não é oferecido, não lança e não toca no torneio", () => {
@@ -195,6 +205,29 @@ describe("o recorde da partida retomada", () => {
   });
 });
 
+describe("um resultado que a pessoa escolheu não ver", () => {
+  it("o recorde vale uma vez; partida em andamento, de depuração ou sem save não registra nada", () => {
+    vi.stubGlobal("localStorage", new Memoria());
+    try {
+      const arm = new Memoria();
+      guardarRecordeDoResultadoNaoVisto(arm);
+      const andamento = nova(5);
+      gravarPartida(andamento, { substituir: true }, arm);
+      guardarRecordeDoResultadoNaoVisto(arm);
+      const depuracao = nova(5, 10);
+      terminar(depuracao);
+      gravarPartida(depuracao, { substituir: true }, arm);
+      guardarRecordeDoResultadoNaoVisto(arm);
+      expect(topSolo()).toEqual([]);
+      terminar(andamento);
+      gravarPartida(andamento, { substituir: true }, arm);
+      guardarRecordeDoResultadoNaoVisto(arm);
+      guardarRecordeDoResultadoNaoVisto(arm);
+      expect(topSolo().map((r) => [r.id, r.pontos])).toEqual([[andamento.idDaPartida, andamento.cumulative()[0]]]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
+
 describe("os dois jogos salvos coexistem", () => {
   it("cada um na sua chave; apagar um não toca no outro", () => {
     const arm = new Memoria();
@@ -228,31 +261,73 @@ describe("contas diferentes no mesmo aparelho", () => {
     expect(lerTorneio(a).tipo).toBe("ok");
   });
 
-  it("o save SEM dono (antes da conta, ou de versão anterior) é adotado uma vez, pela primeira conta", () => {
+  it("o save SEM dono NUNCA passa sozinho para uma conta: ler, listar e perguntar não mexem nele", () => {
     const local = new Memoria();
-    const p = nova(3);
-    gravarPartida(p, { substituir: true }, local);
+    gravarPartida(nova(3), { substituir: true }, local);
     gravarTorneio(criarTorneio("mini16", 5, "leao"), {}, local);
-    const a = armazenamentoDoDono(CONTA_A, local);
-    expect(lerPartida(a)!.idDaPartida).toBe(p.idDaPartida);
-    expect(lerTorneio(a).tipo).toBe("ok");
-    expect([...local.m.keys()].sort()).toEqual([`${CHAVE_DA_PARTIDA}:${CONTA_A}`, `${CHAVE_DO_TORNEIO}:${CONTA_A}`].sort());
-    expect(haPartidaParaContinuar(armazenamentoDoDono(CONTA_B, local))).toBe(false);
+    const antes = JSON.stringify([...local.m]);
+    for (const c of [CONTA_A, CONTA_B]) {
+      const a = armazenamentoDoDono(c, local);
+      expect([lerPartida(a), resumoDaPartidaSalva(a), lerTorneio(a).tipo, haTorneioParaContinuar(a)]).toEqual([null, null, "vazio", false]);
+      expect(resumoDaPartidaSalva(savesSemDono(c, local))?.tipo).toBe("andamento");
+    }
+    expect(JSON.stringify([...local.m])).toBe(antes);
+    expect(savesSemDono(null, local)).toBeNull(); // sem conta, ele já é o save normal
+    expect(haPartidaParaContinuar(armazenamentoDoDono(null, local))).toBe(true);
   });
 
-  it("quem já tem um save próprio não o perde para o sem dono; sem espaço para adotar, nada some", () => {
+  it("recuperar por escolha: uma modalidade por vez, para UMA conta só, e o jogo é o mesmo", () => {
     const local = new Memoria();
-    const a = armazenamentoDoDono(CONTA_A, local);
-    const minha = nova(1);
-    gravarPartida(minha, { substituir: true }, a);
+    const p = nova(3);
+    for (let i = 0; i < 9; i++) passo(p);
+    gravarPartida(p, { substituir: true }, local);
+    gravarTorneio(criarTorneio("mini16", 5, "leao"), {}, local);
+    const bruto = local.getItem(CHAVE_DA_PARTIDA)!;
+    const torneio = local.getItem(CHAVE_DO_TORNEIO);
+    expect(recuperarSaveSemDono(CHAVE_DA_PARTIDA, bruto, CONTA_A, local)).toBe(true);
+    expect(estado(lerPartida(armazenamentoDoDono(CONTA_A, local))!)).toEqual(estado(p));
+    expect(local.getItem(CHAVE_DA_PARTIDA)).toBeNull();
+    expect(local.getItem(CHAVE_DO_TORNEIO)).toBe(torneio); // a outra modalidade, intacta
+    expect(recuperarSaveSemDono(CHAVE_DA_PARTIDA, bruto, CONTA_B, local)).toBe(false);
+    expect(lerPartida(armazenamentoDoDono(CONTA_B, local))).toBeNull();
+  });
+
+  it("recuperar nunca substitui nem perde: conta ocupada (até por algo ilegível), save que mudou, sem espaço ou sem conta", () => {
+    const local = new Memoria();
     gravarPartida(nova(2), { substituir: true }, local);
-    expect(lerPartida(a)!.idDaPartida).toBe(minha.idDaPartida);
-    const cheio = new Memoria();
-    const solta = nova(4);
-    gravarPartida(solta, { substituir: true }, cheio);
-    cheio.cheia = true;
-    expect(lerPartida(armazenamentoDoDono(CONTA_A, cheio))!.idDaPartida).toBe(solta.idDaPartida);
-    expect(cheio.getItem(CHAVE_DA_PARTIDA)).not.toBeNull();
+    const bruto = local.getItem(CHAVE_DA_PARTIDA)!;
+    const tentar = (dono: string | null, esperado = bruto, l: Armazenamento = local) => {
+      const antes = JSON.stringify([...(l as Memoria).m]);
+      expect(recuperarSaveSemDono(CHAVE_DA_PARTIDA, esperado, dono, l)).toBe(false);
+      expect(JSON.stringify([...(l as Memoria).m])).toBe(antes);
+    };
+    tentar(null);
+    tentar(CONTA_DESCONHECIDA);
+    tentar(CONTA_A, bruto + " ");
+    local.cheia = true;
+    tentar(CONTA_A);
+    local.cheia = false;
+    for (const ocupado of ["{de uma versão futura", bruto]) {
+      local.m.set(`${CHAVE_DA_PARTIDA}:${CONTA_A}`, ocupado);
+      tentar(CONTA_A);
+    }
+    // Não deu para remover o sem dono: a cópia é desfeita (o mesmo jogo nunca fica com dois donos).
+    class SemRemover extends Memoria {
+      override removeItem(k: string) { if (k === CHAVE_DA_PARTIDA) throw new Error("recusado"); super.removeItem(k); }
+    }
+    const travado = new SemRemover();
+    travado.m.set(CHAVE_DA_PARTIDA, bruto);
+    tentar(CONTA_B, bruto, travado);
+  });
+
+  it("conta DESCONHECIDA: nada é lido nem gravado, e o sem dono não aparece para ela", () => {
+    const local = new Memoria();
+    gravarPartida(nova(2), { substituir: true }, local);
+    const arm = armazenamentoDoDono(CONTA_DESCONHECIDA, local);
+    expect(arm).toBeNull();
+    expect([lerPartida(arm), gravarPartida(nova(), { substituir: true }, arm), savesSemDono(CONTA_DESCONHECIDA, local)]).toEqual([null, false, null]);
+    apagarSavesDaConta(CONTA_DESCONHECIDA, CHAVES_DOS_JOGOS_SALVOS, local);
+    expect(local.m.size).toBe(1);
   });
 
   it("excluir a conta apaga os jogos dela, e só os dela", () => {
@@ -277,10 +352,13 @@ describe("contas diferentes no mesmo aparelho", () => {
 
 describe("a ligação com a tela (na fonte)", () => {
   const ler = (f: string) => readFileSync(join(__dirname, f), "utf8");
-  it("a individual grava a cada mudança, apaga ao terminar e fixa o armazenamento da conta", () => {
+  it("a individual grava a cada mudança, até a última carta, e só sai quando o placar aparece inteiro", () => {
     const hook = ler("usePartidaIndividual.ts");
-    expect(hook).toContain("p.aoMudar = () => { if (p.finished()) apagarPartida(p, arm); else gravarPartida(p, {}, arm); };");
+    expect(hook).toContain("p.aoMudar = () => { l.arm ??= armazenamentoDoDono(); gravarPartida(p, {}, l.arm); };");
     expect(hook).toContain("pararOculto: true");
+    expect(ler("../ui/PlacarFinal.tsx")).toContain("if (resultadoInteiro) onResultadoVisto?.();");
+    expect(ler("../App.tsx")).toContain("onResultadoVisto={g.resultadoVisto}");
+    expect(ler("../torneio/ModoTorneio.tsx")).not.toContain("onResultadoVisto");
   });
   it("com a pergunta aberta ou a tela oculta, o intervalo dos bots não anda; o torneio não pede o segundo", () => {
     const hook = ler("useKingGame.ts");

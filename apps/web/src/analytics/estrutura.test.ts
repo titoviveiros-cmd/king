@@ -107,7 +107,10 @@ describe("cada ponto de captura no lugar certo", () => {
   });
 
   it("o fim de partida sai do Placar com modo, posição, empate e o id online", () => {
-    expect(ler("ui/PlacarFinal.tsx")).toMatch(/anunciarFimDePartida\(\{ modo, posicao: minhaPosicao, empate: meuEmpate, partidaId: mp\?\.matchId \}\)/);
+    const f = ler("ui/PlacarFinal.tsx");
+    expect(f).toMatch(/anunciarFimDePartida\(\{ modo, posicao: minhaPosicao, empate: meuEmpate, partidaId \}\)/);
+    // O id só deduplica: o da sala no online; o local da partida salva na individual (resultado recuperado).
+    expect(f).toContain("const partidaId = mp?.matchId ?? (game instanceof PartidaIndividual ? game.idDaPartida : undefined);");
   });
 
   it("result_shared só depois de compartilhar ou copiar de fato — nunca com o texto", () => {

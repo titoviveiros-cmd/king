@@ -85,7 +85,7 @@ function useCoarsePointer(): boolean {
 
 export function Mesa({
   game, reviewing, shake, castigo, onPlay, onChooseTrump, onAdvance, onHome, onRestart, onOpenAudio, mp,
-  suspender, onConsultarChave,
+  suspender, onConsultarChave, onResultadoVisto,
 }: {
   game: LeituraDaPartida;
   reviewing: boolean;
@@ -113,6 +113,8 @@ export function Mesa({
    * de amigos, exatamente como antes.
    */
   onConsultarChave?: () => void;
+  /** Presente SÓ na partida individual: o Placar Final apareceu inteiro (ver `usePartidaIndividual`). */
+  onResultadoVisto?: () => void;
 }) {
   // Você sempre embaixo. No modo local `eu` é 0 e a rotação devolve o mapa antigo intacto.
   const eu = game.humanSeat;
@@ -642,7 +644,7 @@ export function Mesa({
         <Placar game={game} onAdvance={onAdvance} onHome={onHome} onRestart={onRestart} mp={mp} />
       )}
       {phase === "matchEnd" && !reviewing && (
-        <PlacarFinal game={game} onRestart={onRestart} onHome={onHome} mp={mp} />
+        <PlacarFinal game={game} onRestart={onRestart} onHome={onHome} mp={mp} onResultadoVisto={onResultadoVisto} />
       )}
     </div>
   );

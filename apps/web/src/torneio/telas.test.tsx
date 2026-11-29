@@ -64,6 +64,16 @@ describe("a Home com o mini-torneio", () => {
     expect(soUm.querySelectorAll(".tn-continuar").map((b) => b.text.trim())).toEqual(["↩ Continuar partida"]);
   });
 
+  it("resultado por ver e jogo sem conta: rótulos próprios, nunca 'Continuar'; a conta ocupada não vê a recuperação", () => {
+    const semConta = { individual: { descricao: "x", onRecuperar: () => true }, torneio: { descricao: "y", onRecuperar: () => true } };
+    const botoes = (el: JSX.Element) => html(el).querySelectorAll(".tn-continuar").map((b) => b.text.trim());
+    const torneio = { onAbrir: noop, podeContinuar: false, onContinuar: noop };
+    expect(botoes(<Home onStart={noop} onOpenAudio={noop} torneio={torneio} semConta={semConta}
+      individual={{ podeContinuar: true, resultado: true, onContinuar: noop }} />)).toEqual(["↩ Ver resultado", "Recuperar mini-torneio"]);
+    expect(botoes(<Home onStart={noop} onOpenAudio={noop} torneio={{ ...torneio, podeContinuar: true }} semConta={semConta}
+      individual={{ podeContinuar: false, onContinuar: noop }} />)).toEqual(["Recuperar partida", "↩ Continuar mini-torneio"]);
+  });
+
   it("sem a prop, a Home é a de sempre", () => {
     expect(html(<Home onStart={noop} onOpenAudio={noop} />).text).not.toMatch(/torneio/i);
   });

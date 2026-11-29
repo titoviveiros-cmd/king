@@ -9,9 +9,11 @@
 //   Top 3 Solo, o registro de jogadas e a conferência.
 // O que NÃO vai: cartas, placar, vez, contrato. Tudo sai do motor ao refazer.
 //
-// SÓ A PARTIDA EM ANDAMENTO É GUARDADA. Terminou, ou a pessoa a encerrou de vez → a retomada dela
-// sai (e só a dela). Encerrar não cria resultado, recorde nem XP — partida individual não dá XP.
-// O id viaja no save para o Top 3 Solo nunca registrar a mesma partida duas vezes.
+// O SAVE FICA ATÉ O RESULTADO SER VISTO (29/11/2026). Terminada a partida, ele guarda o resultado até o
+// Placar Final aparecer INTEIRO: se o app fechar entre a última carta e o placar, a Home oferece "Ver
+// resultado" (nunca "Continuar"). Visto, ou encerrada de vez pela pessoa → a retomada sai (e só a dela).
+// Encerrar não cria resultado, recorde nem XP — partida individual não dá XP. O id viaja no save para
+// nem o Top 3 Solo nem a medição contarem a mesma partida duas vezes.
 //
 // A persistência é LOCAL: não há sincronização entre aparelhos. Ver `donoDosSaves.ts` para a
 // separação entre contas no mesmo aparelho.
@@ -81,35 +83,48 @@ function restaurar(bruto: unknown): PartidaIndividual | null {
 }
 
 /**
- * A partida salva, refeita e pronta para a Mesa. `null` = não há o que continuar: nada salvo, save
- * inválido ou de versão desconhecida, ou partida já terminada. Um save que não se entende NÃO é
+ * A partida salva, refeita e pronta para a Mesa — em andamento, ou terminada com o resultado ainda não
+ * visto. `null` = nada salvo, save inválido ou de versão desconhecida. Um save que não se entende NÃO é
  * apagado na leitura (pode ser de uma versão mais nova): ele só não é oferecido.
  */
-export function lerPartida(arm: Armazenamento | null = armazenamentoDoDono()): PartidaIndividual | null {
+export function lerPartida(arm: Pick<Armazenamento, "getItem"> | null = armazenamentoDoDono()): PartidaIndividual | null {
   try {
     const bruto = arm?.getItem(CHAVE_DA_PARTIDA);
-    if (!bruto) return null;
-    const p = restaurar(JSON.parse(bruto));
-    return p && !p.finished() ? p : null;
+    return bruto ? restaurar(JSON.parse(bruto)) : null;
   } catch {
     return null;
   }
 }
 
-/** O último save conferido: a Home pergunta a cada render, e refazer a partida toda vez seria trabalho à toa. */
-let conferido: { bruto: string; vale: boolean } | null = null;
+export interface ResumoDaPartida {
+  /** `andamento` = "Continuar partida"; `resultado` = terminou e o Placar Final ainda não foi visto. */
+  tipo: "andamento" | "resultado";
+  mao: number;
+}
 
-/** A Home oferece "Continuar partida"? Só com um save íntegro de uma partida não concluída. */
-export function haPartidaParaContinuar(arm: Armazenamento | null = armazenamentoDoDono()): boolean {
+/** Os últimos saves conferidos: a Home pergunta a cada render, e refazer a partida toda vez seria trabalho à toa. */
+const conferidos = new Map<string, ResumoDaPartida | null>();
+
+/** O que há salvo, sem montar a Mesa. */
+export function resumoDaPartidaSalva(arm: Pick<Armazenamento, "getItem"> | null = armazenamentoDoDono()): ResumoDaPartida | null {
   try {
     const bruto = arm?.getItem(CHAVE_DA_PARTIDA);
-    if (!bruto) return false;
-    if (conferido?.bruto !== bruto) conferido = { bruto, vale: lerPartida(arm) !== null };
-    return conferido.vale;
+    if (!bruto) return null;
+    const visto = conferidos.get(bruto);
+    if (visto !== undefined) return visto;
+    const p = lerPartida({ getItem: () => bruto });
+    const resumo: ResumoDaPartida | null = p && { tipo: p.finished() ? "resultado" : "andamento", mao: p.handNumber() };
+    if (conferidos.size >= 4) conferidos.clear();
+    conferidos.set(bruto, resumo);
+    return resumo;
   } catch {
-    return false;
+    return null;
   }
 }
+
+/** A Home oferece "Continuar partida"? Só com um save íntegro de uma partida não concluída. */
+export const haPartidaParaContinuar = (arm: Armazenamento | null = armazenamentoDoDono()): boolean =>
+  resumoDaPartidaSalva(arm)?.tipo === "andamento";
 
 function idGravado(arm: Armazenamento): string | null {
   try {
@@ -129,7 +144,7 @@ export function gravarPartida(
   p: PartidaIndividual, { substituir = false } = {}, arm: Armazenamento | null = armazenamentoDoDono(),
 ): boolean {
   try {
-    if (!arm || p.finished()) return false;
+    if (!arm) return false;
     const id = idGravado(arm);
     if (!substituir && id !== null && id !== p.idDaPartida) return false;
     const g: PartidaGravada = {

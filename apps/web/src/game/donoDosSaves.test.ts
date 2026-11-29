@@ -8,7 +8,10 @@ import {
   clienteCompartilhado, esquecerPortaDeAutenticacao, registrarArmazenamentoDaSessao, sairDeProposito,
 } from "../auth/clienteSupabase.js";
 import { MARCADOR_DE_SESSAO } from "../auth/sessaoNativa.js";
-import { donoDosSaves } from "./donoDosSaves.js";
+import { CONTA_DESCONHECIDA, donoDosSaves } from "./donoDosSaves.js";
+import { jogosSemConta } from "./recuperacaoDeSaves.js";
+import { CHAVE_DO_TORNEIO, gravarTorneio, haTorneioParaContinuar } from "../torneio/persistencia.js";
+import { criarTorneio } from "../torneio/orquestrador.js";
 import { haPartidaParaContinuar, gravarPartida, PartidaIndividual } from "./partidaIndividual.js";
 
 const URL_SUPABASE = "https://abcdefgh.supabase.co";
@@ -63,6 +66,42 @@ describe("web: a sessão guardada pelo SDK", () => {
     for (const [k, v] of local) if (k !== CHAVE) expect(k + v).not.toMatch(/SECRETO/);
   });
 
+  it("jogos de antes da conta: continuam de quem joga SEM conta; com conta, só por escolha, um de cada vez", () => {
+    gravarPartida(nova(), { substituir: true });
+    gravarTorneio(criarTorneio("copa32", 5, "leao"));
+    expect([haPartidaParaContinuar(), haTorneioParaContinuar()]).toEqual([true, true]);
+    expect(jogosSemConta(() => {})).toEqual({}); // sem conta não há o que recuperar
+
+    local.set(CHAVE, sessao(A));
+    expect([haPartidaParaContinuar(), haTorneioParaContinuar()]).toEqual([false, false]);
+    let redesenhos = 0;
+    const da = jogosSemConta(() => { redesenhos++; });
+    expect([da.individual?.descricao, da.torneio?.descricao]).toEqual([
+      "uma partida individual na mão 1 de 10", "um mini-torneio de 32 participantes",
+    ]);
+    const deB = (() => { local.set(CHAVE, sessao(B)); return jogosSemConta(() => {}); })();
+    expect(da.individual!.onRecuperar()).toBe(false); // a conta mudou depois da pergunta
+    local.set(CHAVE, sessao(A));
+    expect(da.individual!.onRecuperar()).toBe(true);
+    expect([redesenhos, haPartidaParaContinuar(), haTorneioParaContinuar()]).toEqual([1, true, false]);
+    expect(local.has(CHAVE_DO_TORNEIO)).toBe(true);
+    expect(jogosSemConta(() => {}).individual).toBeNull();
+
+    local.set(CHAVE, sessao(B));
+    expect(deB.individual!.onRecuperar()).toBe(false); // já é de A
+    expect([haPartidaParaContinuar(), jogosSemConta(() => {}).individual ?? null]).toEqual([false, null]);
+  });
+
+  it("sessão que não dá para entender = conta DESCONHECIDA: não vê o jogo sem dono, nem grava por cima", () => {
+    gravarPartida(nova(), { substituir: true });
+    const antes = new Map(local);
+    local.set(CHAVE, "{formato novo do SDK");
+    expect(donoDosSaves()).toBe(CONTA_DESCONHECIDA);
+    expect([haPartidaParaContinuar(), gravarPartida(nova(), { substituir: true }), jogosSemConta(() => {})]).toEqual([false, false, {}]);
+    local.delete(CHAVE);
+    expect(new Map(local)).toEqual(antes);
+  });
+
   it("sem identidade nesta publicação, a chave é a de sempre", () => {
     vi.stubEnv("VITE_SUPABASE_URL", "");
     local.set(CHAVE, sessao(A));
@@ -84,7 +123,7 @@ describe("app: a sessão mora no cofre", () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
     cofre(sessao(A));
     local.set(MARCADOR_DE_SESSAO, "1");
-    expect(donoDosSaves()).toBeNull(); // antes de o cliente abrir a sessão
+    expect(donoDosSaves()).toBe(CONTA_DESCONHECIDA); // antes de o cliente abrir a sessão
     const c = (await clienteCompartilhado({ url: URL_SUPABASE, anonKey: "chave-publica" }))!;
     await c.auth.getSession();
     await vi.waitFor(() => expect(local.get(MARCA_DA_CONTA)).toBe(A));
@@ -100,6 +139,6 @@ describe("app: a sessão mora no cofre", () => {
     local.set(MARCADOR_DE_SESSAO, "1");
     expect(donoDosSaves()).toBe(A);
     local.set(MARCA_DA_CONTA, "lixo");
-    expect(donoDosSaves()).toBeNull();
+    expect(donoDosSaves()).toBe(CONTA_DESCONHECIDA);
   });
 });

@@ -101,10 +101,25 @@ export interface TorneioDaHome {
  * existir ao mesmo tempo. Ausente = sem retomada (a Home de sempre).
  */
 export interface IndividualDaHome {
-  /** Há uma partida salva, íntegra e não concluída. */
+  /** Há uma partida salva: em andamento, ou terminada com o resultado ainda não visto. */
   podeContinuar: boolean;
+  /** A salva já TERMINOU e o Placar Final não foi visto: a Home diz "Ver resultado", nunca "Continuar". */
+  resultado?: boolean;
   onContinuar: () => void;
 }
+
+/**
+ * UM JOGO SALVO SEM CONTA, para quem tem conta (29/11/2026): nunca passa sozinho para ninguém. A pessoa
+ * vê o que é e diz se é dela. Só é oferecido quando a conta não tem jogo salvo da mesma modalidade.
+ */
+export interface JogoSemConta {
+  /** O que há salvo, sem dado pessoal: "uma partida individual na mão 4 de 10". */
+  descricao: string;
+  /** Passa o jogo para esta conta. `false` = nada mudou, e ele continua guardado. */
+  onRecuperar: () => boolean;
+}
+
+export type JogosSemConta = { [m in "individual" | "torneio"]?: JogoSemConta | null };
 
 /** O que a Home pergunta antes de substituir um jogo salvo. Um texto por modalidade. */
 const SUBSTITUIR = {
@@ -112,6 +127,12 @@ const SUBSTITUIR = {
     titulo: "Você tem uma partida salva",
     texto: "Se você começar outra, a partida salva será apagada e não poderá ser retomada.",
     continuar: "Continuar partida",
+    nova: "Começar nova partida",
+  },
+  resultado: {
+    titulo: "Você tem um resultado para ver",
+    texto: "A última partida terminou e você ainda não viu o placar final. Se começar outra, ele não aparecerá mais. Se for um recorde, ele continua valendo.",
+    continuar: "Ver resultado",
     nova: "Começar nova partida",
   },
   torneio: {
@@ -123,10 +144,12 @@ const SUBSTITUIR = {
 } as const;
 
 export function Home({
-  individual,
+  individual, semConta,
   onStart, onOpenAudio, online, tutorial, conta, progresso, onAbrirConta, itens, onAbrirRecordes, torneio,
 }: {
   individual?: IndividualDaHome;
+  /** Jogos salvos sem conta que esta conta pode recuperar. Ausente = nenhum. */
+  semConta?: JogosSemConta;
   torneio?: TorneioDaHome;
   onStart: (avatar: Avatar) => void;
   onOpenAudio: () => void;
@@ -227,13 +250,25 @@ export function Home({
   // PROTEÇÃO DO JOGO SALVO: com um salvo na mesma modalidade, começar outro pergunta antes. O salvo só é
   // substituído quando o novo começa de fato — fechar o seletor de avatar, ou voltar da escolha do
   // formato do mini-torneio, não perde nada. Uma modalidade nunca pergunta pela outra.
-  const [substituindo, setSubstituindo] = useState<keyof typeof SUBSTITUIR | null>(null);
+  type Modalidade = "individual" | "torneio";
+  const [substituindo, setSubstituindo] = useState<Modalidade | null>(null);
+  const [recuperando, setRecuperando] = useState<{ m: Modalidade; falhou?: boolean } | null>(null);
   const comecar = {
     individual: () => comAvatar(onStart),
     torneio: () => { if (torneio) comAvatar(torneio.onAbrir); },
   };
   const salvo = { individual: individual?.podeContinuar ? individual : null, torneio: torneio?.podeContinuar ? torneio : null };
-  const jogar = (m: keyof typeof SUBSTITUIR) => { if (salvo[m]) setSubstituindo(m); else comecar[m](); };
+  const jogar = (m: Modalidade) => { if (salvo[m]) setSubstituindo(m); else comecar[m](); };
+  const textos = substituindo && SUBSTITUIR[substituindo === "individual" && individual?.resultado ? "resultado" : substituindo];
+  // Sem conta → só com a vaga livre na mesma modalidade: recuperar nunca substitui.
+  const recuperavel = { individual: salvo.individual ? null : semConta?.individual, torneio: salvo.torneio ? null : semConta?.torneio };
+  const temEmbaixo = !!(salvo.individual || salvo.torneio || recuperavel.individual || recuperavel.torneio);
+  const botaoDeRecuperar = (m: Modalidade) => recuperavel[m] && (
+    <button className="tn-continuar hm-recuperar" onClick={() => { sfxTap(); setRecuperando({ m }); }}>
+      {m === "individual" ? "Recuperar partida" : "Recuperar mini-torneio"}
+    </button>
+  );
+  const jogoARecuperar = recuperando && recuperavel[recuperando.m];
 
   return (
     <div className="home">
@@ -242,16 +277,17 @@ export function Home({
       {/* POR MODALIDADE (29/11/2026): individual, mini-torneio, amigos. O "↩ Continuar" fica EMBAIXO do
           "Jogar" da mesma modalidade, só de contorno (o cheio começa, o contornado continua), e só
           aparece com um jogo salvo válido e não concluído. A volta à sala online segue no painel. */}
-      <div className={`row${salvo.individual || salvo.torneio ? " hm-com-salvos" : ""}`}>
+      <div className={`row${temEmbaixo ? " hm-com-salvos" : ""}`}>
         <div className="hm-modalidade">
           <button className="btn gold" autoFocus onClick={() => { sfxTap(); jogar("individual"); }}>
             ▶ Jogar agora
           </button>
           {salvo.individual && (
             <button className="tn-continuar" onClick={() => { sfxTap(); individual!.onContinuar(); }}>
-              ↩ Continuar partida
+              {individual!.resultado ? "↩ Ver resultado" : "↩ Continuar partida"}
             </button>
           )}
+          {botaoDeRecuperar("individual")}
         </div>
         {torneio && (
           <div className="hm-modalidade">
@@ -264,6 +300,7 @@ export function Home({
                 ↩ Continuar mini-torneio
               </button>
             )}
+            {botaoDeRecuperar("torneio")}
           </div>
         )}
         {online && (
@@ -404,16 +441,35 @@ export function Home({
         )
       )}
 
-      {substituindo && salvo[substituindo] && (
+      {recuperando && jogoARecuperar && (
+        <DialogoDeEscolha
+          key={recuperando.falhou ? "falhou" : "pergunta"}
+          id="recuperar"
+          titulo="Este jogo salvo é seu?"
+          texto={recuperando.falhou
+            ? "Não foi possível recuperar agora. Nada mudou: o jogo continua guardado neste aparelho."
+            : `Há ${jogoARecuperar.descricao} neste aparelho, sem conta. Se for seu, ele passa a ser só da sua conta. Se não for, deixe como está: ele continua guardado.`}
+          onCancelar={() => setRecuperando(null)}
+          opcoes={[
+            { rotulo: "Deixar como está", tom: "gold", onClick: () => setRecuperando(null) },
+            {
+              rotulo: recuperando.falhou ? "Tentar de novo" : "É meu, recuperar", tom: "violet",
+              onClick: () => setRecuperando(jogoARecuperar.onRecuperar() ? null : { m: recuperando.m, falhou: true }),
+            },
+          ]}
+        />
+      )}
+
+      {substituindo && textos && salvo[substituindo] && (
         <DialogoDeEscolha
           id="substituir"
-          titulo={SUBSTITUIR[substituindo].titulo}
-          texto={SUBSTITUIR[substituindo].texto}
+          titulo={textos.titulo}
+          texto={textos.texto}
           onCancelar={() => setSubstituindo(null)}
           opcoes={[
-            { rotulo: SUBSTITUIR[substituindo].continuar, tom: "gold", onClick: () => { setSubstituindo(null); salvo[substituindo]?.onContinuar(); } },
+            { rotulo: textos.continuar, tom: "gold", onClick: () => { setSubstituindo(null); salvo[substituindo]?.onContinuar(); } },
             { rotulo: "Cancelar", tom: "violet", onClick: () => setSubstituindo(null) },
-            { rotulo: SUBSTITUIR[substituindo].nova, tom: "ghost", onClick: () => { setSubstituindo(null); comecar[substituindo](); } },
+            { rotulo: textos.nova, tom: "ghost", onClick: () => { setSubstituindo(null); comecar[substituindo](); } },
           ]}
         />
       )}

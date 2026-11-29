@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { usePartidaIndividual } from "./game/usePartidaIndividual.js";
-import { haPartidaParaContinuar } from "./game/partidaIndividual.js";
+import { resumoDaPartidaSalva } from "./game/partidaIndividual.js";
+import { jogosSemConta } from "./game/recuperacaoDeSaves.js";
 import { SaidaDaPartida } from "./ui/SaidaDaPartida.js";
 import { Home, preparoDoConvite, type IndividualDaHome, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
 import type { Avatar } from "./ui/avatares.js";
@@ -248,8 +249,10 @@ function ModoLocal({
   useBotaoVoltar(screen === "mesa", aoVoltarDoAparelho);
   // Lido a cada render da Home, como o do mini-torneio: muda ao pausar, terminar, encerrar ou trocar de conta.
   const [, reler] = useState(0);
+  const salva = screen === "home" ? resumoDaPartidaSalva() : null;
   const individual: IndividualDaHome = {
-    podeContinuar: screen === "home" && haPartidaParaContinuar(),
+    podeContinuar: salva !== null,
+    resultado: salva?.tipo === "resultado",
     onContinuar: () => { if (!g.continuar()) reler((n) => n + 1); },
   };
 
@@ -296,6 +299,7 @@ function ModoLocal({
         <Home
           key={versaoDoPreparo}
           individual={individual}
+          semConta={jogosSemConta(() => reler((n) => n + 1))}
           onStart={g.start}
           onOpenAudio={onOpenAudio}
           online={online}
@@ -307,7 +311,8 @@ function ModoLocal({
             ? { liberados: liberadosNo(cosmeticos.nivel).length, total: DESBLOQUEAVEIS.length, onAbrir: () => setItensAbertos(true) }
             : undefined}
           onAbrirRecordes={() => setRecordesAbertos(true)}
-          torneio={torneio}
+          // Relido aqui: recuperar um jogo (ou a conta aparecer) redesenha só este modo.
+          torneio={torneio && { ...torneio, podeContinuar: haTorneioParaContinuar() }}
         />
         {recordesAbertos && (
           <MeusRecordes progresso={progresso} leitor={leitorDeRecordesConfigurado()} onFechar={() => setRecordesAbertos(false)} />
@@ -361,6 +366,7 @@ function ModoLocal({
         onRestart={g.start}
         onOpenAudio={onOpenAudio}
         suspender={g.suspender}
+        onResultadoVisto={g.resultadoVisto}
       />
       {perguntando && (
         <SaidaDaPartida
