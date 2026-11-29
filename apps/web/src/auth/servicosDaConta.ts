@@ -12,6 +12,11 @@ import { chaveDaSessao, leitorDeProgressoConfigurado } from "./progresso.js";
 import { criarRecuperacao, type RecuperacaoDeConta } from "./recuperacaoDeConta.js";
 import { limparCofreRegistrado, marcadorDeSessao } from "./sessaoNativa.js";
 import { esquecerRecuperacao } from "../net/recuperacao.js";
+import { apagarSavesDaConta, donoDosSaves } from "../game/donoDosSaves.js";
+import { anotarContaDoAparelho } from "./contaDoAparelho.js";
+
+/** Os jogos salvos por conta neste aparelho (as chaves de `partidaIndividual.ts` e `torneio/persistencia.ts`). */
+export const CHAVES_DOS_JOGOS_SALVOS = ["king:partida", "king:torneio"] as const;
 
 /** Onde a função de exclusão mora: no próprio projeto do Supabase. */
 export const enderecoDaExclusao = (url: string): string => `${url.replace(/\/+$/, "")}/functions/v1/excluir-conta`;
@@ -56,6 +61,7 @@ export function exclusaoConfigurada(): ExclusaoDeConta | null {
     fonte: () => fonteNativa(),
     novoNonce: () => gerarNonce(),
     async limparAparelho() {
+      const dono = donoDosSaves(); // lido ANTES de a sessão sair
       // A sessão local é revogada e apagada (para conta já excluída, o servidor responde 401/403/404,
       // e o SDK apaga a sessão mesmo assim). Depois, o cofre inteiro do KING e as sobras.
       // De propósito: esta saída não é "sessão perdida" (não deixa o aviso para a próxima abertura).
@@ -70,6 +76,8 @@ export function exclusaoConfigurada(): ExclusaoDeConta | null {
         if (chave) for (const k of [chave, `${chave}-user`, `${chave}-code-verifier`]) l?.removeItem(k);
         l?.removeItem(CHAVE_DA_TRANSACAO);
       } catch { /* sem localStorage */ }
+      apagarSavesDaConta(dono, CHAVES_DOS_JOGOS_SALVOS);
+      anotarContaDoAparelho(null);
       esquecerRecuperacao();
     },
   });

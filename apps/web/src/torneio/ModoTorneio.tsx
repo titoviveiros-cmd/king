@@ -26,6 +26,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useKingGame } from "../game/useKingGame.js";
 import { TEMPOS } from "../game/timings.js";
+import { armazenamentoDoDono } from "../game/donoDosSaves.js";
 import { Mesa } from "../ui/Mesa.js";
 import { useBotaoVoltar } from "../ui/useBotaoVoltar.js";
 import type { Avatar } from "../ui/avatares.js";
@@ -99,7 +100,9 @@ export default function ModoTorneio({
   // A RETOMADA É LIDA NA MONTAGEM, antes do primeiro quadro: quem toca "Continuar mini-torneio" nunca
   // vê a escolha de formato piscar. Uma partida interrompida sem querer volta direto à Mesa, refeita
   // pelo registro de jogadas, no ponto exato; um resultado ainda não visto aparece antes de tudo.
-  const [inicio] = useState(() => (continuar ? prepararRetomada(lerTorneio()) : null));
+  // O armazenamento é o da conta que ABRIU o torneio, do começo ao fim (ver `donoDosSaves.ts`).
+  const [arm] = useState(() => armazenamentoDoDono());
+  const [inicio] = useState(() => (continuar ? prepararRetomada(lerTorneio(arm)) : null));
   const [torneio, setTorneio] = useState<Torneio | null>(() => inicio?.torneio ?? null);
   const [tela, setTela] = useState<Tela>(() => {
     if (!inicio?.torneio) return { t: "escolha" };
@@ -113,8 +116,8 @@ export default function ModoTorneio({
   // O que o save diz do humano: partida em andamento (com o registro), ou resultado ainda não visto.
   const humano = useRef<EstadoDoHumano>(inicio?.estado ?? {});
   const gravar = useCallback(() => {
-    if (atual.current) gravarTorneio(atual.current, humano.current);
-  }, []);
+    if (atual.current) gravarTorneio(atual.current, humano.current, arm);
+  }, [arm]);
   const confirmar = useCallback((t: Torneio) => {
     atual.current = t;
     setTorneio(t);
@@ -124,9 +127,9 @@ export default function ModoTorneio({
   // O que a leitura pede para o armazenamento: save danificado sai; uma partida concluída na
   // abertura é gravada (o resultado e o "a ver"). Idempotente: rodar duas vezes grava o mesmo.
   useEffect(() => {
-    if (inicio?.efeito === "apagar") apagarTorneio();
+    if (inicio?.efeito === "apagar") apagarTorneio(arm);
     else if (inicio?.efeito === "gravar") gravar();
-  }, [inicio, gravar]);
+  }, [inicio, gravar, arm]);
 
   const novo = useCallback((formato: FormatoId) => {
     const qa = qaDaUrl();
@@ -141,13 +144,13 @@ export default function ModoTorneio({
   }, [avatar, confirmar]);
 
   const recomecar = useCallback(() => {
-    apagarTorneio();
+    apagarTorneio(arm);
     atual.current = null;
     humano.current = {};
     setTorneio(null);
     setAviso(null);
     setTela({ t: "escolha" });
-  }, []);
+  }, [arm]);
 
   // ── as mesas de bots: em fatias, gravando cada mesa confirmada ──
   useEffect(() => {
@@ -315,7 +318,7 @@ export default function ModoTorneio({
     gravar();
     setAviso(null);
     const c = campeao(t);
-    if (c !== null) { apagarTorneio(); setTela(c === ID_DO_HUMANO ? { t: "celebracao" } : { t: "fim" }); return; }
+    if (c !== null) { apagarTorneio(arm); setTela(c === ID_DO_HUMANO ? { t: "celebracao" } : { t: "fim" }); return; }
     if (faseDaEliminacao(t) !== null) { setTela({ t: "eliminado" }); return; }
     const s = situacao(t);
     if (s.tipo === "avancar") {
@@ -329,13 +332,13 @@ export default function ModoTorneio({
     const vista = tela.t === "classificacao" ? mesaPorId(t, tela.mesaId) : undefined;
     if (vista && faseAtual(t) > vista.fase) { setTela({ t: "avanco", fase: faseAtual(t) }); return; }
     setTela(telaDoMomento(t));
-  }, [confirmar, gravar, tela]);
+  }, [confirmar, gravar, tela, arm]);
 
   // O torneio acabou e o resultado já foi visto: o save sai (não há o que continuar). Enquanto há
   // resultado "a ver" (saiu durante a final), ele fica — a pessoa ainda não viu o desfecho.
   useEffect(() => {
-    if (torneio && campeao(torneio) !== null && !humano.current.aVer) apagarTorneio();
-  }, [torneio]);
+    if (torneio && campeao(torneio) !== null && !humano.current.aVer) apagarTorneio(arm);
+  }, [torneio, arm]);
 
   const sair = useCallback(() => { g.goHome(); onSair(); }, [g, onSair]);
 

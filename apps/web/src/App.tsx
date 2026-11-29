@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { useKingGame } from "./game/useKingGame.js";
-import { Home, preparoDoConvite, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
+import { usePartidaIndividual } from "./game/usePartidaIndividual.js";
+import { haPartidaParaContinuar } from "./game/partidaIndividual.js";
+import { SaidaDaPartida } from "./ui/SaidaDaPartida.js";
+import { Home, preparoDoConvite, type IndividualDaHome, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
 import type { Avatar } from "./ui/avatares.js";
 import { haTorneioParaContinuar } from "./torneio/persistencia.js";
 import { encerrarTorneioEliminado } from "./torneio/retomada.js";
@@ -40,7 +42,7 @@ import { leitorDeRecordesConfigurado } from "./auth/recordes.js";
 /**
  * Dois modos, uma Mesa.
  *
- * `useKingGame` (local/bots) e `useKingOnline` (multiplayer) devolvem a MESMA forma. Como hook
+ * `usePartidaIndividual` (o `useKingGame` com a partida salva) e `useKingOnline` (multiplayer) devolvem a MESMA forma. Como hook
  * não pode ser chamado condicionalmente, cada modo é um COMPONENTE — e é o App que escolhe qual
  * montar. Assim o motor local não fica rodando à toa durante uma partida online.
  *
@@ -226,9 +228,30 @@ function ModoLocal({
   versaoDoPreparo?: number;
   onPreparoLido: () => void;
 }) {
-  const g = useKingGame();
-  const { screen, goHome } = g;
-  useBotaoVoltar(screen === "mesa", goHome);
+  const g = usePartidaIndividual();
+  const { screen, goHome, pausar } = g;
+
+  // SAIR DA PARTIDA INDIVIDUAL (29/11/2026): "Sair" e o VOLTAR do aparelho perguntam — continuar, pausar
+  // ou encerrar. Terminada a partida, não há o que perguntar. Com a pergunta aberta, os bots esperam.
+  const [saidaAberta, setSaidaAberta] = useState(false);
+  const emAndamento = screen === "mesa" && !!g.game && !g.game.finished();
+  const perguntando = saidaAberta && emAndamento;
+  useEffect(() => { pausar(perguntando); }, [perguntando, pausar]);
+  const sair = useCallback(() => { if (emAndamento) setSaidaAberta(true); else goHome(); }, [emAndamento, goHome]);
+  const ficar = useCallback(() => setSaidaAberta(false), []);
+  const aoVoltarDoAparelho = useCallback(() => {
+    if (!emAndamento) { goHome(); return; }
+    // O `popstate` já consumiu a entrada da Mesa no histórico: ela é reposta (como no mini-torneio).
+    window.history.pushState({ king: "mesa" }, "");
+    setSaidaAberta((v) => !v);
+  }, [emAndamento, goHome]);
+  useBotaoVoltar(screen === "mesa", aoVoltarDoAparelho);
+  // Lido a cada render da Home, como o do mini-torneio: muda ao pausar, terminar, encerrar ou trocar de conta.
+  const [, reler] = useState(0);
+  const individual: IndividualDaHome = {
+    podeContinuar: screen === "home" && haPartidaParaContinuar(),
+    onContinuar: () => { if (!g.continuar()) reler((n) => n + 1); },
+  };
 
   // A conta vive na Home, e o retorno do Google é processado aqui dentro, uma vez. `null` quando
   // esta publicação não vincula contas — e aí a Home é exatamente a de sempre.
@@ -272,6 +295,7 @@ function ModoLocal({
       <>
         <Home
           key={versaoDoPreparo}
+          individual={individual}
           onStart={g.start}
           onOpenAudio={onOpenAudio}
           online={online}
@@ -324,18 +348,27 @@ function ModoLocal({
     );
   }
   return (
-    <Mesa
-      game={g.game}
-      reviewing={g.reviewing}
-      shake={g.shake}
-      castigo={g.castigo}
-      onPlay={g.playCard}
-      onChooseTrump={g.chooseTrump}
-      onAdvance={g.advanceHand}
-      onHome={goHome}
-      onRestart={g.start}
-      onOpenAudio={onOpenAudio}
-      suspender={g.suspender}
-    />
+    <>
+      <Mesa
+        game={g.game}
+        reviewing={g.reviewing}
+        shake={g.shake}
+        castigo={g.castigo}
+        onPlay={g.playCard}
+        onChooseTrump={g.chooseTrump}
+        onAdvance={g.advanceHand}
+        onHome={sair}
+        onRestart={g.start}
+        onOpenAudio={onOpenAudio}
+        suspender={g.suspender}
+      />
+      {perguntando && (
+        <SaidaDaPartida
+          onFicar={ficar}
+          onPausar={() => { const salvou = g.pausarPartida(); if (salvou) ficar(); return salvou; }}
+          onEncerrar={() => { ficar(); g.encerrar(); }}
+        />
+      )}
+    </>
   );
 }

@@ -202,25 +202,13 @@
    As mesmas medidas da consulta do mini-torneio online (torneioOnline.css, .tno-consulta*), com o
    prefixo do torneio solo. Por cima da Mesa (que segue montada por baixo), abaixo só do aviso de
    girar o aparelho (200). A chave rola POR DENTRO; o topo com "Voltar ao jogo" nunca sai da tela. */
-.tn-consulta-scrim{position:fixed;inset:0;z-index:120;height:var(--alturaUtil);display:flex;align-items:stretch;justify-content:center;
-  padding:calc(var(--st) + 6px) calc(var(--sr) + var(--pad)) calc(var(--sb) + 6px) calc(var(--sl) + var(--pad));
-  background:rgba(8,3,16,.72);backdrop-filter:blur(4px);}
-.tn-consulta{display:flex;flex-direction:column;gap:clamp(4px,1vh,8px);width:min(100%,980px);min-height:0;max-height:100%;
-  padding:clamp(6px,1.4vh,12px) clamp(8px,1.6vw,14px);border-radius:16px;color:var(--ink);
-  background:var(--night);border:1px solid rgba(180,150,255,.34);box-shadow:0 24px 60px -20px #000;}
+/* A moldura (.tn-consulta-scrim, .tn-consulta) e o aviso (.tn-consulta-aviso) são os do diálogo de
+   escolha, usado também pela partida individual: ver ui/dialogoDeEscolha.css. */
 .tn-consulta-topo{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:0 0 auto;}
 .tn-consulta-topo h2{margin:0;min-width:0;font-family:var(--disp);font-weight:800;color:var(--gold);
   font-size:clamp(.9rem,min(2.4vw,4.4vh),1.2rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .tn-consulta-voltar{flex:none;min-height:36px;}
-.tn-consulta-aviso{margin:0;flex:0 0 auto;font-size:clamp(.68rem,1.9vh,.82rem);color:var(--muted);}
 .tn-consulta .tn-chave:focus-visible,.tn-consulta-voltar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
 .tn-mesa.tn-mesa-agora{border-color:var(--gold);border-width:2.5px;background:linear-gradient(180deg,rgba(92,62,20,.55),rgba(45,26,86,.92));}
-@media (max-height:340px){ .tn-consulta-aviso{line-height:1.15;} .tn-consulta-voltar{min-height:32px;} }
+@media (max-height:340px){ .tn-consulta-voltar{min-height:32px;} }
 
-/* "Sair da partida?" (torneio solo): o mesmo painel, compacto e centrado. */
-.tn-saida{width:min(100%,520px);height:auto;margin:auto 0;}
-.tn-saida h2{margin:0;font-family:var(--disp);font-weight:800;color:var(--gold);font-size:clamp(1rem,3.4vh,1.3rem);}
-.tn-saida .tn-consulta-aviso{font-size:clamp(.74rem,2.2vh,.9rem);color:var(--ink);}
-.tn-saida-botoes{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;}
-.tn-saida-botoes .btn{min-height:40px;}
-.tn-saida-botoes .btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}

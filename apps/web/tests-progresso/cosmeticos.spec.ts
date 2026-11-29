@@ -96,6 +96,9 @@ const itensBtn = (page: Page) => page.locator(".pg-itens");
 /** "Jogar agora", escolhendo um bicho se a Home pedir — o mesmo caminho de `iniciarPartidaLocal`. */
 async function jogarContraOsBots(page: Page) {
   await page.getByRole("button", { name: /jogar agora/i }).click();
+  // A partida anterior deste navegador ficou salva (29/11/2026): começar outra pede confirmação.
+  const trocar = page.getByRole("button", { name: "Começar nova partida" });
+  if (await trocar.count()) await trocar.click();
   const seletor = page.locator(".hm-avdialogo");
   if (await seletor.count()) {
     await seletor.locator(".hm-av").first().click();

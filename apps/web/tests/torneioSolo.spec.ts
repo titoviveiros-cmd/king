@@ -10,7 +10,7 @@
  *     oficial, o resultado entra na chave uma vez, e a pessoa o vê ao voltar; a próxima mesa espera;
  *   • INTERRUPÇÃO INVOLUNTÁRIA (recarga, app ou navegador fechado de repente, dias depois): a MESMA
  *     partida volta no ponto exato, refeita pelo registro de jogadas (opção B do dono, 27/11/2026);
- *   • semifinal, final, 16 e 32, eliminação respeitada; a partida tradicional não muda.
+ *   • semifinal, final, 16 e 32, eliminação respeitada.
  *
  * O retrato completo do motor vem do gancho de teste `__kingRetratoDaPartida` (só nos builds de e2e).
  * As jogadas do humano são as do piloto de teste (o que o Bot Normal faria): por isso a conclusão
@@ -500,14 +500,15 @@ test("CONQUISTA com um BOT campeão (a pessoa eliminada): o campeão verdadeiro,
   await fotoConquista(page, "conquista-16-bot-852x393");
 });
 
-test("partida tradicional (Jogar agora): o Sair continua direto para a Home, sem pergunta", async ({ page }) => {
+test("partida individual (Jogar agora): o Sair pergunta (29/11/2026), e pausar não cria nem toca em torneio", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Jogar agora/ }).click();
   const bicho = page.locator(".hm-avdialogo .hm-av").first();
   if (await bicho.isVisible().catch(() => false)) await bicho.click();
   await expect(page.locator(".mesa .hud")).toBeVisible({ timeout: 20_000 });
   await page.locator(".topbtn").getByRole("button", { name: "Sair" }).click();
-  await expect(saida(page)).toHaveCount(0);
+  await saida(page).getByRole("button", { name: "Pausar e continuar depois" }).click();
   await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible();
+  await expect(continuar(page)).toHaveCount(0);
   expect(await salvo(page)).toBeNull();
 });

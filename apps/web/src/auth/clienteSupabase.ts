@@ -13,6 +13,7 @@
 //
 // A LEITURA DO PROGRESSO (`progresso.ts`) usa esta MESMA instância. O objeto do SDK não sai da
 // pasta `auth/`: quem está fora dela recebe operações de domínio, nunca o cliente.
+import { anotarContaDoAparelho } from "./contaDoAparelho.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ArmazenamentoDaSessao } from "./sessaoNativa.js";
 
@@ -203,7 +204,11 @@ export function clienteCompartilhado(cfg: ConfiguracaoDeIdentidade): Promise<Sup
       // A sessão que o SDK apaga sozinho (renovação recusada) deixa o aviso; a nossa saída, não. Um
       // aviso que falha não pode custar o cliente: sem ele, o jogo perderia a identidade inteira.
       try {
-        cliente.auth.onAuthStateChange((evento) => { if (evento === "SIGNED_OUT") anotarSaida(); });
+        cliente.auth.onAuthStateChange((evento, sessao) => {
+          if (evento === "SIGNED_OUT") anotarSaida();
+          // No app (sessão no cofre), o ID da conta — nunca o token — separa os jogos salvos por conta.
+          if (storage && (sessao || evento === "SIGNED_OUT")) anotarContaDoAparelho(sessao?.user?.id);
+        });
       } catch { /* sem o aviso, com o cliente */ }
       return cliente;
     })

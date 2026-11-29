@@ -4,6 +4,7 @@ import { FullscreenButton } from "./FullscreenButton.js";
 import { sfxTap } from "../audio/sounds.js";
 import { AVATARES, desenhoDoAvatar, type Avatar } from "./avatares.js";
 import { RegraDosHumanos } from "./RegraDosHumanos.js";
+import { DialogoDeEscolha } from "./DialogoDeEscolha.js";
 import type { ContaDaHome } from "../auth/useConta.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
 import { ProgressoNaHome, type ItensDoCard } from "./Progresso.js";
@@ -95,9 +96,37 @@ export interface TorneioDaHome {
   aviso?: string | null;
 }
 
+/**
+ * A PARTIDA INDIVIDUAL SALVA (29/11/2026): sem prazo, e independente da do mini-torneio. As duas podem
+ * existir ao mesmo tempo. Ausente = sem retomada (a Home de sempre).
+ */
+export interface IndividualDaHome {
+  /** Há uma partida salva, íntegra e não concluída. */
+  podeContinuar: boolean;
+  onContinuar: () => void;
+}
+
+/** O que a Home pergunta antes de substituir um jogo salvo. Um texto por modalidade. */
+const SUBSTITUIR = {
+  individual: {
+    titulo: "Você tem uma partida salva",
+    texto: "Se você começar outra, a partida salva será apagada e não poderá ser retomada.",
+    continuar: "Continuar partida",
+    nova: "Começar nova partida",
+  },
+  torneio: {
+    titulo: "Você tem um mini-torneio salvo",
+    texto: "Se você começar outro, o mini-torneio salvo será apagado quando você escolher o novo formato.",
+    continuar: "Continuar mini-torneio",
+    nova: "Começar outro",
+  },
+} as const;
+
 export function Home({
+  individual,
   onStart, onOpenAudio, online, tutorial, conta, progresso, onAbrirConta, itens, onAbrirRecordes, torneio,
 }: {
+  individual?: IndividualDaHome;
   torneio?: TorneioDaHome;
   onStart: (avatar: Avatar) => void;
   onOpenAudio: () => void;
@@ -195,24 +224,54 @@ export function Home({
 
   const nome = nick.trim() || "Jogador";
 
+  // PROTEÇÃO DO JOGO SALVO: com um salvo na mesma modalidade, começar outro pergunta antes. O salvo só é
+  // substituído quando o novo começa de fato — fechar o seletor de avatar, ou voltar da escolha do
+  // formato do mini-torneio, não perde nada. Uma modalidade nunca pergunta pela outra.
+  const [substituindo, setSubstituindo] = useState<keyof typeof SUBSTITUIR | null>(null);
+  const comecar = {
+    individual: () => comAvatar(onStart),
+    torneio: () => { if (torneio) comAvatar(torneio.onAbrir); },
+  };
+  const salvo = { individual: individual?.podeContinuar ? individual : null, torneio: torneio?.podeContinuar ? torneio : null };
+  const jogar = (m: keyof typeof SUBSTITUIR) => { if (salvo[m]) setSubstituindo(m); else comecar[m](); };
+
   return (
     <div className="home">
       <div className="kw">KING</div>
       <div className="tg">Fuja do <b>King</b>. Domine a mesa.</div>
-      <div className="row">
-        <button className="btn gold" autoFocus onClick={() => { sfxTap(); comAvatar(onStart); }}>
-          ▶ Jogar agora
-        </button>
+      {/* POR MODALIDADE (29/11/2026): individual, mini-torneio, amigos. O "↩ Continuar" fica EMBAIXO do
+          "Jogar" da mesma modalidade, só de contorno (o cheio começa, o contornado continua), e só
+          aparece com um jogo salvo válido e não concluído. A volta à sala online segue no painel. */}
+      <div className={`row${salvo.individual || salvo.torneio ? " hm-com-salvos" : ""}`}>
+        <div className="hm-modalidade">
+          <button className="btn gold" autoFocus onClick={() => { sfxTap(); jogar("individual"); }}>
+            ▶ Jogar agora
+          </button>
+          {salvo.individual && (
+            <button className="tn-continuar" onClick={() => { sfxTap(); individual!.onContinuar(); }}>
+              ↩ Continuar partida
+            </button>
+          )}
+        </div>
+        {torneio && (
+          <div className="hm-modalidade">
+            <button className="btn tn-home" onClick={() => { sfxTap(); jogar("torneio"); }}>
+              Jogar mini-torneio
+            </button>
+            {/* CONTINUAR MINI-TORNEIO: só com um salvo, íntegro e sem campeão. O avatar é o do torneio. */}
+            {salvo.torneio && (
+              <button className="tn-continuar" onClick={() => { sfxTap(); torneio.onContinuar(); }}>
+                ↩ Continuar mini-torneio
+              </button>
+            )}
+          </div>
+        )}
         {online && (
           <button className="btn violet" onClick={() => { sfxTap(); setPainel((v) => !v); }}>
             Jogar com amigos
           </button>
         )}
-        {torneio && (
-          <button className="btn tn-home" onClick={() => { sfxTap(); comAvatar(torneio.onAbrir); }}>
-            Jogar mini-torneio
-          </button>
-        )}
+        <div className="hm-utilidades">
         <FullscreenButton />
         <AudioButton onOpen={onOpenAudio} />
         {onAbrirRecordes && (
@@ -225,16 +284,11 @@ export function Home({
             👤
           </button>
         )}
+        </div>
       </div>
 
       {/* O PROGRESSO FICA ABAIXO DAS AÇÕES, e é o card do jogador, não um painel: quem abre o jogo
           veio jogar, e o XP é a lembrança de que cada partida conta — não o assunto da tela. */}
-      {/* CONTINUAR MINI-TORNEIO: só quando há um salvo, íntegro e sem campeão. O avatar é o do torneio. */}
-      {torneio?.podeContinuar && (
-        <button className="tn-continuar" onClick={() => { sfxTap(); torneio.onContinuar(); }}>
-          ↩ Continuar mini-torneio
-        </button>
-      )}
       {!torneio?.podeContinuar && torneio?.aviso && <p className="tn-prazo" role="status">{torneio.aviso}</p>}
 
       {progresso && <ProgressoNaHome progresso={progresso} itens={itens} />}
@@ -348,6 +402,20 @@ export function Home({
             )}
           </div>
         )
+      )}
+
+      {substituindo && salvo[substituindo] && (
+        <DialogoDeEscolha
+          id="substituir"
+          titulo={SUBSTITUIR[substituindo].titulo}
+          texto={SUBSTITUIR[substituindo].texto}
+          onCancelar={() => setSubstituindo(null)}
+          opcoes={[
+            { rotulo: SUBSTITUIR[substituindo].continuar, tom: "gold", onClick: () => { setSubstituindo(null); salvo[substituindo]?.onContinuar(); } },
+            { rotulo: "Cancelar", tom: "violet", onClick: () => setSubstituindo(null) },
+            { rotulo: SUBSTITUIR[substituindo].nova, tom: "ghost", onClick: () => { setSubstituindo(null); comecar[substituindo](); } },
+          ]}
+        />
       )}
 
       {/* O SELETOR SOB DEMANDA.

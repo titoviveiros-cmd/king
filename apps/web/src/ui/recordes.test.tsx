@@ -85,7 +85,7 @@ describe("Top 3 SOLO, neste aparelho", () => {
     expect(a.idDaPartida).not.toBe(b.idDaPartida);
     // e a Home exclui a depuração pela URL (?seed= / ?mao=)
     const hook = readFileSync(new URL("../game/useKingGame.ts", import.meta.url), "utf8");
-    expect(hook).toContain("{ recordes: seed === null && mao === null }");
+    expect(hook).toContain("recordes: seed === null && mao === null,");
   });
 });
 

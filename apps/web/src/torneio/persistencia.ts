@@ -14,7 +14,9 @@
 // aviso, nunca "consertado" pela metade. Meio torneio adivinhado é pior que nenhum. (O registro de
 // jogadas é conferido por `PartidaDoTorneio.refazer`, na retomada: ver `retomada.ts`.)
 //
-// Nada sensível: nenhum apelido digitado, nenhum id de conta, nenhuma data.
+// Nada sensível no conteúdo: nenhum apelido digitado, nenhum id de conta, nenhuma data. (Desde
+// 29/11/2026 a CHAVE do save leva o id da conta, para uma conta não continuar o torneio de outra no
+// mesmo aparelho — ver `game/donoDosSaves.ts`.)
 //
 // SEM PRAZO (decisão do dono, 27/11/2026 — substitui o prazo de 3 min de 26/11). O torneio com UM
 // humano e bots não expira por ausência: o "Continuar mini-torneio" fica disponível enquanto houver
@@ -28,6 +30,7 @@
 // Toda leitura e escrita está em try/catch: aba anônima, cota cheia e armazenamento ausente são
 // reais, e nenhuma delas pode impedir alguém de jogar. Sem armazenamento, perde-se só a retomada.
 import { AVATARES, type Avatar } from "../ui/avatares.js";
+import { armazenamentoDoDono, type Armazenamento } from "../game/donoDosSaves.js";
 import { ehFormato, type FormatoId } from "./formatos.js";
 import type { FatosDaMesa } from "./desempate.js";
 import {
@@ -174,20 +177,10 @@ export function restaurar(bruto: unknown): Restaurado | null {
   }
 }
 
-/** Onde o torneio é lido e gravado. Interface estreita: os testes passam um armazenamento falso. */
-export interface Armazenamento {
-  getItem(k: string): string | null;
-  setItem(k: string, v: string): void;
-  removeItem(k: string): void;
-}
+export type { Armazenamento };
 
-function armazenamentoPadrao(): Armazenamento | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null; // acessar o `localStorage` pode LANÇAR (Safari com cookies bloqueados)
-  }
-}
+/** O armazenamento da conta em uso (ou o sem dono). */
+const armazenamentoPadrao = (): Armazenamento | null => armazenamentoDoDono();
 
 /** Lê o torneio salvo. Sem prazo: o que conta é só a integridade. */
 export function lerTorneio(arm: Armazenamento | null = armazenamentoPadrao()): Leitura {

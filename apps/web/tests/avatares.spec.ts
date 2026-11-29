@@ -16,7 +16,7 @@ const COLECAO = [
   "Leão", "Coruja", "Raposa", "Macaco", "Panda", "Tucano", "Unicórnio", "Sapo",
 ];
 
-async function abrirSeletor(page: Page): Promise<void> {
+async function abrirSeletor(page: Page, trocandoASalva = false): Promise<void> {
   await page.addInitScript(() => {
     try {
       window.localStorage.setItem("king.audio",
@@ -29,6 +29,8 @@ async function abrirSeletor(page: Page): Promise<void> {
   // O SELETOR MUDOU DE LUGAR: ele não mora mais dentro do painel de multiplayer. Nada nasce
   // escolhido, e ele aparece quando uma ação precisa de identidade — aqui, "Jogar agora".
   await page.locator(".home .btn.gold").click();
+  // Com uma partida salva no aparelho, começar outra pede confirmação antes do avatar (29/11/2026).
+  if (trocandoASalva) await page.getByRole("button", { name: "Começar nova partida" }).click();
   await expect(page.locator(".hm-avdialogo")).toBeVisible({ timeout: 15_000 });
 }
 
@@ -58,8 +60,8 @@ test("são oito, na ordem oficial, com Macaco e Unicórnio", async ({ page }) =>
  * mais um `aria-pressed` que sobrevive ao clique.
  */
 test("Macaco, Unicórnio e Sapo são escolhíveis, e a escolha inicia a partida", async ({ page }) => {
-  for (const nome of ["Macaco", "Unicórnio", "Sapo"]) {
-    await abrirSeletor(page);
+  for (const [i, nome] of ["Macaco", "Unicórnio", "Sapo"].entries()) {
+    await abrirSeletor(page, i > 0); // a partida da volta anterior ficou salva
     const b = page.locator(`.hm-avdialogo .hm-av[aria-label="${nome}"]`);
     await expect(b, `${nome} não está no seletor`).toBeVisible();
     await b.click();

@@ -53,11 +53,12 @@ export class KingGame extends LeituraDaPartida {
 
   constructor(
     players: string[], seed: number, humanSeat: Seat = 0, maoInicial = 1, avatarDoHumano?: string,
-    opcoes: { recordes?: boolean } = {},
+    opcoes: { recordes?: boolean; id?: string } = {},
   ) {
     super(partidaNova(players, seed, maoInicial), humanSeat);
     this.#avatarDoHumano = avatarDoHumano;
-    this.idDaPartida = idLocal();
+    // O id de uma partida RETOMADA é o dela: o Top 3 Solo nunca registra a mesma duas vezes.
+    this.idDaPartida = opcoes.id ?? idLocal();
     this.contaParaRecordes = opcoes.recordes === true && maoInicial === 1;
   }
 
