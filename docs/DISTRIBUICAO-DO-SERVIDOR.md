@@ -25,6 +25,8 @@ Uma mesa de torneio **reaberta** (a sala caiu ou o servidor reiniciou) agora rec
 - **Ações automáticas:** têm uma assinatura do servidor, separada dos ids que os jogadores escolhem. Cada pronto automático é uma ação nova.
 - **Assento vago (muda o comportamento de salas comuns):** quem sai de vez continua liberando o lugar. Antes, a partida podia parar quando chegasse a vez dele. Agora, o servidor joga e pede a próxima mão por esse lugar, com as mesmas regras de um jogador ausente, **até alguém sentar**. Quem senta recebe o prazo cheio a partir da próxima decisão. Participação, XP e elenco não mudam.
 - **Desfazer o "pronto":** o pronto automático volta a contar com o mesmo prazo, e a mesa não fica parada.
+- **Prazo da jogada:** entrar, sair, cair sem confirmar a entrada ou alternar ausência e volta **nunca** faz o prazo recomeçar. No torneio, a ausência só pode encurtá-lo. O prazo do Placar conta sempre do fim da mão, e quem sai de vez no Placar passa a ter o prazo curto, de quem está desconectado.
+- **"Pronto" repetido:** reenviar um pedido antigo não conta como gesto contra a inatividade no torneio. Cartas e trunfo já seguiam essa regra.
 - **Sala comum vazia:** é encerrada no prazo de sempre (2 min), mesmo com um lugar reservado para quem caiu.
 - **Mesas de torneio que não abriram:** a ronda tenta abrir de novo.
 - **Um assento por mão:** numa sala comum, quem já viu as cartas de um assento não senta em outro na mesma mão. Volta para o seu ou espera a próxima. Isso vale por conta, e não impede alguém de usar outra conta.

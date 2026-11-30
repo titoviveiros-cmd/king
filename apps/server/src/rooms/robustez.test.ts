@@ -274,6 +274,7 @@ describe("assento vago com a partida em curso", () => {
     await gente[1].sala.leave(true);
     await ate(() => room.state.seats[1].playerId === "", 5_000, "lugar vago");
     await ate(() => estado(room).hand!.completedTricks.some((t) => t.cards.some((c) => c.seat === 1)), 10_000, "o lugar vago joga");
+    await ate(() => gente[0].automaticas.some((x) => x.seat === 1 && x.tipo !== "READY" && x.assistido), 5_000, "a ação do servidor pelo lugar vago é avisada como assistida");
     await ate(() => estado(room).hand!.handScores !== null || estado(room).handNumber > 1, 30_000, "fim da mão 1");
     for (const i of [0, 2, 3]) gente[i].sala.send("CLIENT_READY_NEXT_HAND", { actionId: `p${i}` });
     await ate(() => estado(room).handNumber === 2, 10_000, "mão 2 sem o quarto jogador");
@@ -647,6 +648,198 @@ describe("credencial antiga numa mesa de torneio", () => {
     }
     expect(ana2.saiu).toBeNull();
   }, 60_000);
+});
+
+describe("o relógio da jogada não recomeça por causa de entradas e saídas", () => {
+  const versao = (room: KingRoom) => room.autoridadeDaPartida().stateVersion;
+  /** Ocupa um lugar vago, sem confirmar a entrada, e derruba a conexão. */
+  async function entrarSemConfirmar(codigo: string, quem: { token: string }): Promise<void> {
+    const cliente = sdk() as unknown as {
+      consumeSeatReservation(r: unknown): Promise<unknown>; buildEndpoint(r: unknown, o: unknown): string;
+    };
+    const original = cliente.consumeSeatReservation;
+    let reserva: { sessionId: string };
+    cliente.consumeSeatReservation = async (r) => r;
+    try { reserva = await sdk().joinById(codigo, opcoes(quem, 1)) as typeof reserva; } finally { cliente.consumeSeatReservation = original; }
+    const ws = new WebSocket(cliente.buildEndpoint(reserva, { sessionId: reserva.sessionId }));
+    await new Promise<void>((ok, erro) => { ws.onmessage = () => ok(); ws.onerror = () => erro(new Error("conexão")); });
+    const fechou = new Promise<void>((ok) => { ws.onclose = () => ok(); });
+    ws.close(4100);
+    await fechou;
+  }
+
+  it("ocupar um lugar vago e cair sem confirmar, sem parar, não adia a jogada de ninguém", async () => {
+    const { room, gente, codigo } = await iniciada();
+    // Todos jogam pelo relógio. O lugar vago é de quem NÃO está na vez: a conta de fora tentaria adiar a vez de outro.
+    configurarTempos({ turno: 1_500, trunfo: 1_500 });
+    const vez = estado(room).hand!.turn ?? estado(room).hand!.awaitingTrumpFrom!;
+    const vago = ((vez + 1) % 4) as Seat;
+    if (estado(room).hand!.turn === vez) {
+      gente[vez].sala.send("CLIENT_PLAY_CARD", { actionId: "abre", cardId: cardId(legalCardsFor(estado(room), vez)[0]) });
+      await ate(() => estado(room).hand!.turn === vago, 5_000, "próxima vez, já com o prazo curto");
+    }
+    const daVez = estado(room).hand!.turn as Seat;
+    const livre = ((daVez + 2) % 4) as Seat;
+    const inicio = Date.now();
+    const antes = versao(room);
+    await gente[livre].sala.leave(true);
+    await ate(() => room.state.seats[livre].playerId === "", 2_000, "lugar vago");
+    const fora = await conta();
+    let ciclos = 0;
+    while (versao(room) === antes && Date.now() - inicio < 5_000) {
+      await entrarSemConfirmar(codigo, fora);
+      ciclos++;
+      await ate(() => room.state.seats[livre].playerId === "", 2_000, "lugar liberado de novo");
+    }
+    expect(ciclos).toBeGreaterThanOrEqual(2); // a conta de fora agiu durante o prazo
+    expect(versao(room)).toBeGreaterThan(antes);
+    expect(Date.now() - inicio).toBeLessThan(3_500);
+  }, 60_000);
+
+  it.each([
+    ["ainda conectada à mesa", true],
+    ["fora da mesa", false],
+  ])("no torneio, alternar ausência (%s) e volta não adia a própria jogada", async (_, conectada) => {
+    const a = await conta();
+    const bilhete = depositarMesa({
+      torneioId: "t", mesaId: conectada ? "f0m5" : "f0m8", chave: "k",
+      assentos: [a.sub, null, null, null].map((playerId, i) => ({ playerId, nick: `N${i}`, avatar: AVATARES[i] })),
+      aoTerminar: () => {}, aoPerder: () => {},
+    });
+    // Conectada, vale o prazo da vez (1,5 s). Fora da mesa, a vez dela tem 1 h, e só a ausência a encurta (1 s).
+    configurarTempos({ chegadaNaMesaDoTorneio: 5_000, ...(conectada ? { turno: 1_500, trunfo: 1_500 } : {}) });
+    const { roomId } = await matchMaker.createRoom("king", { mesaDoTorneio: bilhete });
+    const room = matchMaker.getLocalRoomById(roomId) as unknown as KingRoom;
+    let ana = await entrar(roomId, 0, a);
+    const minhaVez = () => room.partidaIniciada() && (estado(room).hand!.turn === 0 || estado(room).hand!.awaitingTrumpFrom === 0);
+    await ate(minhaVez, 10_000, "a vez dela");
+    configurarTempos({ cortesiaDoBot: 1_000, cortesiaDoBotNoTorneio: 1_000 });
+    const antes = versao(room);
+    const inicio = Date.now();
+    let ciclos = 0;
+    while (versao(room) === antes && Date.now() - inicio < 5_000) {
+      if (!conectada) {
+        await ana.sala.leave(true);
+        await ate(() => !room.state.seats[0].connected, 2_000, "fora da mesa");
+      }
+      room.assistirNoTorneio(a.sub);
+      ana = await entrar(roomId, 0, a); // voltar pela conta desfaz a ausência
+      ciclos++;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(ciclos).toBeGreaterThanOrEqual(2);
+    expect(versao(room)).toBeGreaterThan(antes);
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(800); // o prazo não ficou menor que o previsto
+    expect(Date.now() - inicio).toBeLessThan(3_000);
+  }, 60_000);
+
+  it("no torneio, avisar a ausência ainda conectada e SÓ DEPOIS sair da mesa passa a jogada ao prazo curto", async () => {
+    for (const consentida of [true, false]) {
+      const a = await conta();
+      const bilhete = depositarMesa({
+        torneioId: "t", mesaId: consentida ? "f0m9" : "f0m10", chave: "k",
+        assentos: [a.sub, null, null, null].map((playerId, i) => ({ playerId, nick: `N${i}`, avatar: AVATARES[i] })),
+        aoTerminar: () => {}, aoPerder: () => {},
+      });
+      configurarTempos({ chegadaNaMesaDoTorneio: 5_000, cortesiaDoBot: 1, cortesiaDoBotNoTorneio: 1 });
+      const { roomId } = await matchMaker.createRoom("king", { mesaDoTorneio: bilhete });
+      const room = matchMaker.getLocalRoomById(roomId) as unknown as KingRoom;
+      const ana = await entrar(roomId, 0, a);
+      await ate(() => room.partidaIniciada() && (estado(room).hand!.turn === 0 || estado(room).hand!.awaitingTrumpFrom === 0), 10_000, "a vez dela, com 1 h");
+      configurarTempos({ cortesiaDoBot: 300, cortesiaDoBotNoTorneio: 300 });
+      const antes = versao(room);
+      room.assistirNoTorneio(a.sub);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(versao(room)).toBe(antes); // ainda conectada: a vez continua dela
+      if (consentida) await ana.sala.leave(true); else ana.sala.connection.close(4100);
+      await ate(() => versao(room) > antes, 3_000, `o servidor joga logo (saída consentida: ${consentida})`);
+    }
+  }, 60_000);
+
+  it("quem sai de vez no Placar com os quatro prontos não atrasa a próxima mão", async () => {
+    configurarTempos({ turno: 5, trunfo: 5, pisoDoPlacar: 1_500, autoReadyDesconectado: 8_000 });
+    const { room, gente } = await iniciada();
+    await ate(() => estado(room).hand!.handScores !== null, 30_000, "fim da mão 1");
+    const fim = Date.now();
+    configurarTempos({ turno: 3_600_000, trunfo: 3_600_000 });
+    for (const [i, p] of gente.entries()) p.sala.send("CLIENT_READY_NEXT_HAND", { actionId: `p${i}` });
+    await ate(() => room.autoridadeDaPartida().prontos.length === 4, 1_200, "os quatro prontos antes do piso");
+    await gente[3].sala.leave(true);
+    await ate(() => room.state.seats[3].playerId === "", 1_000, "saiu de vez");
+    expect(estado(room).handNumber).toBe(1); // a saída foi ANTES do piso
+    await ate(() => estado(room).handNumber === 2, 5_000, "mão 2 no piso do Placar");
+    expect(Date.now() - fim).toBeGreaterThanOrEqual(1_000); // o piso continua valendo
+  }, 60_000);
+
+  it("um pronto repetido não conta como gesto no torneio nem rearma a jogada", async () => {
+    const a = await conta();
+    let gestos = 0;
+    const bilhete = depositarMesa({
+      torneioId: "t", mesaId: "f0m6", chave: "k",
+      assentos: [a.sub, null, null, null].map((playerId, i) => ({ playerId, nick: `N${i}`, avatar: AVATARES[i] })),
+      aoTerminar: () => {}, aoPerder: () => {}, aoGestoHumano: () => { gestos++; },
+    });
+    configurarTempos({ turno: 5, trunfo: 5 });
+    const { roomId } = await matchMaker.createRoom("king", { mesaDoTorneio: bilhete });
+    const room = matchMaker.getLocalRoomById(roomId) as unknown as KingRoom;
+    const ana = await entrar(roomId, 0, a);
+    await ate(() => room.partidaIniciada() && estado(room).hand!.handScores !== null, 30_000, "fim da mão 1");
+    configurarTempos({ turno: 1_500, trunfo: 1_500 });
+    ana.sala.send("CLIENT_READY_NEXT_HAND", { actionId: "desfaz", ready: false });
+    ana.sala.send("CLIENT_READY_NEXT_HAND", { actionId: "pronto" });
+    await ate(() => estado(room).handNumber === 2, 5_000, "mão 2");
+    expect(gestos).toBe(2);
+    await ate(() => estado(room).hand!.turn === 0 || estado(room).hand!.awaitingTrumpFrom === 0, 10_000, "a vez dela");
+    const antes = versao(room);
+    const inicio = Date.now();
+    while (versao(room) === antes && Date.now() - inicio < 4_000) {
+      ana.sala.send("CLIENT_READY_NEXT_HAND", { actionId: "desfaz", ready: false });
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(gestos).toBe(2);
+    expect(versao(room)).toBeGreaterThan(antes);
+    expect(Date.now() - inicio).toBeLessThan(3_000);
+  }, 60_000);
+
+  it("quem sai de vez no Placar passa a contar com o prazo curto, na sala comum e no torneio", async () => {
+    configurarTempos({ turno: 5, trunfo: 5, autoReadyDesconectado: 600 });
+    const { room, gente } = await iniciada();
+    await ate(() => estado(room).hand!.handScores !== null, 30_000, "fim da mão 1");
+    configurarTempos({ turno: 3_600_000, trunfo: 3_600_000 });
+    for (const i of [0, 1, 2]) gente[i].sala.send("CLIENT_READY_NEXT_HAND", { actionId: `p${i}` });
+    await ate(() => room.autoridadeDaPartida().prontos.length === 3, 3_000, "três prontos");
+    await gente[3].sala.leave(true);
+    await ate(() => estado(room).handNumber === 2, 4_000, "mão 2 sem esperar o prazo de quem está conectado");
+
+    const [a, b] = [await conta(), await conta()];
+    const bilhete = depositarMesa({
+      torneioId: "t", mesaId: "f0m7", chave: "k",
+      assentos: [a.sub, b.sub, null, null].map((playerId, i) => ({ playerId, nick: `N${i}`, avatar: AVATARES[i] })),
+      aoTerminar: () => {}, aoPerder: () => {},
+    });
+    configurarTempos({ turno: 5, trunfo: 5, chegadaNaMesaDoTorneio: 5_000 });
+    const { roomId } = await matchMaker.createRoom("king", { mesaDoTorneio: bilhete });
+    const mesa = matchMaker.getLocalRoomById(roomId) as unknown as KingRoom;
+    const ana = await entrar(roomId, 0, a);
+    const bia = await entrar(roomId, 1, b);
+    await ate(() => mesa.partidaIniciada() && estado(mesa).hand!.handScores !== null, 30_000, "fim da mão 1 no torneio");
+    configurarTempos({ turno: 3_600_000, trunfo: 3_600_000 });
+    ana.sala.send("CLIENT_READY_NEXT_HAND", { actionId: "p" });
+    await ate(() => mesa.autoridadeDaPartida().prontos.includes(0), 3_000, "Ana pronta");
+    await bia.sala.leave(true);
+    await ate(() => estado(mesa).handNumber === 2, 4_000, "mão 2 no torneio");
+  }, 90_000);
+
+  it("uma falha contida no lobby não impede o início: quem ficar pronto enquanto a sala se retoma não espera para sempre", async () => {
+    const { room, gente } = await sala4();
+    for (const i of [0, 1, 2]) gente[i].sala.send("CLIENT_SET_READY", { ready: true });
+    await ate(() => room.state.seats.filter((x) => x.ready).length === 3, 3_000, "três prontos");
+    room.onUncaughtException(new Error("temporizador"), "setTimeout"); // a sala agenda a própria retomada
+    gente[3].sala.send("CLIENT_SET_READY", { ready: true });
+    await ate(() => room.state.seats.every((x) => x.ready), 3_000, "os quatro prontos durante a espera");
+    expect(room.partidaIniciada()).toBe(false);
+    await ate(() => gente.every((p) => p.view !== null), 5_000, "a partida começou sozinha");
+  }, 30_000);
 });
 
 describe("registro dos erros contidos", () => {
