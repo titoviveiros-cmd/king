@@ -125,8 +125,12 @@ test("as duas sessões convivem: 'Continuar mini-torneio' é do individual, 'Vol
   const continuarSolo = page.getByRole("button", { name: /Continuar mini-torneio/ });
   await expect(continuarSolo).toBeVisible();
   await expect(page.locator(".hm-online")).toHaveCount(0);
-  // C2: o "voltar" do online só aparece na entrada do torneio online — e não mexe no save individual
+  // C2: o "voltar" do online fica DENTRO do painel de amigos (30/11/2026) e na entrada do torneio online —
+  // nunca fora dele — e não mexe no save individual nem na referência da sala
+  await expect(page.getByRole("button", { name: /Voltar ao torneio/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Jogar com amigos" }).click();
+  await expect(page.locator(".hm-online").getByRole("button", { name: /Voltar ao torneio 123456/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Voltar para a minha sala" })).toHaveCount(0);
   await page.locator(".hm-online input").first().fill("Ana");
   await page.getByRole("button", { name: /🏆 Mini-torneio online/ }).click();
   await page.locator('.hm-avdialogo .hm-av[aria-label="Coruja"]').click();

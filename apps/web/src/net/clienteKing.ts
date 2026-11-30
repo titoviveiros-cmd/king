@@ -84,7 +84,17 @@ export interface SessaoKing {
   aoSair(fn: (codigo: number, motivo?: string) => void): void;
   aoErro(fn: (codigo: number, motivo?: string) => void): void;
   enviar<T extends MensagemDoCliente>(tipo: T, payload: ClienteParaServidor[T]): void;
+  /** Saída DEFINITIVA: o servidor libera o assento. Não espera resposta. */
   sair(): void;
+  /**
+   * AUSENTAR-SE (30/11/2026): fecha a conexão SEM avisar que saiu e sem tentar voltar sozinha. Para o
+   * servidor é uma queda: o assento fica reservado, ele joga pela pessoa e a credencial traz ela de volta.
+   */
+  ausentar(): void;
+  /** Saída definitiva CONFIRMADA: `true` só quando o servidor fechou a conexão por este pedido. */
+  abandonar(prazoMs?: number): Promise<boolean>;
+  /** A credencial de retorno atual (`sala:token`), ou `null`. Ela troca a cada volta. */
+  credencial(): string | null;
   estado(): EstadoDaSalaLido | null;
 }
 
@@ -168,6 +178,23 @@ export function envolverSala(sala: Room): SessaoKing {
     aoErro(fn) { sala.onError((codigo, motivo) => fn(codigo, motivo)); },
     enviar(tipo, payload) { sala.send(tipo as string, payload); },
     sair() { void sala.leave(true); },
+    ausentar() {
+      // Sem isto, o SDK trataria o próprio fechamento como queda e traria a pessoa de volta sozinho.
+      sala.reconnection.enabled = false;
+      // Uma retomada que já estava agendada (caiu um instante antes) ainda pode completar: fecha também.
+      sala.onReconnect(() => { void sala.leave(false); });
+      void sala.leave(false);
+    },
+    abandonar(prazoMs = PRAZO_DO_ABANDONO_MS) {
+      // Sem conexão, o pedido não chega, e o assento continuaria reservado: não dá para dizer "saiu".
+      if (!sala.connection?.isOpen) return Promise.resolve(false);
+      return new Promise<boolean>((ok) => {
+        const id = setTimeout(() => ok(false), prazoMs);
+        sala.onLeave((codigo) => { clearTimeout(id); ok(codigo === SAIDA_PEDIDA); });
+        void sala.leave(true);
+      });
+    },
+    credencial() { return typeof sala.reconnectionToken === "string" && sala.reconnectionToken.includes(":") ? sala.reconnectionToken : null; },
     estado() { return ultimo; },
   };
 }
@@ -178,6 +205,11 @@ function vazio(): EstadoDaSalaLido {
     status: "lobby", tableTheme: "imperial", seats: [],
   };
 }
+
+/** O código com que o servidor fecha a conexão de quem pediu para sair (Colyseus: `CloseCode.CONSENTED`). */
+export const SAIDA_PEDIDA = 4000;
+/** Quanto a pessoa espera a confirmação do abandono. */
+export const PRAZO_DO_ABANDONO_MS = 5_000;
 
 /**
  * OS PRAZOS DA ENTRADA (hotfix do AAB 0.1.0 vc1). No Android, "Criar sala" ficou em "Conectando…"
@@ -233,13 +265,15 @@ export async function credencialPara(
  */
 export function abrirComPrazo(
   abrir: AbridorDeSessao, pedido: Pedido, prazoMs = PRAZO_DA_ENTRADA_MS,
+  /** O que fazer com a sessão que chegou tarde. Na VOLTA, sair de vez custaria o lugar da pessoa. */
+  largar: (s: SessaoKing) => void = (s) => s.sair(),
 ): Promise<SessaoKing> {
   return new Promise((ok, falha) => {
     let esgotou = false;
     const id = setTimeout(() => { esgotou = true; falha(new PrazoDaEntradaEsgotado()); }, prazoMs);
     abrir(pedido).then(
       (s) => {
-        if (esgotou) { s.sair(); return; }
+        if (esgotou) { largar(s); return; }
         clearTimeout(id);
         ok(s);
       },

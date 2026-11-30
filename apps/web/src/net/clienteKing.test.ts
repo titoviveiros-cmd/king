@@ -21,6 +21,7 @@ function salaFalsa(estadoInicial: unknown = null) {
   };
   const enviadas: { tipo: string; payload: unknown }[] = [];
   let saiuConsentido: boolean | null = null;
+  const saidas: (boolean | null)[] = [];
   const sala = {
     roomId: "0315",
     state: estadoInicial,
@@ -34,13 +35,18 @@ function salaFalsa(estadoInicial: unknown = null) {
     onLeave: (cb: (c: number, m?: string) => void) => { ouvintes.saiu.push(cb); },
     onError: (cb: (c: number, m?: string) => void) => { ouvintes.erro.push(cb); },
     send: (tipo: string, payload: unknown) => { enviadas.push({ tipo, payload }); },
-    leave: (consentido?: boolean) => { saiuConsentido = consentido ?? null; return Promise.resolve(0); },
+    leave: (consentido?: boolean) => { saiuConsentido = consentido ?? null; saidas.push(saiuConsentido); return Promise.resolve(0); },
+    reconnection: { enabled: true },
+    connection: { isOpen: true },
+    reconnectionToken: "0315:tok",
   };
   return {
     sala: sala as unknown as Room,
     ouvintes,
     enviadas,
     consentido: () => saiuConsentido,
+    saidas,
+    crua: sala,
     mudarEstado(novo: unknown) { sala.state = novo; for (const cb of ouvintes.estado) cb(novo); },
   };
 }
@@ -143,5 +149,44 @@ describe("envelope da sessão", () => {
     const f = salaFalsa(ESTADO);
     envolverSala(f.sala).sair();
     expect(f.consentido()).toBe(true);
+  });
+
+  it("AUSENTAR não avisa que saiu, desliga a volta automática e fecha até a retomada que já estava a caminho", () => {
+    const f = salaFalsa(ESTADO);
+    envolverSala(f.sala).ausentar();
+    expect(f.crua.reconnection.enabled).toBe(false);
+    expect(f.saidas).toEqual([false]);
+    f.ouvintes.voltou.at(-1)!();
+    expect(f.saidas).toEqual([false, false]);
+  });
+
+  it("ABANDONAR só confirma com o 4000 do servidor; outro código, demora ou sem conexão = não saiu", async () => {
+    const sim = salaFalsa(ESTADO);
+    const p = envolverSala(sim.sala).abandonar();
+    expect(sim.saidas).toEqual([true]);
+    sim.ouvintes.saiu.at(-1)!(4000);
+    expect(await p).toBe(true);
+
+    const queda = salaFalsa(ESTADO);
+    const q = envolverSala(queda.sala).abandonar();
+    queda.ouvintes.saiu.at(-1)!(1006);
+    expect(await q).toBe(false);
+
+    expect(await envolverSala(salaFalsa(ESTADO).sala).abandonar(5)).toBe(false);
+
+    const fora = salaFalsa(ESTADO);
+    fora.crua.connection.isOpen = false;
+    expect(await envolverSala(fora.sala).abandonar()).toBe(false);
+    expect(fora.saidas).toEqual([]);
+  });
+
+  it("a credencial é a atual da sala, e só se tiver a forma certa", () => {
+    const f = salaFalsa(ESTADO);
+    const s = envolverSala(f.sala);
+    expect(s.credencial()).toBe("0315:tok");
+    f.crua.reconnectionToken = "0315:outro";
+    expect(s.credencial()).toBe("0315:outro");
+    f.crua.reconnectionToken = "torta";
+    expect(s.credencial()).toBeNull();
   });
 });

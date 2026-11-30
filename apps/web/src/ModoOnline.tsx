@@ -4,10 +4,12 @@
 // separado: o `App` o importa com `lazy()`, e quem só quer jogar contra os bots não baixa uma
 // linha do cliente de rede. Sem essa separação o bundle inicial cresceria ~127 kB (~41 kB gzip)
 // para todo mundo — inclusive para quem nunca vai abrir uma sala.
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useKingOnline } from "./game/useKingOnline.js";
 import { Mesa, type MesaMultiplayer } from "./ui/Mesa.js";
 import { Sala } from "./ui/Sala.js";
+import { SaidaDaSala } from "./ui/SaidaDaSala.js";
+import { sfxTap } from "./audio/sounds.js";
 import { useBotaoVoltar } from "./ui/useBotaoVoltar.js";
 import type { Entrada } from "./modos.js";
 import type { PreparoDaHome } from "./ui/Home.js";
@@ -35,8 +37,42 @@ export default function ModoOnline({
     else voltarParaSala();
   }, [entrada, criarSala, entrarNaSala, voltarParaSala]);
 
-  const { sairDaSala } = g;
-  const sair = useCallback(() => { sairDaSala(); onSair(); }, [sairDaSala, onSair]);
+  const { sairDaSala, ausentarDaSala, abandonarSala } = g;
+  // DESISTIR DE UMA VOLTA que ainda não abriu não é sair da partida: o lugar continua guardado.
+  const voltando = entrada.tipo === "voltar" && !g.sala;
+  const sair = useCallback(() => {
+    if (voltando) ausentarDaSala(); else sairDaSala();
+    onSair();
+  }, [voltando, ausentarDaSala, sairDaSala, onSair]);
+
+  // SAIR COM A PARTIDA EM CURSO PERGUNTA (30/11/2026), para o anfitrião e para os convidados. Antes, o
+  // "Sair" e o VOLTAR liberavam o assento na hora e apagavam a volta. No lobby e no Placar Final não há
+  // partida a perder: sai direto.
+  const emPartida = g.game ? g.game.phase() !== "matchEnd" : g.sala?.status === "playing";
+  const [saidaAberta, setSaidaAberta] = useState(false);
+  const perguntando = saidaAberta && emPartida;
+  const ficar = useCallback(() => setSaidaAberta(false), []);
+  const pedirSaida = useCallback(() => { if (emPartida) setSaidaAberta(true); else sair(); }, [emPartida, sair]);
+  const aoVoltarDoAparelho = useCallback(() => {
+    if (!emPartida) { sair(); return; }
+    // O `popstate` já consumiu a entrada da Mesa no histórico: ela é reposta (como nas outras modalidades).
+    window.history.pushState({ king: "mesa" }, "");
+    setSaidaAberta((v) => !v);
+  }, [emPartida, sair]);
+  // A partida acabou com a pergunta aberta: ela não reaparece sozinha numa partida seguinte.
+  useEffect(() => { if (!emPartida) setSaidaAberta(false); }, [emPartida]);
+  const painelDeSaida = perguntando && (
+    <SaidaDaSala
+      anfitriao={g.souAnfitriao}
+      onFicar={ficar}
+      onAusentar={() => { ausentarDaSala(); onSair(); }}
+      onAbandonar={async () => {
+        const saiu = await abandonarSala();
+        if (saiu) onSair();
+        return saiu;
+      }}
+    />
+  );
 
   // A ENTRADA QUE FALHOU VOLTA PARA O PAINEL. Sala cheia, encerrada ou inexistente: em vez de um
   // lobby vazio dizendo "Sem conexão", a pessoa volta para a Home com o painel aberto, o apelido e o
@@ -47,14 +83,31 @@ export default function ModoOnline({
   // sala" da partida de verdade. Entrada que falhou não abriu sessão: não há o que fechar.
   // CRIAR também volta (hotfix do vc1): antes, a falha deixava um lobby vazio com "Sem conexão" e
   // só o Sair; agora a pessoa lê o motivo no painel e toca "Criar sala" de novo, com o apelido mantido.
-  const falhou = (entrada.tipo === "entrar" || entrada.tipo === "criar")
-    && !g.sala && g.conexao === "erro" && !!g.erro;
+  // VOLTAR também (30/11/2026): a pessoa lê por que não deu. A credencial só some se a sala acabou.
+  const falhou = !g.sala && g.conexao === "erro" && !!g.erro;
   useEffect(() => {
     if (!falhou) return;
     if (entrada.tipo === "entrar") onSair({ codigo: entrada.codigo, nick: entrada.nick, aviso: g.erro ?? undefined });
     else if (entrada.tipo === "criar") onSair({ nick: entrada.nick, aviso: g.erro ?? undefined });
+    else onSair({ aviso: g.erro ?? undefined });
   }, [falhou, entrada, g.erro, onSair]);
-  useBotaoVoltar(g.screen === "mesa", sair);
+  // Vale também enquanto a mesa de uma partida em curso não chegou (quem entra pelo código no meio dela).
+  useBotaoVoltar(g.screen === "mesa" || !!emPartida, aoVoltarDoAparelho);
+
+  // ENTROU COM A PARTIDA EM CURSO e a mesa ainda não chegou (30/11/2026): o servidor só a manda na próxima
+  // jogada. Aqui aparecia a sala de espera, com um "Estou pronto" que não servia para nada.
+  if (!g.game && g.sala?.status === "playing") {
+    return (
+      <>
+        <div className="home">
+          <div className="kw">KING</div>
+          <p className="tg" role="status">Entrando na partida… A mesa aparece na próxima jogada.</p>
+          <button className="btn violet" onClick={() => { sfxTap(); pedirSaida(); }}>Sair</button>
+        </div>
+        {painelDeSaida}
+      </>
+    );
+  }
 
   if (g.screen !== "mesa" || !g.game) {
     return (
@@ -96,6 +149,7 @@ export default function ModoOnline({
   };
 
   return (
+    <>
     <Mesa
       game={g.game}
       reviewing={g.reviewing}
@@ -104,12 +158,14 @@ export default function ModoOnline({
       onPlay={g.playCard}
       onChooseTrump={g.chooseTrump}
       onAdvance={g.advanceHand}
-      onHome={sair}
+      onHome={pedirSaida}
       // No multiplayer não existe "nova partida" local: a saída é sempre sair da sala.
-      onRestart={sair}
+      onRestart={pedirSaida}
       onOpenAudio={onOpenAudio}
       suspender={g.suspender}
       mp={mp}
     />
+    {painelDeSaida}
+    </>
   );
 }

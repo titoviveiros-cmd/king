@@ -2233,6 +2233,9 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   font-size:calc(var(--ui)*.78);letter-spacing:.1em;color:var(--turq);background:none;border:none;
   cursor:pointer;padding:.3em .6em;text-decoration:underline;text-underline-offset:4px;}
 .hm-tutorial:active{color:var(--gold);}
+/* OS ATALHOS DISCRETOS (30/11/2026): "Aprenda KING" e "Itens e níveis" na MESMA linha — a porta fixa da
+   vitrine não acrescenta altura à Home. */
+.hm-atalhos{display:flex;flex-wrap:wrap;justify-content:center;column-gap:clamp(14px,3vw,28px);}
 
 /* A CONTA — mais discreta ainda que o APRENDA KING.
    Quem joga nao veio configurar conta nenhuma: o convite fica no rodape da Home, em texto menor,
@@ -2763,6 +2766,20 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .it-proximo b{color:var(--gold);}
 .it-lista{margin:0;padding:0 2px;display:flex;flex-direction:column;gap:clamp(6px,1.2vh,10px);
   overflow-y:auto;min-height:0;overscroll-behavior:contain;}
+/* O TOPO DA VITRINE (30/11/2026): nível, XP e a próxima recompensa. Usa o selo e a barra do card da Home. */
+.it-resumo{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 16px;}
+.it-nivel{display:flex;align-items:center;gap:10px;}
+.it-xp{display:flex;flex-direction:column;gap:3px;min-width:170px;}
+.it-xp-linha{display:flex;justify-content:space-between;gap:12px;color:#fff;font-size:clamp(.68rem,1.7vh,.82rem);font-variant-numeric:tabular-nums;}
+.it-total,.it-falta{color:var(--muted);font-size:clamp(.62rem,1.6vh,.76rem);}
+.it-xp .pg-barra{width:100%;}
+.it-proxima{display:flex;align-items:center;justify-content:center;gap:8px;}
+.it-proxima .it-proximo{margin:0;text-align:left;}
+.ovcard.itens .it-contagem{flex-basis:100%;margin:0 0 4px;}
+.it-explica{flex:none;margin:2px auto 8px;max-width:44em;text-align:center;color:var(--muted);font-size:clamp(.7rem,1.8vh,.86rem);line-height:1.35;}
+.it-quadro{position:relative;flex:none;display:flex;}
+.it-cadeado{position:absolute;inset:0;display:grid;place-items:center;font-size:18px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.9));}
+.it-item.bloqueado .it-nome,.it-item.bloqueado .it-desc{opacity:.62;}
 .it-categoria{flex:none;display:flex;flex-direction:column;gap:clamp(4px,.9vh,8px);}
 .it-cat-titulo{margin:0;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.5vh,.74rem);
   letter-spacing:.14em;text-transform:uppercase;color:var(--gold);}
@@ -2805,6 +2822,25 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .ovcard.itens .sub{margin-bottom:6px;}
   .it-origem{margin-top:6px;}
   .it-fechar{margin-top:6px;}
+}
+/* CELULAR DEITADO (30/11/2026): o nível e o "Voltar" ficam à esquerda, e a lista ocupa a altura toda à
+   direita. Empilhados, sobrava espaço para pouco mais de um item. */
+@media (max-height: 430px) and (min-width: 600px){
+  .ovcard.itens{display:grid;grid-template-columns:minmax(190px,32%) minmax(0,1fr);grid-template-rows:repeat(5,auto) minmax(0,1fr);
+    column-gap:14px;width:min(96vw,780px);max-width:none;height:calc(100dvh - 16px);padding:10px 14px;}
+  .ovcard.itens .it-lado{flex-direction:column;align-items:flex-end;gap:2px;}
+  .ovcard.itens > *{grid-column:1;min-width:0;}
+  .ovcard.itens > .it-lista{grid-column:2;grid-row:1 / -1;}
+  .ovcard.itens > .it-fechar{grid-row:6;align-self:end;margin:4px auto;}
+  .ovcard.itens h2{font-size:1rem;}
+  .it-resumo{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;}
+  .it-nivel{gap:8px;}
+  .it-xp{min-width:0;flex:1;}
+  .it-xp-linha{flex-wrap:wrap;gap:0 8px;}
+  .it-proxima{justify-content:flex-start;}
+  .ovcard.itens .it-contagem{margin:0;text-align:left;}
+  .it-explica{margin:2px 0 6px;}
+  .it-origem{margin-top:4px;}
 }
 
 /* ── "NOVO ITEM DESBLOQUEADO!": curta, sobre a Home, um toque fecha. */

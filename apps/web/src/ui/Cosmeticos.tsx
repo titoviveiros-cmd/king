@@ -7,11 +7,13 @@
 // letras, para ninguém achar que uma partida contra os bots vai liberar alguma coisa.
 import { useEffect, useRef, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
+import type { ProgressoDoJogador } from "../auth/progresso.js";
+import { Barra } from "./Progresso.js";
 import { Crown } from "./Crown.js";
 import { classeDaMoldura } from "./Insignia.js";
 import { reacaoDe } from "./social.js";
 import {
-  CATALOGO, CATEGORIAS, DESBLOQUEAVEIS, estadoDoItem, liberadosNo, proximoDesbloqueio,
+  CATALOGO, CATEGORIAS, DESBLOQUEAVEIS, estadoDoItem, liberadosNo, NADA_EQUIPADO, proximoDesbloqueio,
   type Equipados, type ItemDoCatalogo, type ItemId,
 } from "../auth/cosmeticos.js";
 
@@ -56,24 +58,32 @@ export function AmostraDoItem({ id }: { id: ItemId }) {
  * outro é que troca —, e os de nível 1 aparecem como "Livre". Nas outras, o de nível 1 (as reações
  * livres) é "Livre" e não tem botão: é de todo mundo, sempre.
  */
-function ItemDaVitrine({ item, exclusiva, nivel, equipados, ocupado, onEquipar }: {
+function ItemDaVitrine({ item, exclusiva, nivel, equipados, ocupado, podeEquipar, onEquipar }: {
   item: ItemDoCatalogo;
   exclusiva: boolean;
+  /** 0 = nível desconhecido: só os itens livres aparecem abertos, e nenhum nível é inventado. */
   nivel: number;
   equipados: Equipados;
   ocupado: boolean;
+  /** Falso = as escolhas não foram lidas: mostra o que está liberado, sem "em uso" e sem botões. */
+  podeEquipar: boolean;
   onEquipar: (item: ItemId, equipado: boolean) => void;
 }) {
-  const estado = estadoDoItem(item, nivel, equipados);
+  const livre = item.nivel <= 1;
+  const lido = livre && nivel < 1 ? "desbloqueado" : estadoDoItem(item, nivel, equipados);
+  const estado = lido === "equipado" && !podeEquipar ? "desbloqueado" : lido;
   const livreSempre = !exclusiva && item.nivel <= 1;
   const rotulo = estado === "bloqueado" ? `🔒 Nível ${item.nivel}`
     : livreSempre ? "Livre"
     : exclusiva ? (estado === "equipado" ? "Em uso" : item.nivel <= 1 ? "Livre" : "Desbloqueado")
     : ROTULO[estado];
-  const comBotao = estado !== "bloqueado" && !livreSempre && !(exclusiva && estado === "equipado");
+  const comBotao = podeEquipar && estado !== "bloqueado" && !livreSempre && !(exclusiva && estado === "equipado");
   return (
     <li className={`it-item ${estado}`} data-item={item.id}>
-      <AmostraDoItem id={item.id} />
+      <span className="it-quadro">
+        <AmostraDoItem id={item.id} />
+        {estado === "bloqueado" && <span className="it-cadeado" aria-hidden>🔒</span>}
+      </span>
       <span className="it-texto">
         <b className="it-nome">{item.nome}</b>
         <span className="it-desc">{item.descricao}</span>
@@ -95,24 +105,65 @@ function ItemDaVitrine({ item, exclusiva, nivel, equipados, ocupado, onEquipar }
   );
 }
 
-export function VitrineDeItens({ nivel, equipados, ocupado, aviso, onEquipar, onFechar }: {
-  nivel: number;
-  equipados: Equipados;
+/** Por que a vitrine não mostra nível nem XP. Nunca um "nível 1" ou "0 XP" inventado. */
+export const SEM_SESSAO = "Seu nível e seu XP aparecem aqui depois da sua primeira partida online com outras pessoas.";
+export const SEM_PROGRESSO = "Não foi possível ler seu nível agora. Confira sua internet e abra a Home de novo.";
+export const SEM_ESCOLHAS = "Não foi possível ler o que você equipou. Dá para ver os itens, mas não para equipar agora.";
+
+/**
+ * O TOPO DA VITRINE (30/11/2026): nível, XP acumulado, quanto falta e a próxima recompensa. Os números são os
+ * do BANCO (`meu_progresso`), sem fórmula aqui. O que falta é a diferença entre dois deles.
+ */
+function ResumoDoNivel({ p }: { p: ProgressoDoJogador }) {
+  const proximo = proximoDesbloqueio(p.nivel);
+  const falta = Math.max(0, p.xpDoNivel - p.xpNoNivel);
+  const liberados = liberadosNo(p.nivel).length;
+  return (
+    <div className="it-resumo">
+      <div className="it-nivel" role="group"
+        aria-label={`Nível ${p.nivel}. ${p.xpTotal} XP acumulados. ${p.xpNoNivel} de ${p.xpDoNivel} XP neste nível; faltam ${falta} para o nível ${p.nivel + 1}`}>
+        <span className="pg-nivel"><small>Nível</small><b>{p.nivel}</b></span>
+        <span className="it-xp">
+          <span className="it-xp-linha"><b>{p.xpNoNivel} / {p.xpDoNivel} XP</b><span className="it-total">{p.xpTotal} XP total</span></span>
+          <Barra p={p} />
+          <span className="it-falta">Faltam {falta} XP para o nível {p.nivel + 1}</span>
+        </span>
+      </div>
+      <div className="it-proxima" data-proximo={proximo?.id ?? ""}>
+        {proximo ? (
+          <>
+            <AmostraDoItem id={proximo.id} />
+            <span className="it-proximo">Próxima recompensa: <b>{proximo.nome}</b> no nível {proximo.nivel}</span>
+          </>
+        ) : <span className="it-proximo"><b>Todos os itens da Coroa desbloqueados</b></span>}
+      </div>
+      <p className="sub it-contagem">✓ {liberados} desbloqueados · 🔒 {DESBLOQUEAVEIS.length - liberados} bloqueados</p>
+    </div>
+  );
+}
+
+export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso, onEquipar, onFechar }: {
+  /** O progresso LIDO do banco, ou `null`: o catálogo aparece igual, sem nível inventado. */
+  progresso: ProgressoDoJogador | null;
+  /** Há sessão neste aparelho? Só escolhe a explicação de por que não há progresso. */
+  comSessao: boolean;
+  /** `null` = não deu para ler as escolhas. */
+  equipados: Equipados | null;
   ocupado: boolean;
   aviso: string | null;
   onEquipar: (item: ItemId, equipado: boolean) => void;
   onFechar: () => void;
 }) {
-  const proximo = proximoDesbloqueio(nivel);
+  const nivel = progresso?.nivel ?? 0;
+  const podeEquipar = !!progresso && !!equipados;
   return (
     <div className="ov" onClick={onFechar}>
       <div className="ovcard itens" role="dialog" aria-modal="true" aria-labelledby="it-titulo" onClick={(e) => e.stopPropagation()}>
         <h2 id="it-titulo">Itens da Coroa</h2>
-        <div className="sub">Nível {nivel} · {liberadosNo(nivel).length} de {DESBLOQUEAVEIS.length} desbloqueados</div>
-        {/* A PROGRESSÃO, numa linha: o próximo item e em que nível. Sem contagem regressiva. */}
-        <p className="it-proximo" data-proximo={proximo?.id ?? ""}>
-          {proximo ? <>Próximo: <b>{proximo.nome}</b> no nível {proximo.nivel}</> : <b>Todos os itens da Coroa desbloqueados</b>}
-        </p>
+        {progresso
+          ? <ResumoDoNivel p={progresso} />
+          : <p className="it-explica" role="status">{comSessao ? SEM_PROGRESSO : SEM_SESSAO}</p>}
+        {progresso && !equipados && <p className="it-explica" role="status">{SEM_ESCOLHAS}</p>}
         <div className="it-lista">
           {CATEGORIAS.map((cat) => (
             <section key={cat.id} className={`it-categoria cat-${cat.id}`} aria-labelledby={`it-cat-${cat.id}`}>
@@ -120,7 +171,7 @@ export function VitrineDeItens({ nivel, equipados, ocupado, aviso, onEquipar, on
               <ul className={`it-itens${cat.exclusiva ? " exclusiva" : ""}`}>
                 {CATALOGO.filter((i) => i.categoria === cat.id).map((item) => (
                   <ItemDaVitrine key={item.id} item={item} exclusiva={cat.exclusiva} nivel={nivel}
-                    equipados={equipados} ocupado={ocupado} onEquipar={onEquipar} />
+                    equipados={equipados ?? NADA_EQUIPADO} ocupado={ocupado} podeEquipar={podeEquipar} onEquipar={onEquipar} />
                 ))}
               </ul>
             </section>
