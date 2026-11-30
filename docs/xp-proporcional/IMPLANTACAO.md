@@ -10,7 +10,7 @@
 | Peça | Mudança |
 |---|---|
 | **Migration** `20261124120000_xp_torneio.sql` | É a do PR #20, **revista antes de ser aplicada**. O estado real do banco é **NÃO VERIFICADO**; o checkpoint 1 confirma. Ela inclui humanos efetivos, abandono, campos exatos, impressão dos fatos e reenvio divergente. Nasce **desligada** |
-| **Servidor** | Integra o PR #20 à 0.2.6. Passa a guardar a participação de cada assento, envia todas as contas humanas e inclui a fila de torneios na proteção das contas excluídas. Com a política ligada, `TORNEIO_VOCE` leva `torneioId` (opcional, protocolo 3) |
+| **Servidor** | Integra o PR #20 à 0.2.6. Passa a guardar a participação de cada assento, envia todas as contas humanas e inclui a fila de torneios na proteção das contas excluídas. Só rende XP o torneio que **começou** com a política ligada (`xpLigado`, gravado no arquivo); só nele `TORNEIO_VOCE` leva `torneioId` (opcional, protocolo 3). Se faltar participação em alguma mesa, não há crédito. O arquivo do torneio só é apagado depois que o crédito fica guardado na fila |
 | **Web** | Lê o próprio crédito e mostra o ganho, a barra, os níveis e os itens no pódio. Quem saiu antes vê **uma vez** na Home. Sem `torneioId`, não faz consulta |
 
 ## 2. Chaves
@@ -37,6 +37,8 @@
 | 8 🔒 | **Ativar, com auditoria limpa:** primeiro `xp-torneio-ativar.sql`. Depois, `KING_XP_PROPORCIONAL=1` e reinício **sem partidas em andamento** | `torneio_ativo = true`, variável presente e sem erro no log | Desligar (seção 4) |
 | 9 🔒 | **Primeiro crédito real:** torneio legítimo com 2 pessoas | Valores da tabela, um lançamento por conta, auditoria sem alerta e celebração única | Desligar (seção 4) e investigar |
 
+**Torneios anteriores:** ligar a política **não** paga torneios que já estavam em andamento ou encerrados.
+
 **Por que o banco liga antes do servidor no passo 8?** Se o servidor ligasse primeiro, os créditos ficariam na fila até o banco ser ligado. Isso não causa perda, mas mistura o teste com uma recuperação. Com o banco ligado e o servidor desligado, nenhum crédito é enviado.
 
 **Compatibilidade:** a web nova com o servidor atual não mostra XP de torneio. Se a web antiga estiver aberta quando a política for ligada, o crédito entra normalmente, mas sem celebração.
@@ -46,7 +48,7 @@
 2. **Parar no servidor:** remover `KING_XP_PROPORCIONAL` e reiniciar sem partidas em andamento. Sem ela, nenhum crédito novo entra na fila. Os que já estavam **continuam sendo tentados** (no início, na reconexão e na limpeza de contas excluídas); por isso, desligar também o banco (item 1).
 3. **Rollback do banco:** primeiro, voltar ou desligar o servidor.
    - **Sem créditos:** volta ao esquema anterior.
-   - **Com créditos:** preserva tudo, desliga a política e impede o servidor de creditar.
+   - **Com créditos:** preserva tudo, desliga a política e impede o servidor de creditar. Para voltar depois, com autorização: corrigir a causa, rodar `xp-torneio-reativar-apos-rollback.sql`, conferir a auditoria, decidir sobre a fila e só então rodar `xp-torneio-ativar.sql`. **Rodar só o `ativar` não basta:** os créditos falham com 42501 e ficam na fila (T37).
 4. **Rollback do servidor para `f4c95f4`:** desligar a política antes. O `f4c95f4` não lê a fila de torneios, então os créditos guardados ficam parados até a versão nova voltar.
    - Enquanto houver essa fila, **não deixar o `f4c95f4` rodando por mais de 30 dias**. Ele não protege as contas dessa fila: se a lápide de uma delas sair, o banco recusa o crédito do torneio inteiro.
    - Um torneio em andamento iniciado com **1 humano** (chave separada) não é aceito pelo `f4c95f4`. Antes de voltar, esperar esses torneios terminarem.
@@ -55,11 +57,11 @@
 ## 5. Monitoramento depois da ativação
 - **Banco:** rodar `xp-torneio-auditoria.sql` após o 1º crédito, a cada 6 h nas primeiras 24 h e 1 vez por dia durante 14 dias.
   - **Alerta = desligar e investigar:** saldo diferente do livro, crédito acima de 500, conta muito acima do limite diário ou reenvio divergente.
-  - **Só medir:** categoria que dependeu de quem abandonou, dupla repetida e torneios com participante não efetivo.
+  - **Só medir:** categoria que dependeu de quem abandonou, dupla repetida (com 2 humanos efetivos) e torneios com participante não efetivo.
 - **Fila na VPS (só leitura):** a quantidade de arquivos deve voltar a **0 em até 1 h**. Conferir também o log. O caminho abaixo vem do plano do PR #20; confirmar antes o `KING_PROGRESS_OUTBOX_DIR` real, sem exibir outros valores.
   ```
   ls /var/lib/king/progresso-outbox/torneios/*.json 2>/dev/null | wc -l
-  pm2 logs king-server --lines 300 --nostream 2>/dev/null | grep -E "crédito do torneio|crédito de torneio|outbox de torneios|fila de torneios|expurgo das lápides adiado" | tail -20
+  pm2 logs king-server --lines 300 --nostream 2>/dev/null | grep -E "crédito do torneio|crédito de torneio|outbox de torneios|fila de torneios|fatos de XP incompletos|expurgo das lápides adiado" | tail -20
   ```
 - **Jogo:** partida tradicional, sequência e reinícios do PM2 como antes. Também conferir relatos de XP ausente, repetido ou celebrado mais de uma vez.
 - **Desligar na hora:** XP duplicado, saldo divergente, valor fora da tabela, erro repetido de crédito ou qualquer falha na partida tradicional.
@@ -74,10 +76,10 @@
 **Já definido:** a D6 fica fora da primeira ativação.
 
 ## 7. Provas (só locais)
-- **PostgreSQL 17 descartável:** `npm run build:server && npm run test:xp-torneio-sql` (T01 a T36). O T33 compara o TypeScript com o banco, e o T36 compara a fórmula de níveis usada pela web.
+- **PostgreSQL 17 descartável:** `npm run build:server && npm run test:xp-torneio-sql` (T01 a T37). O T33 compara o TypeScript com o banco, e o T36 compara a fórmula de níveis usada pela web.
 - **Rollout:** `node scripts/montar-rollout-xp-torneio.mjs --conferir`.
-- **Servidor:** `src/torneio/xpDoTorneio.test.ts`, `src/progresso/*orneio*.test.ts`, `src/progresso/politicaDeXp*.test.ts` e as salas reais em `src/rooms/torneio.test.ts`.
+- **Servidor:** `src/torneio/xpDoTorneio.test.ts`, `src/progresso/*orneio*.test.ts`, `src/progresso/politicaDeXp*.test.ts` e as salas reais em `src/rooms/torneio.test.ts` e `src/rooms/torneioRecuperacao.test.ts` (reinício, descarte e falha da fila).
 - **Web e navegador:** `src/torneio/online/xpDoTorneio.test.tsx` e `npm run build:server && npm run test:e2e:xp-torneio --workspace apps/web`.
-- **Fato sintético do E2E:** ninguém joga pela interface, então o teste marca a participação antes de enviar ao banco. A participação real é testada nas salas do servidor.
+- **Fato sintético do E2E:** ninguém joga pela interface, então o teste marca a participação antes de enviar ao banco. A participação real é testada nas salas do servidor, nos casos verdadeiro e falso: menos de 60% das jogadas, desconectado no fim, nunca entrou, caiu e voltou.
 
 Resultados, pacote, SHA-256 e backup: `HANDOFF-XP-TORNEIOS.md`, na pasta `15-king-publicacao` da contingência.

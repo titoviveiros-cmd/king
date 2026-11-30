@@ -8,10 +8,10 @@ Bases mantidas: 320 / 280 / 250 / 220 / 100 / 50.
 |---|---|---|
 | 1 | **Humano efetivo** = conta que jogou de verdade ao menos **uma mesa concluída** (conectada no fim e com ≥ 60% das próprias jogadas). Bots, quem só entrou e quem deixou o servidor jogar não contam | `contaEfetiva` (TS) e `conta_efetiva_v1` (SQL) |
 | 2 | O **banco** conta os efetivos, com os fatos de **todas** as contas do elenco, e deles tira a categoria e o limite diário. 0 efetivos = zero para todos | `creditar_torneio_v1` |
-| 3 | Quem **abandona enquanto disputa** recebe zero (por escolha, ausência ou inatividade), até na final e mesmo com 60% das jogadas | `abandonouDisputando` |
+| 3 | Quem **abandona enquanto disputa** recebe zero (por escolha, ausência ou inatividade), até na final e mesmo com 60% das jogadas. Inatividade que venceu logo antes de a mesa acabar também conta | `abandonouDisputando` |
 | 4 | Quem jogou uma mesa de verdade e **depois** abandonou recebe zero, mas **conta** para a categoria dos outros | a mesma função da regra 1 (único lugar em cada linguagem) |
 | 5 | **Sair depois de eliminado não é abandono.** O XP fica | `abandonouDisputando` |
-| 6 | Torneio interrompido, expirado ou incoerente: nenhum crédito | `creditoDoTorneio` |
+| 6 | Torneio interrompido, expirado, incoerente, com participação incompleta ou **iniciado com a política desligada**: nenhum crédito | `creditoDoTorneio` |
 | 7 | Reenvio idêntico não duplica. Reenvio com fatos **diferentes** não muda nada e fica registrado (`reenvios_divergentes`, com alerta na auditoria) | `creditar_torneio_v1` |
 
 **Por que a regra 5 precisou de cuidado:** `t.abandonos` também recebe quem já foi eliminado e ficou 5 min fora. Zerar todos os que estão nessa lista tiraria o XP de eliminados legítimos. Por isso a regra compara o horário do abandono com o da eliminação. Na dúvida, o resultado é zero.
@@ -41,7 +41,7 @@ O cúmplice campeão passa de 330 para 420 XP (16) ou de 375 para 480 (32): **+2
 
 **Recomendação:** ativar com a **A** e medir. A auditoria já mostra, **sem identificar ninguém**:
 - torneios em que a categoria 2+ dependeu de quem abandonou;
-- a maior repetição da mesma dupla em torneios de 2 humanos, em 7 dias.
+- a maior repetição da mesma dupla em torneios com 2 humanos **efetivos**, em 7 dias. É uma triagem, não uma prova.
 
 Se houver repetição suspeita, avaliar primeiro a **D**. D e E exigem decisão, migration e testes próprios. Não implementei nenhuma delas.
 
