@@ -221,7 +221,7 @@ describe("a consulta não mexe no torneio (na fonte)", () => {
 
   it("consultar a chave NÃO é sair (27/11/2026): o painel não conclui a partida", () => {
     // sair de vez (os bots concluem) só pelo "Sair da partida?" confirmado — nunca pela consulta
-    expect(modo).toContain("{saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onSair={sairDeVez} />}");
+    expect(modo).toContain("{saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onSair={sairDeVez} semSalvar={semSalvar} />}");
     for (const proibido of ["concluirComBots", "sairDeVez", "perguntarSaida"]) expect(painel, proibido).not.toContain(proibido);
   });
 });

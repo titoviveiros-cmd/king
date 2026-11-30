@@ -23,7 +23,7 @@
 //   • SAÍDA VOLUNTÁRIA ("Sair", "Home" no placar ou VOLTAR do Android, depois do "Sair da
 //     partida?") = os bots concluem a partida na hora, pelo motor oficial; o resultado entra na
 //     chave uma vez; a pessoa vê o resultado quando voltar; a próxima mesa espera o "▶ Jogar".
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useKingGame } from "../game/useKingGame.js";
 import { TEMPOS } from "../game/timings.js";
 import { armazenamentoDoDono } from "../game/donoDosSaves.js";
@@ -36,13 +36,16 @@ import {
   ID_DO_HUMANO, type Torneio,
 } from "./orquestrador.js";
 import { simularPendentes } from "./executor.js";
-import { apagarTorneio, gravarTorneio, lerTorneio, type EstadoDoHumano } from "./persistencia.js";
+import { apagarTorneio, lerTorneio, type EstadoDoHumano } from "./persistencia.js";
+import { criarSalvador } from "./salvador.js";
 import { PartidaDoTorneio } from "./partidaDoTorneio.js";
 import { concluirNaSaida, prepararRetomada, AVISO_DE_SAVE_DESCARTADO, AVISO_DE_SAIDA_CONCLUIDA } from "./retomada.js";
 import { qaDaUrl, sementeNova } from "./qa.js";
 import { Celebracao } from "./Celebracao.js";
 import { ConsultaDaChave } from "./ConsultaDaChave.js";
 import { ConfirmarSaida } from "./ConfirmarSaida.js";
+import { AvisoDeSave } from "./AvisoDeSave.js";
+import { PortaDaConta } from "./PortaDaConta.js";
 import {
   chaveLocalDoTorneio, contarPausa, contarSaidaComBots, encerrarMedicao, medirMesaNaTela,
 } from "./tempoDoTorneioSolo.js";
@@ -85,15 +88,35 @@ function telaDoMomento(t: Torneio): Tela {
   return { t: "avanco", fase: s.proximaFase };
 }
 
-export default function ModoTorneio({
-  continuar, avatar, onSair, onOpenAudio,
-}: {
+interface PropsDoModo {
   /** `true` = "Continuar mini-torneio" da Home; `false` = começar um novo (escolha do formato). */
   continuar: boolean;
   /** O bicho escolhido na Home para um torneio NOVO. Ao continuar, vale o do save. */
   avatar?: Avatar;
   onSair: () => void;
   onOpenAudio: () => void;
+}
+
+/**
+ * A conta é identificada ANTES de a mesa abrir (`PortaDaConta`): conhecida na hora (web, ou sem login), passa
+ * no mesmo quadro; ainda desconhecida (app recém-atualizado), espera, e se não aparecer avisa que o torneio
+ * não será salvo e deixa a pessoa escolher. Daí em diante o armazenamento é o da conta que a porta liberou.
+ */
+export default function ModoTorneio(props: PropsDoModo) {
+  return (
+    <PortaDaConta continuar={props.continuar} onSair={props.onSair}>
+      {(l) => <ModoTorneioDaConta {...props} continuar={l.continuar} dono={l.dono} semSalvar={l.semSalvar} />}
+    </PortaDaConta>
+  );
+}
+
+function ModoTorneioDaConta({
+  continuar, avatar, onSair, onOpenAudio, dono, semSalvar,
+}: PropsDoModo & {
+  /** A conta liberada pela porta; `null` = sem login (save sem dono, como sempre). */
+  dono: string | null;
+  /** A pessoa escolheu jogar sem salvar: nenhum save é lido nem gravado neste torneio. */
+  semSalvar: boolean;
 }) {
   // O bot do TORNEIO anda no passo próprio (350 ms); o "Jogar agora" segue no de sempre.
   const g = useKingGame({ passoDoBot: TEMPOS.botPassoNoTorneio });
@@ -101,7 +124,7 @@ export default function ModoTorneio({
   // vê a escolha de formato piscar. Uma partida interrompida sem querer volta direto à Mesa, refeita
   // pelo registro de jogadas, no ponto exato; um resultado ainda não visto aparece antes de tudo.
   // O armazenamento é o da conta que ABRIU o torneio, do começo ao fim (ver `donoDosSaves.ts`).
-  const [arm] = useState(() => armazenamentoDoDono());
+  const [arm] = useState(() => (semSalvar ? null : armazenamentoDoDono(dono)));
   const [inicio] = useState(() => (continuar ? prepararRetomada(lerTorneio(arm)) : null));
   const [torneio, setTorneio] = useState<Torneio | null>(() => inicio?.torneio ?? null);
   const [tela, setTela] = useState<Tela>(() => {
@@ -115,9 +138,16 @@ export default function ModoTorneio({
   const atual = useRef<Torneio | null>(inicio?.torneio ?? null);
   // O que o save diz do humano: partida em andamento (com o registro), ou resultado ainda não visto.
   const humano = useRef<EstadoDoHumano>(inicio?.estado ?? {});
+  // SALVAR QUE FALHA AVISA (30/11/2026): uma vez por falha, nunca a cada jogada; o aviso sai se o salvamento
+  // voltar. Quem escolheu jogar sem salvar já sabe, e não é avisado de novo.
+  const [saveFalhou, setSaveFalhou] = useState(false);
+  const salvador = useMemo(
+    () => criarSalvador({ arm, semSalvar, avisos: { falhou: () => setSaveFalhou(true), voltou: () => setSaveFalhou(false) } }),
+    [arm, semSalvar],
+  );
   const gravar = useCallback(() => {
-    if (atual.current) gravarTorneio(atual.current, humano.current, arm);
-  }, [arm]);
+    if (atual.current) salvador.gravar(atual.current, humano.current);
+  }, [salvador]);
   const confirmar = useCallback((t: Torneio) => {
     atual.current = t;
     setTorneio(t);
@@ -226,12 +256,16 @@ export default function ModoTorneio({
   const [saidaSobre, setSaidaSobre] = useState<Tela | null>(null);
   // PAUSAR E CONTINUAR DEPOIS (27/11/2026): a Home, sem concluir nada. O registro de jogadas já está no
   // save (gravado a cada jogada), então o "Continuar mini-torneio" refaz a MESMA mesa, sem prazo.
-  const pausar = useCallback(() => {
-    if (atual.current) contarPausa(chaveLocalDoTorneio(atual.current));
+  // Só sai da mesa se o save foi GRAVADO e conferido; senão a pessoa fica, e o diálogo avisa.
+  const pausar = useCallback((): boolean => {
+    const t = atual.current;
+    if (!t || !salvador.pausar(t, humano.current)) return false;
+    contarPausa(chaveLocalDoTorneio(t));
     setSaidaSobre(null);
     g.goHome();
     onSair();
-  }, [g, onSair]);
+    return true;
+  }, [g, onSair, salvador]);
   const saidaAberta = tela.t === "partida" && saidaSobre === tela;
   const perguntarSaida = useCallback(() => setSaidaSobre(tela), [tela]);
   const ficar = useCallback(() => setSaidaSobre(null), []);
@@ -394,7 +428,8 @@ export default function ModoTorneio({
         {consultaAberta && torneio && (
           <ConsultaDaChave torneio={torneio} atual={partida.mesaId} onFechar={fecharConsulta} />
         )}
-        {saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onSair={sairDeVez} />}
+        {saveFalhou && <AvisoDeSave onEntendi={() => setSaveFalhou(false)} />}
+        {saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onSair={sairDeVez} semSalvar={semSalvar} />}
       </>
     );
   }
