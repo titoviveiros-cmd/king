@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { ServerError, matchMaker } from "colyseus";
-import type { PlayerView, Seat } from "@king/engine";
+import { cardId, legalCardsFor, type PlayerView, type Seat } from "@king/engine";
 import { configurarVerificador, restaurarVerificador } from "../auth/identidade.js";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { TAMANHO_DO_ACTION_ID } from "../match/autoridade.js";
@@ -79,7 +79,7 @@ let contas = 0;
 interface Pessoa {
   sub: string; token: string; sala: SalaSdk; saiu: number | null;
   view: PlayerView | null; visoes: number; voce: BoasVindas["you"] | null; recusas: AcaoRecusada[];
-  automaticas: AcaoAutomatica[];
+  automaticas: AcaoAutomatica[]; versao: number;
 }
 async function conta(): Promise<{ sub: string; token: string }> {
   const sub = `00000000-0000-4000-a000-${String(++contas).padStart(12, "0")}`;
@@ -89,9 +89,9 @@ function escutar(sala: SalaSdk, c: { sub: string; token: string }): Pessoa {
   // sem reconexão automática do SDK: cada teste controla a própria queda
   const r = (sala as unknown as { reconnection?: { enabled: boolean } }).reconnection;
   if (r) r.enabled = false;
-  const p: Pessoa = { ...c, sala, saiu: null, view: null, visoes: 0, voce: null, recusas: [], automaticas: [] };
+  const p: Pessoa = { ...c, sala, saiu: null, view: null, visoes: 0, voce: null, recusas: [], automaticas: [], versao: 0 };
   sala.onMessage("SERVER_WELCOME", (m: BoasVindas) => { p.voce = m.you; });
-  sala.onMessage("STATE_UPDATE", (m: AtualizacaoDeEstado) => { p.view = m.view; p.visoes++; });
+  sala.onMessage("STATE_UPDATE", (m: AtualizacaoDeEstado) => { p.view = m.view; p.versao = m.stateVersion; p.visoes++; });
   sala.onMessage("ACTION_REJECTED", (m: AcaoRecusada) => { p.recusas.push(m); });
   for (const t of ["PLAYER_JOINED", "PLAYER_LEFT", "PLAYER_CONNECTION", "READY_STATE", "TURN_CLOCK", "SERVER_ERROR"]) sala.onMessage(t, () => {});
   sala.onMessage("AUTO_ACTION", (m: AcaoAutomatica) => { p.automaticas.push(m); });
@@ -252,7 +252,13 @@ describe("uma publicação que falha no meio", () => {
     };
     await ate(() => falhas === 1, 5_000, "a publicação falhou");
     const depois = versao();
+    // Sem nenhuma jogada nova (o prazo é de 1 h), todos recebem a que tinha ficado pela metade.
+    await ate(() => gente.every((p) => p.versao === depois), 4_000, "estado reenviado a todos");
+    expect(versao()).toBe(depois);
     configurarTempos({ turno: 200 });
+    const vez = estado(room).hand!.turn!;
+    const carta = legalCardsFor(estado(room), vez)[0];
+    gente[vez].sala.send("CLIENT_PLAY_CARD", { actionId: "segue", cardId: cardId(carta) });
     await ate(() => versao() > depois, 8_000, "a partida segue depois da retomada");
     await ate(() => gente.every((p) => p.view!.hand!.completedTricks.length === estado(room).hand!.completedTricks.length), 5_000, "todos em dia");
     expect(logs.length).toBe(1);
