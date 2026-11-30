@@ -4,7 +4,7 @@
 // avanço de fase, campeão, expiração — é gravada num arquivo JSON por torneio. No boot, os torneios
 // ainda válidos são REABERTOS pelo mesmo código (ver `recuperarTorneios` em `rooms/TorneioRoom.ts`):
 // inscrições e resultados confirmados voltam intactos; mesas que estavam em jogo recomeçam do início
-// com a mesma semente — nenhum resultado parcial é aproveitado ou inventado.
+// com cartas novas (nenhuma carta vai para o arquivo) — nenhum resultado parcial é aproveitado.
 //
 // POR QUE DISCO LOCAL, E NÃO O BANCO. O estado de um torneio é operacional e efêmero — dura horas, é
 // do processo que o executa e não gera XP nem prêmio. O disco da própria VPS é de graça e local; o

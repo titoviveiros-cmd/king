@@ -182,7 +182,7 @@ describe("a MESA recusa quem abandonou", () => {
     const a = await humano("Ana");
     let podeB = true;
     const bilhete = depositarMesa({
-      torneioId: "t", mesaId: "f0m0", chave: "k", semente: 1,
+      torneioId: "t", mesaId: "f0m0", chave: "k",
       assentos: [
         { playerId: a.sub, nick: "Ana", avatar: "leao" }, { playerId: b.sub, nick: "Bia", avatar: "coruja" },
         { playerId: null, nick: "Bot 1", avatar: "gato" }, { playerId: null, nick: "Bot 2", avatar: "lobo" },

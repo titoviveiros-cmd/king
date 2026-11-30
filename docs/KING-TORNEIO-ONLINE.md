@@ -29,11 +29,11 @@ MesaDoTorneioOnline ──ws─────────────────�
   `apps/web/src/torneio/` para `packages/engine/src/torneio.ts`. O torneio solo reexporta pelos nomes
   antigos (suíte do torneio solo inalterada e verde); o servidor importa do motor.
 * **KingRoom reaproveitada.** Um campo `#torneio` (nulo em sala comum) liga o modo mesa de torneio:
-  assentos nascem com dono (conta do humano ou bot), semente vem do torneio, só a conta dona entra no
+  assentos nascem com dono (conta do humano ou bot), cartas do servidor (`match/baralho.ts`), só a conta dona entra no
   assento, ausente vira ASSISTIDO, queda não libera assento, sala não morre órfã e o fim vai ao
   coordenador — **nunca ao progresso** (torneio online não gera XP nesta entrega).
 * **A mesa de torneio só nasce por bilhete.** `client.create("king", { mesaDoTorneio })` com bilhete
-  inexistente/usado/vencido é recusado (4008). Configuração (jogadores, semente, canal de resultado)
+  inexistente/usado/vencido é recusado (4008). Configuração (jogadores, canal de resultado)
   nunca viaja pela rede.
 
 ## 2. Estados e transições
@@ -42,7 +42,7 @@ Torneio: `lobby → andamento → encerrado` (ou `→ interrompido` por expiraç
 
 Mesa: `pendente → jogando → encerrada`. `jogando` tem uma **chave de tentativa**; só a sala aberta com
 ela pode registrar resultado. Sala perdida sem resultado → `pendente` de novo (recomeça do início,
-mesma semente) até `tentativasPorMesa` (3); depois disso o torneio é interrompido, sem inventar nada.
+cartas novas) até `tentativasPorMesa` (3); depois disso o torneio é interrompido, sem inventar nada.
 
 Registro de resultado (`registrarResultado`):
 
@@ -133,8 +133,8 @@ Nenhum conteúdo vai para o log.
 
 **Recuperação (`recuperarTorneios`, depois do listen).**
 - **Lobby no prazo:** mesmo código, mesmas inscrições, confirmações e anfitrião.
-- **Andamento:** resultados confirmados idênticos. Cada mesa que estava em jogo recomeça do início com a
-  mesma semente e **chave nova**, de modo que a sala antiga nunca registra nada. O reinício **não
+- **Andamento:** resultados confirmados idênticos. Cada mesa que estava em jogo recomeça do início com
+  **cartas novas** e **chave nova**, de modo que a sala antiga nunca registra nada. O reinício **não
   consome** tentativa da mesa.
 - **Encerrado ou interrompido:** volta só pelo que resta dos 15 min de retenção.
 - **Vencido enquanto o servidor estava fora:** é encerrado, apagado e **contado no log**.

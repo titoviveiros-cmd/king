@@ -257,8 +257,6 @@ describe("I · o protocolo é tipado nas duas direções", () => {
 // ═══════════════════════ J — ANTI-VAZAMENTO ESTRUTURAL ═══════════════════════
 
 describe("J · nenhum estado privado chega ao cliente", () => {
-  const SEMENTE = 987654321; // distintiva, para procurar no payload como texto
-
   it("com uma partida REAL no campo privado, o cliente não observa uma única carta", async () => {
     const room = await colyseus.createRoom<KingRoom>(SALA_KING);
 
@@ -270,8 +268,8 @@ describe("J · nenhum estado privado chega ao cliente", () => {
       clientes.push(c);
     }
 
-    // Inicia uma partida REAL pela autoridade — mãos distribuídas, semente do servidor.
-    room.autoridadeDaPartida().iniciar(["P0", "P1", "P2", "P3"], "m-teste", SEMENTE);
+    // Inicia uma partida REAL pela autoridade — mãos distribuídas pelo servidor.
+    room.autoridadeDaPartida().iniciar(["P0", "P1", "P2", "P3"], "m-teste");
     const partida = room.autoridadeDaPartida().estadoAutoritativo()!;
     expect(room.partidaIniciada()).toBe(true); // o SERVIDOR tem a partida...
 
@@ -289,8 +287,6 @@ describe("J · nenhum estado privado chega ao cliente", () => {
           expect(texto).not.toContain(`"${carta.suit}"`);
         }
       }
-      // a semente reconstruiria o baralho inteiro: também não pode aparecer
-      expect(texto).not.toContain(String(SEMENTE));
       // e nada com cara de MatchState
       const bruto = observado as Record<string, unknown>;
       expect(JSON.stringify(bruto)).not.toContain("\"hands\"");
@@ -302,7 +298,7 @@ describe("J · nenhum estado privado chega ao cliente", () => {
   it("o estado sincronizado contém SOMENTE campos de lobby", async () => {
     const room = await colyseus.createRoom<KingRoom>(SALA_KING);
     const c0 = await colyseus.connectTo(room, entrada("P0"));
-    room.autoridadeDaPartida().iniciar(["a", "b", "c", "d"], "m-teste", SEMENTE);
+    room.autoridadeDaPartida().iniciar(["a", "b", "c", "d"], "m-teste");
     await room.waitForNextPatch();
 
     const estado = c0.state.toJSON() as Record<string, unknown>;

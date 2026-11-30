@@ -20,6 +20,7 @@ import {
   cardId, isKingOfHearts, legalCardsFor,
   type Card, type MatchState, type Seat,
 } from "@king/engine";
+import { baralhosDaSemente } from "../testes/baralhos.js";
 import { AutoridadeDaPartida } from "./autoridade.js";
 
 const P = ["P0", "P1", "P2", "P3"];
@@ -44,7 +45,7 @@ const soltaPenalizada = (penalizada: (c: Card) => boolean): Estrategia =>
 
 function nova(seed: number): AutoridadeDaPartida {
   const a = new AutoridadeDaPartida();
-  a.iniciar(P, "m", seed);
+  a.iniciar(P, "m", baralhosDaSemente(seed));
   return a;
 }
 

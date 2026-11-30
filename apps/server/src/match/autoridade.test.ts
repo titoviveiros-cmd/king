@@ -4,6 +4,7 @@
 // e capaz de montar cenários que levariam muitas vazas para acontecer por acaso.
 import { describe, expect, it } from "vitest";
 import { SUITS, cardId, legalCardsFor, type Card, type Seat, type Trump } from "@king/engine";
+import { baralhosDaSemente } from "../testes/baralhos.js";
 import { AutoridadeDaPartida, ERRO } from "./autoridade.js";
 
 const P = ["P0", "P1", "P2", "P3"];
@@ -13,7 +14,7 @@ const acao = () => `a${++n}`;
 
 function nova(seed = 42): AutoridadeDaPartida {
   const a = new AutoridadeDaPartida();
-  a.iniciar(P, "m1", seed);
+  a.iniciar(P, "m1", baralhosDaSemente(seed));
   return a;
 }
 
@@ -34,7 +35,7 @@ describe("início da partida", () => {
     const a = new AutoridadeDaPartida();
     expect(a.iniciada).toBe(false);
     expect(a.stateVersion).toBe(0);
-    const r = a.iniciar(P, "m1", 7);
+    const r = a.iniciar(P, "m1", baralhosDaSemente(7));
     expect(r.ok).toBe(true);
     expect(a.iniciada).toBe(true);
     expect(a.stateVersion).toBe(1);
@@ -46,9 +47,9 @@ describe("início da partida", () => {
 
   it("recusa iniciar duas vezes e recusa sala incompleta", () => {
     const a = nova();
-    expect(a.iniciar(P, "m2", 1)).toMatchObject({ ok: false, code: ERRO.MATCH_ALREADY_STARTED });
+    expect(a.iniciar(P, "m2")).toMatchObject({ ok: false, code: ERRO.MATCH_ALREADY_STARTED });
     const b = new AutoridadeDaPartida();
-    expect(b.iniciar(["só", "três"], "m3", 1)).toMatchObject({ ok: false, code: ERRO.ROOM_NOT_FULL });
+    expect(b.iniciar(["só", "três"], "m3")).toMatchObject({ ok: false, code: ERRO.ROOM_NOT_FULL });
   });
 
   it("antes de iniciar, toda intenção de gameplay é recusada", () => {

@@ -2,14 +2,14 @@
 //
 // O PROBLEMA. Um cliente Colyseus pode chamar `client.create("king", opções)` com as opções que
 // quiser, e as opções chegam ao `onCreate` da sala. Se "ser mesa de torneio" fosse uma opção, qualquer
-// um poderia abrir uma sala dizendo ser a mesa f0m2 do torneio X, com os jogadores e a semente que
+// um poderia abrir uma sala dizendo ser a mesa f0m2 do torneio X, com os jogadores que
 // escolhesse — e reportar o resultado que bem entendesse.
 //
 // A SOLUÇÃO. O coordenador (no MESMO processo — o servidor roda em instância única, ver
 // `ecosystem.config.js`) deposita aqui a configuração completa da mesa sob um BILHETE aleatório de
 // 122 bits e só então pede ao matchmaker para criar a sala com `{ mesaDoTorneio: bilhete }`. A sala
 // RETIRA o bilhete (uso único). Bilhete desconhecido, já usado ou vencido → a sala não nasce.
-// Nada da configuração viaja pela rede: jogadores, semente e o canal de resultado ficam em memória.
+// Nada da configuração viaja pela rede: jogadores e o canal de resultado ficam em memória.
 import { randomUUID } from "node:crypto";
 import type { FatosDaMesa } from "@king/engine";
 
@@ -26,7 +26,6 @@ export interface ConfigDaMesaDoTorneio {
   /** A chave da tentativa — só ela pode registrar o resultado no coordenador. */
   chave: string;
   assentos: AssentoDaMesaDoTorneio[];
-  semente: number;
   /** A partida terminou: os fatos, do motor. Chamado UMA vez, pela própria sala. */
   aoTerminar(r: { partidaId: string; fatos: FatosDaMesa }): void;
   /** A sala morreu sem reportar (descartada, derrubada). O coordenador decide reabrir. */

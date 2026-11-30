@@ -11,7 +11,7 @@
 //   this.state      → EstadoPublicoDaSala (Schema) → sincronizado: roomId, assentos, ready
 //   this.autoridade → MatchState lá dentro         → campo privado comum: NUNCA sai daqui
 //
-// O `MatchState` carrega as mãos completas e a semente (que sozinha reconstrói o baralho inteiro
+// O `MatchState` carrega as mãos completas (as cartas vêm de `match/baralho.ts`, uma mão por vez
 // — ver `playerView.ts`). Ele não pode estar dentro de um `Schema` em hipótese alguma. A ÚNICA
 // saída de estado é `autoridade.visaoDe(seat)` → `redactFor`, enviada individualmente a cada
 // cliente. Nunca há broadcast de uma visão comum.
@@ -192,7 +192,7 @@ export class KingRoom extends Room<{
   maxClients = ASSENTOS;
 
   /**
-   * SERVER-ONLY. Guarda o `MatchState` autoritativo (mãos completas + semente) num campo privado
+   * SERVER-ONLY. Guarda o `MatchState` autoritativo (mãos completas) num campo privado
    * de classe — **fora** do `Schema`, portanto jamais sincronizado. A única saída de estado é
    * `visaoDe(seat)`, que passa por `redactFor`.
    * NUNCA mover para dentro de um `Schema`.
@@ -288,7 +288,7 @@ export class KingRoom extends Room<{
   /**
    * ANFITRIÃO — o `playerId` de quem manda nos bots. É o primeiro humano a entrar.
    *
-   * Ele NÃO tem autoridade sobre a partida: não inicia, não decide regra, não escolhe semente.
+   * Ele NÃO tem autoridade sobre a partida: não inicia, não decide regra, não escolhe cartas.
    * A única coisa que lhe pertence é a composição da mesa antes do começo, e mesmo isso o
    * servidor confere a cada pedido.
    */
@@ -327,7 +327,7 @@ export class KingRoom extends Room<{
    * de cliente. Numa mesa de torneio:
    *   • os quatro assentos já nascem com dono — humanos do torneio e bots —, e só a CONTA dona do
    *     assento senta nele (mais ninguém, nem com o código da sala);
-   *   • a semente é a da mesa no torneio (do servidor), e a partida começa quando os humanos
+   *   • as cartas são do servidor, como em toda partida, e a partida começa quando os humanos
    *     chegam — ou, passado `chegadaNaMesaDoTorneio`, assim mesmo, com o ausente assistido;
    *   • queda nunca libera assento, e a sala não morre órfã: a partida vai até o fim;
    *   • o fim NÃO vai ao progresso (torneio online não gera XP nesta entrega): vai ao coordenador,
@@ -774,7 +774,7 @@ export class KingRoom extends Room<{
     this.#timerDeChegada?.clear();
     this.#timerDeChegada = null;
     for (const a of humanos) if (!a.connected) a.assisted = true;
-    const r = this.autoridade.iniciar(this.state.seats.map((a) => a.nick), randomUUID(), cfg.semente);
+    const r = this.autoridade.iniciar(this.state.seats.map((a) => a.nick), randomUUID());
     if (!r.ok) return;
     this.#congelarElenco();
     this.state.status = "playing" satisfies StatusDaSala;
@@ -856,13 +856,12 @@ export class KingRoom extends Room<{
     if (this.#identidadePendente()) return;
 
     const nomes = this.state.seats.map((a) => a.nick);
-    // A SEMENTE é do servidor. Nunca do cliente nem das opções da sala: quem escolhe a semente
-    // escolhe a distribuição.
-    const semente = Math.floor(Math.random() * 0xffffffff) >>> 0;
+    // AS CARTAS são do servidor (`match/baralho.ts`): um baralho novo por mão, sem semente de partida.
+    // Nada do cliente nem das opções da sala influi nelas.
     // O ID DA PARTIDA é um UUID do servidor, gerado UMA vez aqui. É com ele que o progresso é
     // creditado uma vez só — retry, reconexão e reprocessamento reenviam o mesmo. Continua sendo
     // uma `string` no protocolo, e o cliente só o lê.
-    const r = this.autoridade.iniciar(nomes, randomUUID(), semente);
+    const r = this.autoridade.iniciar(nomes, randomUUID());
     if (!r.ok) return;
     this.#congelarElenco();
     this.state.status = "playing" satisfies StatusDaSala;
@@ -1725,7 +1724,7 @@ export class KingRoom extends Room<{
   onDispose(): void {
     if (this.#mesaForjada) return; // nunca existiu de fato
     // Mesa de torneio que morre sem ter reportado (derrubada, encerrada pelo torneio): o coordenador
-    // decide se reabre — do início, com a mesma semente — ou se já não importa.
+    // decide se reabre — do início, com cartas novas — ou se já não importa.
     this.#timerDeChegada?.clear();
     if (this.#torneio && !this.#resultadoReportado) {
       try { this.#torneio.aoPerder(); } catch { /* o coordenador não derruba o descarte */ }
