@@ -62,6 +62,21 @@ export async function buscarXpDaPartida(
 }
 
 /**
+ * O MESMO leitor, com o crédito vindo do TORNEIO: a busca, as tentativas e a conferência da ordem dos
+ * lançamentos são as da partida; só muda de onde sai o crédito (`xp_eventos.torneio_id`).
+ */
+export function leitorComoDePartida(
+  leitor: Pick<LeitorDeProgresso, "creditoDoTorneio" | "meuProgresso"> & Partial<Pick<LeitorDeProgresso, "houveLancamentoDepois" | "temSessao">>,
+) {
+  return {
+    creditoDaPartida: (torneioId: string) => leitor.creditoDoTorneio(torneioId),
+    meuProgresso: () => leitor.meuProgresso(),
+    ...(leitor.houveLancamentoDepois ? { houveLancamentoDepois: leitor.houveLancamentoDepois } : {}),
+    ...(leitor.temSessao ? { temSessao: leitor.temSessao } : {}),
+  };
+}
+
+/**
  * ONDE ESTÁ A CONFIRMAÇÃO do XP desta partida (Entrega C) — para a tela nunca inventar número:
  *   - `fora`           sem busca: modo local/solo/mini-torneio, publicação sem identidade, sem sessão
  *                      neste aparelho (sem sessão não há de quem ler XP), `matchId` estranho;

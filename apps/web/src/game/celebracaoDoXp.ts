@@ -13,8 +13,9 @@
 //     dentro do nível atual, não houve subida e o ponto de partida da barra é exato; se não cabe,
 //     houve exatamente uma subida (a barra do nível anterior aparece cheia — o quanto faltava nele
 //     não é inventado);
-//   • o torneio (política proporcional, até 500 XP) pode subir VÁRIOS níveis: o nível anterior tem de
-//     vir do dado oficial do crédito (`nivelAntes`), nunca deduzido aqui.
+//   • o torneio (política proporcional, até 500 XP) pode subir VÁRIOS níveis. O nível anterior sai da
+//     curva do banco aplicada ao saldo de antes do crédito, e SÓ quando ela explica exatamente os números
+//     que o banco acabou de mandar (`curvaDeNivel.ts`). Senão: o ganho e "Nível N agora".
 // CRÉDITOS QUASE SIMULTÂNEOS (corrigido em 28/11/2026): a subida só é atribuída a ESTA partida quando o
 // banco confirma, DEPOIS da releitura do progresso, que não há lançamento posterior desta conta (ordem
 // oficial = `xp_eventos.id`). Senão, o ganho é exato e o nível/barra são os da conta agora (`atribuicao: "conta"`).
@@ -24,6 +25,7 @@
 // Outro aparelho da mesma conta pode mostrar uma vez também (sem coluna "visto" no banco — ver docs).
 import type { ProgressoDoJogador } from "../auth/progresso.js";
 import { DESBLOQUEAVEIS, type ItemDoCatalogo } from "../auth/cosmeticos.js";
+import { nivelAntesDoGanho } from "./curvaDeNivel.js";
 import type { XpDaPartida } from "./xpDaPartida.js";
 
 /** O estado do crédito de UM lançamento, como a tela o conhece. */
@@ -85,21 +87,27 @@ export function resultadoDaPartida(xp: XpDaPartida | null, matchId: string | und
   return { ...base, nivelAntes: p.nivel - 1, nivelDepois: p.nivel, xpNoNivelAntes: null, atribuicao: "partida" };
 }
 
+/** Teto do crédito de um torneio (constraint `xp_eventos_delta` da migração do XP de torneio). */
+export const XP_MAXIMO_DO_TORNEIO = 500;
+
+/** A referência é de um torneio? (a Home escreve de onde veio o XP) */
+export const ehDeTorneio = (r: ResultadoDoXp): boolean => r.referencia.startsWith("torneio:");
+
 /**
- * O resultado de um TORNEIO, para quando a política proporcional for ligada: o nível anterior vem do
- * dado oficial do crédito. Nada aqui é chamado em produção enquanto a política está desligada.
+ * O resultado de um TORNEIO online, pelo crédito oficial. `null` quando não há o que celebrar com
+ * segurança (sem crédito, crédito zero — abandono, sem participação —, sem conta, incoerente). Pode
+ * subir vários níveis; sem certeza do nível anterior, mostra só o ganho e o nível de agora. Com a
+ * política desligada o servidor não manda o `torneioId`, e isto nunca é chamado.
  */
-export function resultadoDoTorneio(
-  c: { torneioId: string; xpDelta: number; nivelAntes: number } | null, p: ProgressoDoJogador | null,
-): ResultadoDoXp | null {
-  if (!c || !p || !p.playerId || c.xpDelta <= 0 || !coerente(p)) return null;
-  if (!Number.isInteger(c.nivelAntes) || c.nivelAntes < 1 || c.nivelAntes > p.nivel) return null;
-  return {
-    referencia: `torneio:${c.torneioId.toLowerCase()}`, conta: p.playerId, xpGanho: c.xpDelta,
-    nivelAntes: c.nivelAntes, nivelDepois: p.nivel,
-    xpNoNivelAntes: c.nivelAntes === p.nivel && c.xpDelta <= p.xpNoNivel ? p.xpNoNivel - c.xpDelta : null,
-    xpNoNivel: p.xpNoNivel, xpDoNivel: p.xpDoNivel, xpTotal: p.xpTotal, atribuicao: "partida",
-  };
+export function resultadoDoTorneio(xp: XpDaPartida | null, torneioId: string | undefined): ResultadoDoXp | null {
+  const p = xp?.progresso;
+  const ganho = xp?.credito.xpDelta ?? 0;
+  if (!xp || !p || !torneioId || !p.playerId || ganho <= 0 || ganho > XP_MAXIMO_DO_TORNEIO || !coerente(p)) return null;
+  const base = { referencia: `torneio:${torneioId.toLowerCase()}`, conta: p.playerId, xpGanho: ganho, xpNoNivel: p.xpNoNivel, xpDoNivel: p.xpDoNivel, xpTotal: p.xpTotal };
+  // Mesma regra da partida: só com a ordem oficial confirmada o salto de nível é atribuído a ESTE crédito.
+  const antes = xp.ultimoLancamento === true ? nivelAntesDoGanho(p, ganho) : null;
+  if (antes === null) return { ...base, nivelAntes: p.nivel, nivelDepois: p.nivel, xpNoNivelAntes: null, atribuicao: "conta" };
+  return { ...base, nivelAntes: antes, nivelDepois: p.nivel, xpNoNivelAntes: antes === p.nivel ? p.xpNoNivel - ganho : null, atribuicao: "partida" };
 }
 
 const coerente = (p: ProgressoDoJogador): boolean =>
@@ -156,36 +164,55 @@ export function reservarCelebracao(conta: string, referencia: string): boolean {
 // aparelho; a Home, na volta, relê o crédito (pelo leitor oficial, sob a sessão de AGORA — uma conta
 // não lê o lançamento da outra) e celebra UMA vez. Sem crédito em 7 dias, a pendência some.
 
-const CHAVE_DAS_PENDENTES = "king:xp:pendentes";
+// TORNEIO: a mesma fila, noutra chave. O id entra DURANTE o torneio (quem foi eliminado vai embora antes
+// do fim oficial, e o crédito só existe depois dele).
+
 const VALIDADE_DA_PENDENCIA_MS = 7 * 24 * 60 * 60_000;
 const MAXIMO_DE_PENDENTES = 10;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface Pendente { matchId: string; em: number }
 
-function lerPendentes(agora: number): Pendente[] {
-  try {
-    const v = JSON.parse(globalThis.localStorage?.getItem(CHAVE_DAS_PENDENTES) ?? "[]") as unknown;
-    if (!Array.isArray(v)) return [];
-    return v.filter((x): x is Pendente => !!x && typeof x.matchId === "string" && UUID.test(x.matchId)
-      && Number.isSafeInteger(x.em) && agora - x.em < VALIDADE_DA_PENDENCIA_MS && x.em <= agora + 60_000);
-  } catch { return []; }
-}
-function gravarPendentes(l: Pendente[]): void {
-  try { globalThis.localStorage?.setItem(CHAVE_DAS_PENDENTES, JSON.stringify(l.slice(-MAXIMO_DE_PENDENTES))); } catch { /* idem */ }
+/** Uma fila de créditos esperados neste aparelho (os mais recentes; vencem em 7 dias). */
+export interface FilaDePendentes {
+  lembrar(id: string, agora?: number): void;
+  listar(agora?: number): string[];
+  esquecer(id: string, agora?: number): void;
 }
 
+function filaDePendentes(chave: string): FilaDePendentes {
+  const ler = (agora: number): Pendente[] => {
+    try {
+      const v = JSON.parse(globalThis.localStorage?.getItem(chave) ?? "[]") as unknown;
+      if (!Array.isArray(v)) return [];
+      return v.filter((x): x is Pendente => !!x && typeof x.matchId === "string" && UUID.test(x.matchId)
+        && Number.isSafeInteger(x.em) && agora - x.em < VALIDADE_DA_PENDENCIA_MS && x.em <= agora + 60_000);
+    } catch { return []; }
+  };
+  const gravar = (l: Pendente[]): void => {
+    try { globalThis.localStorage?.setItem(chave, JSON.stringify(l.slice(-MAXIMO_DE_PENDENTES))); } catch { /* idem */ }
+  };
+  return {
+    lembrar(id, agora = Date.now()) {
+      if (!UUID.test(id)) return;
+      const matchId = id.toLowerCase();
+      gravar([...ler(agora).filter((p) => p.matchId !== matchId), { matchId, em: agora }]);
+    },
+    listar: (agora = Date.now()) => ler(agora).map((p) => p.matchId),
+    esquecer(id, agora = Date.now()) {
+      const antes = ler(agora);
+      const depois = antes.filter((p) => p.matchId !== id.toLowerCase());
+      if (depois.length !== antes.length) gravar(depois); // sem o que tirar, não escreve nada
+    },
+  };
+}
+
+/** As partidas online cujo Placar Final terminou a busca sem crédito. */
+export const partidasPendentes = filaDePendentes("king:xp:pendentes");
+/** Os torneios online jogados neste aparelho cujo crédito ainda não foi visto. */
+export const torneiosPendentes = filaDePendentes("king:xp:torneios-pendentes");
+
 /** O Placar Final terminou a busca sem crédito: a partida fica pendente para a Home. */
-export function lembrarPendente(matchId: string, agora = Date.now()): void {
-  if (!UUID.test(matchId)) return;
-  const id = matchId.toLowerCase();
-  const l = lerPendentes(agora).filter((p) => p.matchId !== id);
-  gravarPendentes([...l, { matchId: id, em: agora }]);
-}
-export function pendentes(agora = Date.now()): string[] {
-  return lerPendentes(agora).map((p) => p.matchId);
-}
-export function esquecerPendente(matchId: string, agora = Date.now()): void {
-  const id = matchId.toLowerCase();
-  gravarPendentes(lerPendentes(agora).filter((p) => p.matchId !== id));
-}
+export const lembrarPendente = partidasPendentes.lembrar;
+export const pendentes = partidasPendentes.listar;
+export const esquecerPendente = partidasPendentes.esquecer;

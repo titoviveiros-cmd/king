@@ -22,8 +22,10 @@ import { MesaDoTorneioOnline } from "./MesaDoTorneioOnline.js";
 import { SaidaDoTorneioOnline } from "./SaidaDoTorneioOnline.js";
 import { prazoGuardado, relogioDoPrazo } from "./sessao.js";
 import { Confetes, TrofeuDoCampeao } from "../ConquistaFinal.js";
-import { XpConquistado } from "../../ui/CelebracaoDoXp.js";
-import type { ResultadoDoXp } from "../../game/celebracaoDoXp.js";
+import { leitorDeProgressoConfigurado } from "../../auth/progresso.js";
+import { SubidaDeNivel, XpConquistado } from "../../ui/CelebracaoDoXp.js";
+import type { CelebracaoDoXp } from "../../game/useCelebracaoDoXp.js";
+import { usePendenciaDoTorneio, useXpNoPodio } from "./useXpDoTorneio.js";
 
 /** A festa da conquista só na PRIMEIRA vez que a pessoa vê o fim DESTE torneio (recarregar não repete). */
 function primeiraVezNoFim(codigo: string): boolean {
@@ -63,6 +65,8 @@ export default function ModoTorneioOnline({
 }) {
   const t = useTorneioOnline();
   const sair = useCallback(() => { t.sair(); onSair(); }, [t, onSair]);
+  // XP do torneio: só com a política ligada o servidor manda o id; sem ele, nada acontece.
+  usePendenciaDoTorneio(t.voce?.torneioId, t.estado?.status, !!t.saiuDeVez);
   const [mesaAberta, setMesaAberta] = useState<string | null>(null);
   const [mesasFechadas] = useState(() => new Set<string>());
 
@@ -174,7 +178,7 @@ export default function ModoTorneioOnline({
       {e.status === "lobby"
         ? <TelaLobby t={t} e={e} eu={eu} />
         : <TelaAndamento e={e} eu={eu} designada={designada?.mesaId ?? null} onAbrirMesa={(id) => { mesasFechadas.delete(id); setMesaAberta(id); }}
-            intervalo={t.intervalo} onPronto={t.pronto} />}
+            intervalo={t.intervalo} onPronto={t.pronto} torneioId={t.voce?.torneioId} />}
     </Moldura>
   );
 }
@@ -339,9 +343,9 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
 
 // ───────────────────────────── andamento e fim ─────────────────────────────
 
-function TelaAndamento({ e, eu, designada, onAbrirMesa, intervalo, onPronto }: {
+function TelaAndamento({ e, eu, designada, onAbrirMesa, intervalo, onPronto, torneioId }: {
   e: EstadoDoTorneio; eu: number | null; designada: string | null; onAbrirMesa: (mesaId: string) => void;
-  intervalo: TorneioOnline["intervalo"]; onPronto: () => void;
+  intervalo: TorneioOnline["intervalo"]; onPronto: () => void; torneioId?: string;
 }) {
   const f = FORMATOS[e.formato];
   const s = minhaSituacao(e, eu);
@@ -394,7 +398,7 @@ function TelaAndamento({ e, eu, designada, onAbrirMesa, intervalo, onPronto }: {
       {podioOficial(e) && campeao ? (
         // A CONQUISTA (referência aprovada em 27/11/2026): a chave ao lado da taça, da placa do campeão e
         // do pódio OFICIAL do servidor — o mesmo desenho do mini-torneio contra bots.
-        <ConquistaOnline e={e} eu={eu} campeao={campeao} />
+        <ConquistaComXp e={e} eu={eu} campeao={campeao} torneioId={torneioId} />
       ) : (
         <>
           <PodioOnline e={e} eu={eu} />
@@ -493,12 +497,37 @@ export function PainelDoIntervalo({ e, eu, intervalo, onPronto }: {
   );
 }
 
+/**
+ * O PÓDIO COM O XP: a leitura e a celebração só existem com o pódio na tela. Vale igual para quem foi
+ * eliminado e ficou até o fim. O painel da subida de nível abre depois de o pódio ter o seu momento.
+ */
+function ConquistaComXp({ torneioId, ...resto }: {
+  e: EstadoDoTorneio; eu: number | null; campeao: NonNullable<ReturnType<typeof participante>>; torneioId?: string;
+}) {
+  const xp = useXpNoPodio(torneioId, leitorDeProgressoConfigurado());
+  return (
+    <>
+      <ConquistaOnline {...resto} xp={xp} />
+      {xp.resultado && xp.subidaAberta && <SubidaDeNivel r={xp.resultado} origem="Do torneio que acabou de terminar" onFechar={xp.fecharSubida} />}
+    </>
+  );
+}
+
 export function ConquistaOnline({ e, eu, campeao, xp = null }: {
   e: EstadoDoTorneio; eu: number | null; campeao: NonNullable<ReturnType<typeof participante>>;
-  /** O XP do torneio — só com crédito oficial (política proporcional desligada: ninguém passa). */
-  xp?: ResultadoDoXp | null;
+  /** O XP do torneio — só com crédito oficial (política proporcional desligada: nunca há resultado). */
+  xp?: Pick<CelebracaoDoXp, "resultado" | "animar" | "subiu" | "abrirSubida"> | null;
 }) {
   const [festa] = useState(() => primeiraVezNoFim(e.codigo));
+  // No celular deitado o XP nasce ABAIXO do pódio: na primeira vez, a tela rola só o bastante para ele
+  // aparecer (o pódio continua à vista). Já celebrado, não mexe na rolagem de ninguém.
+  const blocoDoXp = useRef<HTMLDivElement>(null);
+  const celebrando = !!xp?.resultado && xp.animar;
+  useEffect(() => {
+    if (!celebrando) return;
+    const suave = !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    blocoDoXp.current?.scrollIntoView?.({ block: "nearest", behavior: suave ? "smooth" : "auto" });
+  }, [celebrando]);
   return (
     <div className="tn-conquista">
       {festa && <Confetes />}
@@ -507,7 +536,11 @@ export function ConquistaOnline({ e, eu, campeao, xp = null }: {
         <TrofeuDoCampeao campeao={{ nome: campeao.nome, avatar: campeao.avatar, bot: !campeao.humano }} />
         <p className="tn-resultado-rotulo" aria-hidden>RESULTADO FINAL</p>
         <PodioOnline e={e} eu={eu} />
-        {xp && <XpConquistado r={xp} />}
+        {xp?.resultado && (
+          <div ref={blocoDoXp} className="tno-xp">
+            <XpConquistado key={xp.animar ? "festa" : "parado"} r={xp.resultado} parado={!xp.animar} onVerSubida={xp.subiu ? xp.abrirSubida : undefined} />
+          </div>
+        )}
       </div>
     </div>
   );

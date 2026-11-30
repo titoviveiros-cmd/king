@@ -93,6 +93,11 @@ export interface PortaDeProgresso {
   meuProgresso(): Resposta<LinhaDoMeuProgresso>;
   creditoDaPartida(partidaId: string): Resposta<{ xp_delta: number; posicao: number; id?: number }>;
   /**
+   * O crédito de um TORNEIO online. Opcional: só existe com a migração do XP de torneio; sem a coluna,
+   * o banco responde erro e a leitura vira "sem crédito".
+   */
+  creditoDoTorneio?(torneioId: string): Resposta<{ xp_delta: number; posicao: number; id?: number }>;
+  /**
    * A ORDEM OFICIAL DOS LANÇAMENTOS (28/11/2026): algum lançamento DESTA conta (RLS) confirmado depois
    * do lançamento `id`? Opcional: sem ela, a tela não atribui subida de nível a uma partida.
    */
@@ -198,6 +203,25 @@ export function criarLeitorDeProgresso(porta: () => Promise<PortaDeProgresso | n
     },
 
     /**
+     * Quanto este TORNEIO rendeu a esta conta (RLS). `null` = ainda não há crédito, ou não deu para
+     * ler. Quem chama nunca transforma `null` em zero.
+     */
+    async creditoDoTorneio(torneioId: string): Promise<CreditoDaPartida | null> {
+      if (!matchIdValido(torneioId) || !temSessao()) return null;
+      try {
+        const p = await porta();
+        if (!p?.creditoDoTorneio) return null;
+        const { data, error } = await p.creditoDoTorneio(torneioId);
+        if (error || !data || !inteiro(data.xp_delta) || !inteiro(data.posicao)) return null;
+        const credito: CreditoDaPartida = { xpDelta: data.xp_delta, posicao: data.posicao };
+        if (Number.isSafeInteger(data.id) && (data.id as number) > 0) credito.lancamento = data.id as number;
+        return credito;
+      } catch {
+        return null;
+      }
+    },
+
+    /**
      * HOUVE LANÇAMENTO DESTA CONTA DEPOIS DO `id`? `true`/`false` só com resposta limpa do banco;
      * `null` = não se sabe (sem sessão, porta antiga, erro) — e quem chama trata como "não se sabe".
      */
@@ -257,6 +281,8 @@ export function leitorDeProgressoConfigurado(): LeitorDeProgresso | null {
       meuProgresso: async () => await c.from("meu_progresso").select("*").maybeSingle<LinhaDoMeuProgresso>(),
       creditoDaPartida: async (partidaId) =>
         await c.from("xp_eventos").select("xp_delta, posicao, id").eq("partida_id", partidaId).maybeSingle(),
+      creditoDoTorneio: async (torneioId) =>
+        await c.from("xp_eventos").select("xp_delta, posicao, id").eq("torneio_id", torneioId).eq("motivo", "torneio_concluido").maybeSingle(),
       // A ORDEM: o RLS (`xp_eventos_leio_os_meus`) limita às linhas DESTA conta; `id` é sequencial.
       lancamentosDepois: async (id) => await c.from("xp_eventos").select("id").gt("id", id).limit(1),
       // `*` pelo mesmo motivo de `meu_progresso`: coluna nova num banco futuro não derruba a leitura.

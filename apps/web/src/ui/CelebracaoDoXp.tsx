@@ -22,11 +22,11 @@ const movimentoReduzido = (): boolean => {
   try { return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false; } catch { return false; }
 };
 
-/** Contagem de 0 até `alvo` em ~`ms` (para sozinha); sem movimento, o número final na hora. */
-export function useContagem(alvo: number, ms = 900): number {
-  const [n, setN] = useState(() => (movimentoReduzido() ? alvo : 0));
+/** Contagem de 0 até `alvo` em ~`ms` (para sozinha); sem movimento (ou `parado`), o número final na hora. */
+export function useContagem(alvo: number, ms = 900, parado = false): number {
+  const [n, setN] = useState(() => (parado || movimentoReduzido() ? alvo : 0));
   useEffect(() => {
-    if (movimentoReduzido() || typeof requestAnimationFrame !== "function") { setN(alvo); return; }
+    if (parado || movimentoReduzido() || typeof requestAnimationFrame !== "function") { setN(alvo); return; }
     let quadro = 0;
     const inicio = performance.now();
     const passo = (t: number) => {
@@ -36,7 +36,7 @@ export function useContagem(alvo: number, ms = 900): number {
     };
     quadro = requestAnimationFrame(passo);
     return () => cancelAnimationFrame(quadro);
-  }, [alvo, ms]);
+  }, [alvo, ms, parado]);
   return n;
 }
 
@@ -52,15 +52,15 @@ export function fraseDoXp(posicao: number | null): string {
 const faltam = (r: ResultadoDoXp) => Math.max(0, r.xpDoNivel - r.xpNoNivel);
 
 /** A barra que anda: de onde a pessoa estava até onde ficou (subiu de nível → começa vazia no nível novo). */
-function BarraAnimada({ r }: { r: ResultadoDoXp }) {
+function BarraAnimada({ r, parado }: { r: ResultadoDoXp; parado: boolean }) {
   const destino = pct(r.xpNoNivel, r.xpDoNivel);
   const inicio = subiuDeNivel(r) ? 0 : pct(r.xpNoNivelAntes ?? r.xpNoNivel, r.xpDoNivel);
-  const [largura, setLargura] = useState(() => (movimentoReduzido() ? destino : inicio));
+  const [largura, setLargura] = useState(() => (parado || movimentoReduzido() ? destino : inicio));
   useEffect(() => {
-    if (movimentoReduzido()) { setLargura(destino); return; }
+    if (parado || movimentoReduzido()) { setLargura(destino); return; }
     const id = window.setTimeout(() => setLargura(destino), 120);
     return () => window.clearTimeout(id);
-  }, [destino]);
+  }, [destino, parado]);
   return (
     <span className="xpc-barra" aria-hidden>
       <i className="xpc-barra-antes" style={{ width: `${inicio}%` }} />
@@ -70,17 +70,19 @@ function BarraAnimada({ r }: { r: ResultadoDoXp }) {
 }
 
 /** O BLOCO DO FIM DE PARTIDA: EXPERIÊNCIA CONQUISTADA, +N XP, nível e barra. */
-export function XpConquistado({ r, posicao = null, onVerSubida }: {
+export function XpConquistado({ r, posicao = null, onVerSubida, parado = false }: {
   r: ResultadoDoXp;
   posicao?: number | null;
   /** Subiu de nível: o selo "Nível A → B" reabre o painel da subida. */
   onVerSubida?: () => void;
+  /** Já celebrado (recarga, outra aba): o mesmo bloco, sem contagem, barra nem brilho em movimento. */
+  parado?: boolean;
 }) {
-  const n = useContagem(r.xpGanho);
+  const n = useContagem(r.xpGanho, undefined, parado);
   const subiu = subiuDeNivel(r);
   return (
     <div
-      className={`xpc${subiu ? " xpc-subiu" : ""}`}
+      className={`xpc${subiu ? " xpc-subiu" : ""}${parado ? " xpc-parado" : ""}`}
       role="status"
       aria-label={`Experiência conquistada: ${r.xpGanho} XP. ${subiu ? `Você subiu do nível ${r.nivelAntes} para o nível ${r.nivelDepois}. ` : `Nível ${r.nivelDepois}. `}Faltam ${faltam(r)} XP para o nível ${r.nivelDepois + 1}.`}
     >
@@ -93,7 +95,7 @@ export function XpConquistado({ r, posicao = null, onVerSubida }: {
             Nível {r.nivelAntes} → <b>Nível {r.nivelDepois}</b>
           </button>
         ) : <span className="xpc-selo">Nível {r.nivelDepois}{r.atribuicao === "conta" ? " agora" : ""}</span>}
-        <BarraAnimada r={r} />
+        <BarraAnimada r={r} parado={parado} />
         <span className="xpc-num">{r.xpNoNivel} / {r.xpDoNivel} XP · faltam {faltam(r)}</span>
       </span>
     </div>

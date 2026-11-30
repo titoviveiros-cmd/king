@@ -25,6 +25,7 @@ import { PainelConta } from "./ui/PainelConta.js";
 import { aoConviteDoApp } from "./nativo/linkDoApp.js";
 import { leitorDeProgressoConfigurado } from "./auth/progresso.js";
 import { useMeuProgresso } from "./game/useMeuProgresso.js";
+import { ehDeTorneio } from "./game/celebracaoDoXp.js";
 import { useXpQueChegouDepois } from "./game/useCelebracaoDoXp.js";
 import { SubidaDeNivel } from "./ui/CelebracaoDoXp.js";
 
@@ -335,7 +336,7 @@ function ModoLocal({
           />
         )}
         {!itensAbertos && !contaAberta && !recordesAbertos && cosmeticos.celebrar.length === 0 && xpDepois.resultado && (
-          <SubidaDeNivel r={xpDepois.resultado} origem="Da sua última partida online" onFechar={xpDepois.fechar} />
+          <SubidaDeNivel r={xpDepois.resultado} origem={ehDeTorneio(xpDepois.resultado) ? "Do seu último torneio online" : "Da sua última partida online"} onFechar={xpDepois.fechar} />
         )}
         {DemoDoXp && demoXp && (
           <Suspense fallback={null}><DemoDoXp onFechar={() => setDemoXp(false)} /></Suspense>

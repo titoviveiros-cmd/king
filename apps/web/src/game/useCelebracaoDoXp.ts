@@ -9,10 +9,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { marcarCelebrados } from "../auth/cosmeticos.js";
 import type { ProgressoDoJogador, LeitorDeProgresso } from "../auth/progresso.js";
 import {
-  desbloqueiosDaSubida, esquecerPendente, lembrarPendente, pendentes, reservarCelebracaoComTrava, resultadoDaPartida, subiuDeNivel,
-  type ResultadoDoXp,
+  desbloqueiosDaSubida, partidasPendentes, reservarCelebracaoComTrava, resultadoDaPartida, resultadoDoTorneio, subiuDeNivel,
+  torneiosPendentes, type FilaDePendentes, type ResultadoDoXp,
 } from "./celebracaoDoXp.js";
-import { buscarXpDaPartida, type FaseDoXp, type XpDaPartida } from "./xpDaPartida.js";
+import { buscarXpDaPartida, leitorComoDePartida, type FaseDoXp, type XpDaPartida } from "./xpDaPartida.js";
 
 export interface CelebracaoDoXp {
   resultado: ResultadoDoXp | null;
@@ -31,15 +31,22 @@ function marcarItensDaSubida(r: ResultadoDoXp): void {
 
 export function useCelebracaoDoXp(xp: XpDaPartida | null, matchId: string | undefined, fase: FaseDoXp): CelebracaoDoXp {
   const resultado = useMemo(() => resultadoDaPartida(xp, matchId), [xp, matchId]);
+  return useCelebracaoDoResultado(resultado, matchId, fase, partidasPendentes);
+}
+
+/** O mesmo, para um resultado já montado: partida ou torneio (`id` é o da fila de pendências dele). */
+export function useCelebracaoDoResultado(
+  resultado: ResultadoDoXp | null, id: string | undefined, fase: FaseDoXp, fila: FilaDePendentes,
+): CelebracaoDoXp {
   const decidido = useRef<string | null>(null);
   const [animar, setAnimar] = useState(false);
   const [subidaAberta, setSubidaAberta] = useState(false);
 
   useEffect(() => {
-    if (!matchId) return;
-    if (fase === "nao-confirmado") lembrarPendente(matchId);
-    else if (fase === "confirmado") esquecerPendente(matchId);
-  }, [fase, matchId]);
+    if (!id) return;
+    if (fase === "nao-confirmado") fila.lembrar(id);
+    else if (fase === "confirmado") fila.esquecer(id);
+  }, [fase, id, fila]);
 
   useEffect(() => {
     if (!resultado || decidido.current === resultado.referencia) return;
@@ -70,27 +77,34 @@ export function useCelebracaoDoXp(xp: XpDaPartida | null, matchId: string | unde
  * NA HOME: o crédito que chegou DEPOIS do Placar Final (ou com o app fechado). Para cada partida
  * pendente deste aparelho, relê o crédito pelo leitor oficial — sob a sessão de agora — e celebra
  * UMA (a mais recente com crédito não celebrado). Uma leitura por pendência, por visita à Home.
+ * Depois das partidas, os TORNEIOS pendentes (quem foi eliminado e saiu antes do fim): a outra
+ * celebração, se houver, fica para a próxima visita — nunca duas em cima uma da outra.
  */
 export function useXpQueChegouDepois(
-  leitor: (Pick<LeitorDeProgresso, "creditoDaPartida" | "meuProgresso"> & Partial<Pick<LeitorDeProgresso, "houveLancamentoDepois">>) | null,
+  leitor: (Pick<LeitorDeProgresso, "creditoDaPartida" | "meuProgresso"> & Partial<Pick<LeitorDeProgresso, "houveLancamentoDepois" | "creditoDoTorneio">>) | null,
   progresso: ProgressoDoJogador | null, ativo: boolean,
 ): { resultado: ResultadoDoXp | null; fechar: () => void } {
   const [resultado, setResultado] = useState<ResultadoDoXp | null>(null);
   useEffect(() => {
     if (!ativo || !leitor || !progresso?.playerId) return;
-    const lista = pendentes();
+    const { creditoDoTorneio } = leitor;
+    const deTorneio = creditoDoTorneio ? leitorComoDePartida({ ...leitor, creditoDoTorneio }) : null;
+    const lista = [
+      ...partidasPendentes.listar().reverse().map((id) => ({ id, fila: partidasPendentes, fonte: leitor, montar: resultadoDaPartida })),
+      ...(deTorneio ? torneiosPendentes.listar().reverse().map((id) => ({ id, fila: torneiosPendentes, fonte: deTorneio, montar: resultadoDoTorneio })) : []),
+    ];
     if (!lista.length) return;
     let cancelado = false;
     void (async () => {
-      for (const matchId of [...lista].reverse()) {
+      for (const { id, fila, fonte, montar } of lista) {
         // Uma tentativa só (sem esperas): a Home não fica perguntando.
-        const r = await buscarXpDaPartida(leitor, matchId, { cancelado: () => cancelado, esperas: [0] });
+        const r = await buscarXpDaPartida(fonte, id, { cancelado: () => cancelado, esperas: [0] });
         if (cancelado) return;
         if (!r) continue; // segue pendente (crédito ainda não chegou, ou é de outra conta)
-        esquecerPendente(matchId);
-        // A atribuição segue a ordem oficial (resultadoDaPartida): sem lançamento posterior, a subida é
-        // desta partida; com outro crédito depois, mostra-se a conta como está, sem "A → B".
-        const res = resultadoDaPartida(r, matchId);
+        fila.esquecer(id);
+        // A atribuição segue a ordem oficial: sem lançamento posterior, a subida é deste crédito; com
+        // outro crédito depois, mostra-se a conta como está, sem "A → B".
+        const res = montar(r, id);
         if (res && await reservarCelebracaoComTrava(res.conta, res.referencia)) {
           if (cancelado) return;
           if (subiuDeNivel(res)) marcarItensDaSubida(res);

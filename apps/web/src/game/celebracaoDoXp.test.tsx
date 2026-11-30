@@ -69,13 +69,10 @@ describe("o resultado vem do crédito oficial (v2), nunca da diferença do saldo
   });
 });
 
-describe("TORNEIO (política proporcional, desligada): só com o nível anterior OFICIAL; vários níveis num painel", () => {
-  it("multiníveis vindos do crédito; sem dado oficial, nada", () => {
-    const r = resultadoDoTorneio({ torneioId: "AAAAAAAA-0000-4000-8000-000000000001", xpDelta: 420, nivelAntes: 2 }, prog({ nivel: 4, xpNoNivel: 30, xpDoNivel: 250 }))!;
+describe("TORNEIO (política proporcional, desligada): vários níveis num painel só (o resto: torneio/online/xpDoTorneio.test.tsx)", () => {
+  it("multiníveis: 100 XP (nível 2) + 420 = 520 XP (nível 4)", () => {
+    const r = resultadoDoTorneio(xp(420, prog({ xpTotal: 520, nivel: 4, xpNoNivel: 70, xpDoNivel: 250 })), "AAAAAAAA-0000-4000-8000-000000000001")!;
     expect(r).toMatchObject({ referencia: "torneio:aaaaaaaa-0000-4000-8000-000000000001", nivelAntes: 2, nivelDepois: 4 });
-    expect(resultadoDoTorneio(null, prog())).toBeNull();
-    expect(resultadoDoTorneio({ torneioId: "x", xpDelta: 0, nivelAntes: 3 }, prog())).toBeNull();
-    expect(resultadoDoTorneio({ torneioId: "x", xpDelta: 10, nivelAntes: 9 }, prog())).toBeNull(); // nível anterior acima do atual
     const h = parse(renderToStaticMarkup(<SubidaDeNivel r={r} onFechar={() => {}} />));
     expect(h.querySelector("#xpc-titulo")!.text).toBe("SUBIU 2 NÍVEIS!");
     expect(h.querySelectorAll("[role=dialog]")).toHaveLength(1); // um painel só
