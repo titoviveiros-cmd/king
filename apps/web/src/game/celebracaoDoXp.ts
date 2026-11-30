@@ -158,6 +158,21 @@ export function reservarCelebracao(conta: string, referencia: string): boolean {
   }
 }
 
+/**
+ * DEVOLVE a reserva de uma celebração que ninguém chegou a ver (a tela foi embora, ou a conta mudou,
+ * enquanto a trava ainda estava sendo obtida; ou a pessoa saiu do pódio antes do painel). Só desfaz a
+ * reserva desta referência, desta conta: o resto do registro fica como está.
+ */
+export function liberarCelebracao(conta: string, referencia: string): void {
+  try {
+    const todos = lerCelebrados();
+    const l = Array.isArray(todos[conta]) ? todos[conta] : [];
+    if (!l.includes(referencia)) return;
+    todos[conta] = l.filter((r) => r !== referencia);
+    globalThis.localStorage?.setItem(CHAVE_DOS_CELEBRADOS, JSON.stringify(todos));
+  } catch { /* sem armazenamento: nada foi reservado de forma durável */ }
+}
+
 // ───────────────────────── créditos que chegaram depois ─────────────────────────
 //
 // O crédito pode demorar mais que a busca do Placar Final (≈15 s). A partida fica PENDENTE neste

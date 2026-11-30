@@ -24,9 +24,8 @@ import { useConta, usePainelDaConta } from "./auth/useConta.js";
 import { PainelConta } from "./ui/PainelConta.js";
 import { aoConviteDoApp } from "./nativo/linkDoApp.js";
 import { leitorDeProgressoConfigurado } from "./auth/progresso.js";
-import { useMeuProgresso } from "./game/useMeuProgresso.js";
-import { desbloqueiosDaSubida, ehDeTorneio } from "./game/celebracaoDoXp.js";
-import { useXpQueChegouDepois } from "./game/useCelebracaoDoXp.js";
+import { ehDeTorneio } from "./game/celebracaoDoXp.js";
+import { useCelebracoesDaHome } from "./game/useVitrineEPainel.js";
 import { SubidaDeNivel } from "./ui/CelebracaoDoXp.js";
 
 // A SIMULAÇÃO DO XP (só homologação): fora dos builds de teste, `DemoDoXp` é `null` e o import() fica
@@ -36,7 +35,6 @@ const pedeDemoDoXp = (): boolean => {
   try { return new URLSearchParams(window.location.search).has("demo-xp"); } catch { return false; }
 };
 import { cosmeticosConfigurados, DESBLOQUEAVEIS, liberadosNo } from "./auth/cosmeticos.js";
-import { useCosmeticos } from "./game/useCosmeticos.js";
 import { NovoItemDesbloqueado, VitrineDeItens } from "./ui/Cosmeticos.js";
 import { MeusRecordes } from "./ui/Recordes.js";
 import { leitorDeRecordesConfigurado } from "./auth/recordes.js";
@@ -269,18 +267,15 @@ function ModoLocal({
   // aparece na volta dela. Só leitura, e só com sessão já guardada neste aparelho: quem nunca
   // entrou online não ganha convidado novo para ver um zero.
   const naHome = screen === "home" || !g.game;
-  const progresso = useMeuProgresso(leitorDeProgressoConfigurado(), naHome);
-  // OS ITENS DA COROA (Entrega B): lidos junto com o progresso. Sem vitrine, nada muda na Home.
-  const cosmeticos = useCosmeticos(cosmeticosConfigurados(), progresso);
-  // O XP QUE CHEGOU DEPOIS (28/11/2026): crédito confirmado depois do Placar Final, celebrado UMA vez.
-  const xpDepois = useXpQueChegouDepois(leitorDeProgressoConfigurado(), progresso, naHome);
-  // O painel da subida já mostra os itens que ela liberou: a vitrine nunca os anuncia de novo.
-  const itensDoPainel = xpDepois.resultado ? desbloqueiosDaSubida(xpDepois.resultado).map((i) => i.id) : [];
-  const [vistosNoPainel, setVistosNoPainel] = useState<readonly string[]>([]);
-  const novosNaVitrine = xpDepois.buscando ? [] : cosmeticos.celebrar.filter((i) => !itensDoPainel.includes(i.id) && !vistosNoPainel.includes(i.id));
   const [demoXp, setDemoXp] = useState(() => DemoDoXp !== null && pedeDemoDoXp());
   const [itensAbertos, setItensAbertos] = useState(false);
   const [recordesAbertos, setRecordesAbertos] = useState(false);
+  // O progresso, OS ITENS DA COROA (Entrega B, lidos junto com ele), o XP QUE CHEGOU DEPOIS (28/11/2026) e a vitrine
+  // junto com o painel da subida: nunca repetem o mesmo item, e um item só é marcado como visto quando a tela que o
+  // mostra abre de verdade (ver `useCelebracoesDaHome`). Atrás de outra tela, nada aparece nem é marcado.
+  const { progresso, cosmeticos, vitrinePainel } = useCelebracoesDaHome(
+    leitorDeProgressoConfigurado(), cosmeticosConfigurados(), naHome, itensAbertos || contaAberta || recordesAbertos,
+  );
 
   // Lidos direto dos módulos puros: saber se há servidor configurado não exige abrir conexão
   // nenhuma — e nenhum destes dois módulos toca no cliente Colyseus.
@@ -332,15 +327,15 @@ function ModoLocal({
             onFechar={() => setItensAbertos(false)}
           />
         )}
-        {!itensAbertos && !contaAberta && !recordesAbertos && novosNaVitrine.length > 0 && (
+        {vitrinePainel.itensDaVitrine.length > 0 && (
           <NovoItemDesbloqueado
-            itens={novosNaVitrine}
-            onVer={() => { cosmeticos.dispensarCelebracao(); setItensAbertos(true); }}
-            onFechar={cosmeticos.dispensarCelebracao}
+            itens={vitrinePainel.itensDaVitrine}
+            onVer={() => { vitrinePainel.dispensarVitrine(); setItensAbertos(true); }}
+            onFechar={vitrinePainel.dispensarVitrine}
           />
         )}
-        {!itensAbertos && !contaAberta && !recordesAbertos && novosNaVitrine.length === 0 && xpDepois.resultado && (
-          <SubidaDeNivel r={xpDepois.resultado} origem={ehDeTorneio(xpDepois.resultado) ? "Do seu último torneio online" : "Da sua última partida online"} onFechar={() => { setVistosNoPainel((v) => [...v, ...itensDoPainel]); xpDepois.fechar(); }} />
+        {vitrinePainel.painel && (
+          <SubidaDeNivel r={vitrinePainel.painel} origem={ehDeTorneio(vitrinePainel.painel) ? "Do seu último torneio online" : "Da sua última partida online"} onFechar={vitrinePainel.fecharPainel} />
         )}
         {DemoDoXp && demoXp && (
           <Suspense fallback={null}><DemoDoXp onFechar={() => setDemoXp(false)} /></Suspense>

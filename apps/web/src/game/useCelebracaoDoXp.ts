@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { marcarCelebrados } from "../auth/cosmeticos.js";
 import type { ProgressoDoJogador, LeitorDeProgresso } from "../auth/progresso.js";
 import {
-  desbloqueiosDaSubida, partidasPendentes, reservarCelebracaoComTrava, resultadoDaPartida, resultadoDoTorneio, subiuDeNivel,
+  desbloqueiosDaSubida, liberarCelebracao, partidasPendentes, reservarCelebracaoComTrava, resultadoDaPartida, resultadoDoTorneio, subiuDeNivel,
   torneiosPendentes, type FilaDePendentes, type ResultadoDoXp,
 } from "./celebracaoDoXp.js";
 import { buscarXpDaPartida, creditoResolvido, leitorComoDePartida, type FaseDoXp, type XpDaPartida } from "./xpDaPartida.js";
@@ -39,6 +39,10 @@ export function useCelebracaoDoXp(xp: XpDaPartida | null, matchId: string | unde
  * `resolvido`: ver `creditoResolvido`. `painelPodeAbrir`: segura o painel da subida (o pódio tem o seu
  * momento antes). Os itens só são marcados como vistos quando o painel abre DE VERDADE: quem sai antes
  * ainda os vê na vitrine da Home.
+ *
+ * SAIR ANTES DE VER (30/11/2026): se esta tela reservou a celebração mas a pessoa saiu antes de o painel da subida
+ * abrir, a reserva é DEVOLVIDA e a pendência volta: a Home celebra UMA vez. O mesmo vale se ela sair enquanto a
+ * trava do navegador ainda estava sendo obtida (a reserva chegaria depois, sem ninguém para ver).
  */
 export function useCelebracaoDoResultado(
   resultado: ResultadoDoXp | null, id: string | undefined, fase: FaseDoXp, fila: FilaDePendentes,
@@ -47,6 +51,23 @@ export function useCelebracaoDoResultado(
   const decidido = useRef<string | null>(null);
   const [animar, setAnimar] = useState(false);
   const [subidaAberta, setSubidaAberta] = useState(false);
+  const montado = useRef(true);
+  const reservado = useRef<ResultadoDoXp | null>(null); // o que ESTA tela reservou
+  const painelJaAbriu = useRef(false);
+  const daFila = useRef({ id, fila });
+  daFila.current = { id, fila };
+
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+      const r = reservado.current;
+      if (r && subiuDeNivel(r) && !painelJaAbriu.current) {
+        liberarCelebracao(r.conta, r.referencia);
+        if (daFila.current.id) daFila.current.fila.lembrar(daFila.current.id);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -59,7 +80,13 @@ export function useCelebracaoDoResultado(
     decidido.current = resultado.referencia;
     let vivo = true;
     void reservarCelebracaoComTrava(resultado.conta, resultado.referencia).then((minha) => {
-      if (!vivo || !minha) return;
+      if (!minha) return;
+      if (!vivo || !montado.current) { // a tela foi embora durante a trava: ninguém viu, nada é gasto
+        liberarCelebracao(resultado.conta, resultado.referencia);
+        if (daFila.current.id) daFila.current.fila.lembrar(daFila.current.id);
+        return;
+      }
+      reservado.current = resultado;
       setAnimar(true);
       if (subiuDeNivel(resultado)) setSubidaAberta(true);
     });
@@ -67,7 +94,11 @@ export function useCelebracaoDoResultado(
   }, [resultado]);
 
   const painelAberto = subidaAberta && painelPodeAbrir;
-  useEffect(() => { if (painelAberto && resultado) marcarItensDaSubida(resultado); }, [painelAberto, resultado]);
+  useEffect(() => {
+    if (!painelAberto || !resultado) return;
+    painelJaAbriu.current = true;
+    marcarItensDaSubida(resultado);
+  }, [painelAberto, resultado]);
 
   return {
     resultado,
@@ -115,13 +146,15 @@ export function useXpQueChegouDepois(
         const r = await buscarXpDaPartida(fonte, id, { cancelado: () => cancelado, esperas: [0] });
         if (cancelado) return;
         if (!r || !creditoResolvido(r)) continue; // segue pendente (sem crédito ainda, outra conta, leitura pela metade)
-        fila.esquecer(id);
         // A atribuição segue a ordem oficial: sem lançamento posterior, a subida é deste crédito; com
         // outro crédito depois, mostra-se a conta como está, sem "A → B".
         const res = montar(r, id);
-        if (res && await reservarCelebracaoComTrava(res.conta, res.referencia)) {
-          if (cancelado) return;
-          if (subiuDeNivel(res)) marcarItensDaSubida(res);
+        const minha = res ? await reservarCelebracaoComTrava(res.conta, res.referencia) : false;
+        // Saiu da Home (ou trocou de conta) durante a trava: a reserva é devolvida e a pendência NÃO é apagada.
+        if (cancelado) { if (res && minha) liberarCelebracao(res.conta, res.referencia); return; }
+        fila.esquecer(id);
+        if (res && minha) {
+          // os itens da subida só são marcados como vistos quando o painel ABRE (`useVitrineEPainelDaHome`)
           setResultado(res);
           return;
         }
