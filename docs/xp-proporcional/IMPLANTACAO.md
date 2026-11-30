@@ -1,90 +1,83 @@
-# KING — Implantação do PR #19 (mini-torneio online) e do PR #20 (XP por modalidade)
+# XP dos torneios: plano de implantação (29/11/2026)
 
-> Dois lançamentos, duas homologações, em ordem. O #20 **nunca** entra junto com o #19.
-> Cada passo 🔒 exige autorização expressa do dono, para aquele passo.
->
-> **Valores-base aprovados em 24/11/2026:** 320 / 280 / 250 / 220 / 100 / 50.
-> **Ativação:** NÃO autorizada.
+> **Nada foi aplicado, ativado ou publicado.** Cada 🔒 exige uma autorização própria do titular.
+> **Pré-requisito:** estabilização da 0.2.6 encerrada (`PUBLICACAO-0.2.6.md`, seção 5).
+> **Bases aprovadas em 24/11/2026:** 320 / 280 / 250 / 220 / 100 / 50. **Ativação: NÃO autorizada.**
+> As regras de abandono, humanos efetivos e fraude estão em `FRAUDE-E-ABANDONO.md`.
+> Durante a contingência, a publicação usa o pacote local e o backup. Não usa GitHub nem a CI.
 
-## A. PR #19 — mini-torneio online (sem XP de torneio)
-Roteiro e critérios: `C:\Users\titov\Documents\king\artifacts\release\INTEGRACAO-PR16-PR19.md` e `ETAPA-F-ROTEIRO.md`.
-- **Estado:** F1, F6 e F8 PASS. F7 parcial. F2–F5 pendentes (Blocos A, B e C do roteiro).
-- **Publicação (G1 e G2 do documento):**
-  - G1: merge do #19 com `--match-head-commit 930ba49…`;
-  - G2: `VITE_KING_TORNEIO_ONLINE=1` em Production;
-  - o servidor da VPS (20af147) já tem o torneio.
-- **No #19, torneio dá 0 XP:** a mesa de torneio não chama o crédito.
+## 1. O que entra
+| Peça | Mudança |
+|---|---|
+| **Migration** `20261124120000_xp_torneio.sql` | É a do PR #20, **revista antes de ser aplicada**. O estado real do banco é **NÃO VERIFICADO**; o checkpoint 1 confirma. Ela inclui humanos efetivos, abandono, campos exatos, impressão dos fatos e reenvio divergente. Nasce **desligada** |
+| **Servidor** | Integra o PR #20 à 0.2.6. Passa a guardar a participação de cada assento, envia todas as contas humanas e inclui a fila de torneios na proteção das contas excluídas. Com a política ligada, `TORNEIO_VOCE` leva `torneioId` (opcional, protocolo 3) |
+| **Web** | Lê o próprio crédito e mostra o ganho, a barra, os níveis e os itens no pódio. Quem saiu antes vê **uma vez** na Home. Sem `torneioId`, não faz consulta |
 
-## B. PR #20 — XP por modalidade (depois do #19 estável por ≥ 24 h)
-Base do #20 = branch do #19. Depois do merge do #19, rebasear ou mesclar a main no #20 e rodar a CI de novo.
+## 2. Chaves
+| Chave | Padrão | Efeito |
+|---|---|---|
+| `POLITICA_PROVISORIA.aprovada` (código) | `false` | Sem ela, o servidor nunca envia crédito nem `torneioId` |
+| `KING_XP_PROPORCIONAL=1` (servidor) | ausente | 2ª chave, também necessária |
+| `king_private.politica_xp.torneio_ativo` (banco) | `false` | 3ª chave. Sem ela, o banco recusa (55000), e o crédito fica na fila |
+| `KING_TORNEIO_UM_HUMANO=1` (servidor) e `VITE_KING_TORNEIO_UM_HUMANO=1` (web) | ausentes | Começar com 1 humano: **decisão separada**. Só depois do passo 9 |
+| XP individual (`individualValidado`) | `false` | Outra frente. **Não ligar** |
 
-| # | Passo | Quem | Evidência / GO | Volta |
-|---|---|---|---|---|
-| B1 🔒 | Merge do #20 na main (tudo desligado) | dono autoriza | CI verde, incluindo o job "XP de torneio — PostgreSQL real" | revert do merge |
-| B2 🔒 | Deploy do servidor do #20 na VPS (`deploy-vps.sh <sha>`) | dono | portões do script; o log NÃO mostra crédito de torneio (política desligada) | script volta sozinho |
-| B3 🔒 | Banco: rodar `supabase/rollout/xp-torneio-checkpoint-1-antes.sql` | dono, SQL Editor | VEREDITO = true | — (só leitura) |
-| B4 🔒 | Banco: colar `supabase/rollout/xp-torneio-aplicar.sql` (uma transação, com conferências) | dono | `NOTICE xp-torneio: aplicado e conferido (política DESLIGADA)` | `supabase/rollback/20261124120000_xp_torneio_rollback.sql` |
-| B5 | Banco: `xp-torneio-checkpoint-3-depois.sql` | dono | VEREDITO = true | — |
-| B6 🔒 | Código: `POLITICA_PROVISORIA.aprovada = true` (commit, CI, deploy) | dono autoriza | CI verde; ainda sem crédito (faltam 2 chaves) | revert |
-| B7 🔒 | Servidor: `KING_XP_PROPORCIONAL=1` no ambiente do PM2 e restart em horário sem partidas | dono | log sem erro | tirar a variável e reiniciar |
-| B8 🔒 | Banco: `xp-torneio-ativar.sql` (3ª chave) | dono | `torneio_ativo = true` | `xp-torneio-desativar.sql` (efeito imediato) |
-| B9 | 1 torneio real com 2 contas e a auditoria | dono | `xp-torneio-auditoria.sql`: nenhum `alerta = true`; XP do campeão conforme a tabela | B8 ← desativar |
+## 3. Ordem e portões
+| # | Passo | GO | NO-GO / como voltar |
+|---|---|---|---|
+| 0 | Decisões 1 a 4 da seção 6 e estabilização encerrada | Registradas por escrito | Parar |
+| 1 🔒 | **Backup do banco** e `xp-torneio-checkpoint-1-antes.sql` (só leitura) | Backup confirmado e VEREDITO = true | Qualquer `false`: não aplicar |
+| 2 🔒 | **Migration:** colar uma vez `xp-torneio-aplicar.sql` (uma transação). Depois, `xp-torneio-checkpoint-3-depois.sql` | `NOTICE … política DESLIGADA` e VEREDITO = true | Uma falha desfaz tudo. Depois de aplicada: `20261124120000_xp_torneio_rollback.sql` |
+| 3 | Conferir uma partida **tradicional** legítima | XP, sequência e saldo corretos | Rollback do passo 2 |
+| 4 🔒 | **Servidor**, com a política **desligada** (kit próprio para esta versão, nos moldes do 0.2.4: sem conexões por 150 s, backup e teste) | Versão certa, 4005/4003, sem erro grave e sem crédito de torneio no log | Voltar a `f4c95f4` pelo kit novo. Os arquivos de torneio funcionam nos **dois sentidos** (testado em 4 etapas, só com 2 humanos) |
+| 5 🔒 | **Web** protegida (`--skip-domain`, sem depender do Git), homologação e promote | Torneio sem XP e **nenhuma** consulta de torneio; saves e partidas como antes | Seguir o plano de rollback da versão publicada |
+| 6 | 24 h sem regressão | Critérios da seção 5 | Voltar o servidor ou a web |
+| 6b 🔒 | **Sementes das partidas e dos torneios corrigidas**, testadas e no ar (decisão 4) | As cartas deixam de depender de uma semente de 32 bits; partidas e torneios salvos continuam abrindo | **Sem isso, não ativar** (recomendação) |
+| 7 🔒 | **Código:** `aprovada = true` em um commit próprio, seguido de novo pacote, testes e implantação. Ainda faltam duas chaves | Nenhum crédito enviado | Voltar ao servidor do passo 4 |
+| 8 🔒 | **Ativar, com auditoria limpa:** primeiro `xp-torneio-ativar.sql`. Depois, `KING_XP_PROPORCIONAL=1` e reinício **sem partidas em andamento** | `torneio_ativo = true`, variável presente e sem erro no log | Desligar (seção 4) |
+| 9 🔒 | **Primeiro crédito real:** torneio legítimo com 2 pessoas | Valores da tabela, um lançamento por conta, auditoria sem alerta e celebração única | Desligar (seção 4) e investigar |
 
-**Torneio com 1 humano (D2):** é decisão separada.
-- Liga com `KING_TORNEIO_UM_HUMANO=1` (servidor) e `VITE_KING_TORNEIO_UM_HUMANO=1` (web).
-- Só depois do B9 e com nova autorização.
+**Por que o banco liga antes do servidor no passo 8?** Se o servidor ligasse primeiro, os créditos ficariam na fila até o banco ser ligado. Isso não causa perda, mas mistura o teste com uma recuperação. Com o banco ligado e o servidor desligado, nenhum crédito é enviado.
 
-## C. Monitoramento (primeiras semanas)
-- **Banco, diário:** `supabase/rollout/xp-torneio-auditoria.sql` (só leitura; não mostra e-mail nem id).
-- **Fila do servidor (VPS, só leitura):**
+**Compatibilidade:** a web nova com o servidor atual não mostra XP de torneio. Se a web antiga estiver aberta quando a política for ligada, o crédito entra normalmente, mas sem celebração.
+
+## 4. Desligar e voltar
+1. **Parar novos créditos na hora:** `xp-torneio-desativar.sql`. Os próximos ficam **guardados na fila do servidor**, e o XP já ganho não muda. **Religar depois processa essa fila.** Antes disso, o titular precisa decidir o que fazer com ela.
+2. **Parar no servidor:** remover `KING_XP_PROPORCIONAL` e reiniciar sem partidas em andamento. Sem ela, nenhum crédito novo entra na fila. Os que já estavam **continuam sendo tentados** (no início, na reconexão e na limpeza de contas excluídas); por isso, desligar também o banco (item 1).
+3. **Rollback do banco:** primeiro, voltar ou desligar o servidor.
+   - **Sem créditos:** volta ao esquema anterior.
+   - **Com créditos:** preserva tudo, desliga a política e impede o servidor de creditar.
+4. **Rollback do servidor para `f4c95f4`:** desligar a política antes. O `f4c95f4` não lê a fila de torneios, então os créditos guardados ficam parados até a versão nova voltar.
+   - Enquanto houver essa fila, **não deixar o `f4c95f4` rodando por mais de 30 dias**. Ele não protege as contas dessa fila: se a lápide de uma delas sair, o banco recusa o crédito do torneio inteiro.
+   - Um torneio em andamento iniciado com **1 humano** (chave separada) não é aceito pelo `f4c95f4`. Antes de voltar, esperar esses torneios terminarem.
+5. **Nunca** apagar XP, editar saldos nem apagar arquivos da fila manualmente.
+
+## 5. Monitoramento depois da ativação
+- **Banco:** rodar `xp-torneio-auditoria.sql` após o 1º crédito, a cada 6 h nas primeiras 24 h e 1 vez por dia durante 14 dias.
+  - **Alerta = desligar e investigar:** saldo diferente do livro, crédito acima de 500, conta muito acima do limite diário ou reenvio divergente.
+  - **Só medir:** categoria que dependeu de quem abandonou, dupla repetida e torneios com participante não efetivo.
+- **Fila na VPS (só leitura):** a quantidade de arquivos deve voltar a **0 em até 1 h**. Conferir também o log. O caminho abaixo vem do plano do PR #20; confirmar antes o `KING_PROGRESS_OUTBOX_DIR` real, sem exibir outros valores.
   ```
   ls /var/lib/king/progresso-outbox/torneios/*.json 2>/dev/null | wc -l
-  pm2 logs king-server --lines 300 --nostream | grep -E "crédito do torneio|crédito de torneio|outbox de torneios" | tail -20
+  pm2 logs king-server --lines 300 --nostream 2>/dev/null | grep -E "crédito do torneio|crédito de torneio|outbox de torneios|fila de torneios|expurgo das lápides adiado" | tail -20
   ```
-  - **GO:** 0 pendências estáveis.
-  - Pendência que não cai em 1 h → olhar o log. Com a política desligada no banco, o crédito é recusado (55000) e fica na fila. Isso é esperado durante uma desativação e é reenviado sozinho no boot e na reconexão.
-- **Alarmes:** saldo divergente, lançamento acima de 500, conta acima do anti-farm (ver a auditoria).
+- **Jogo:** partida tradicional, sequência e reinícios do PM2 como antes. Também conferir relatos de XP ausente, repetido ou celebrado mais de uma vez.
+- **Desligar na hora:** XP duplicado, saldo divergente, valor fora da tabela, erro repetido de crédito ou qualquer falha na partida tradicional.
 
-## D. Desligar e voltar
-- **Emergência (reversível, nada se perde):** `xp-torneio-desativar.sql`. O próximo crédito é recusado; o XP já ganho fica.
-- **Rollback (`supabase/rollback/20261124120000_xp_torneio_rollback.sql`):**
-  - sem nenhum crédito de torneio → volta ao esquema exato da v2;
-  - com créditos → **nada é apagado** (XP legítimo): desliga e revoga a porta do servidor.
-  - Rodar duas vezes é inofensivo.
-- **Servidor:** tirar `KING_XP_PROPORCIONAL` (ou `aprovada=false`) → nenhum crédito sai. Pendências ficam no disco, inofensivas.
+## 6. Decisões do titular
+1. **Regra 4:** recomendo a opção **A** (conta para a categoria) e medir. As alternativas estão em `FRAUDE-E-ABANDONO.md`, seção 3.
+2. **Limite diário:** manter as duas faixas aprovadas, que permitem até **5 torneios cheios por dia** (3 com 2+ humanos e 2 com 1), ou escolher a opção E. Recomendo manter na primeira ativação.
+3. **Quando todos os que disputam abandonam:** hoje, o torneio é interrompido e ninguém recebe XP, nem quem foi eliminado corretamente. Recomendo aceitar na primeira ativação e medir. Mudar isso altera a regra do torneio.
+4. **Sementes (segurança, antes de ativar):** hoje, as cartas de cada partida saem de uma semente de **32 bits**. Nas mesas comuns, ela vem de `Math.random()`. Nos torneios, a semente das mesas vem de outra de 32 bits. Quem testar todas as sementes no próprio computador pode descobri-la pelas cartas recebidas e **prever as outras mãos**. **CONFIRMADO:** o tamanho das sementes, pela leitura do código, e o método, numa janela pequena de sementes no protótipo. **INFERÊNCIA:** a busca completa, que não foi executada. O problema já existia e **não vem desta candidata**; nada foi testado em produção. O XP de até 480 aumenta o incentivo para trapacear. **Recomendo corrigir antes de ativar**, em rodada própria. A correção muda o motor e exige cuidado com torneios em andamento e com o rollback.
+5. **XP individual:** decisão separada, com base no relatório do protótipo. Também depende da correção das sementes.
 
-## E. Provas (PostgreSQL 17 real, descartável — `npm run test:xp-torneio-sql`, também na CI)
-- **T01–T19:** migração, v2 intacta, fail-safe, ordem, anti-farm por dia de Brasília, concorrência, permissões, RLS, conta excluída ou inexistente, a porta do servidor.
-- **T20–T24 (o pacote):**
-  - checkpoint 1 GO no banco de hoje e NO-GO com o torneio já aplicado;
-  - aplicar por papel sem superusuário, com as conferências, e o checkpoint 3 GO;
-  - colar duas vezes é recusado sem estrago;
-  - ativar e desativar;
-  - a auditoria detecta divergência plantada;
-  - o rollback é inofensivo no banco de hoje e não perde XP com créditos.
+**Já definido:** a D6 fica fora da primeira ativação.
 
-## F. XP do jogo individual — plano técnico (DESATIVADO até validação pelo servidor)
-Hoje o jogo individual roda **no aparelho**: o servidor não vê as jogadas, então não há resultado confiável para pagar XP. A base 50 está prevista, mas `individualValidado = false`.
+## 7. Provas (só locais)
+- **PostgreSQL 17 descartável:** `npm run build:server && npm run test:xp-torneio-sql` (T01 a T36). O T33 compara o TypeScript com o banco, e o T36 compara a fórmula de níveis usada pela web.
+- **Rollout:** `node scripts/montar-rollout-xp-torneio.mjs --conferir`.
+- **Servidor:** `src/torneio/xpDoTorneio.test.ts`, `src/progresso/*orneio*.test.ts`, `src/progresso/politicaDeXp*.test.ts` e as salas reais em `src/rooms/torneio.test.ts`.
+- **Web e navegador:** `src/torneio/online/xpDoTorneio.test.tsx` e `npm run build:server && npm run test:e2e:xp-torneio --workspace apps/web`.
+- **Fato sintético do E2E:** ninguém joga pela interface, então o teste marca a participação antes de enviar ao banco. A participação real é testada nas salas do servidor.
 
-Caminho seguro, em ordem:
-1. **Partida individual no servidor:** uma KingRoom "solo" (1 humano + 3 bots, do mesmo motor). Sem novo motor: a KingRoom já aceita bots, e a mesa de torneio com 1 humano já roda assim.
-   - O cliente só manda jogadas; o servidor decide resultado, participação (≥ 60% das próprias jogadas) e fim.
-2. **Conta obrigatória:** só identidade permanente (Supabase), como na tradicional.
-3. **Crédito:** reaproveitar a v2 com `humanos = 1`. Isso exige migration: hoje `partidas` só aceita 2–4 humanos.
-   - Alternativa: uma porta própria `creditar_individual_v1` com motivo `individual_concluido` e teto de 75.
-   - Mesmos princípios: o banco calcula, idempotência por partida, anti-farm diário (÷4).
-4. **Anti-farm específico:**
-   - limite diário menor que a tradicional;
-   - duração mínima da partida;
-   - rejeitar partidas abortadas ou com abandono.
-5. **Ligar:**
-   - `individualValidado = true` só depois de 1–4 provadas em PostgreSQL real e em sala real;
-   - a ordem 5 > 6 já é garantida por `violacoesDaOrdem()` (individual com base 50 < tradicional com base 100).
-6. **Custo:** carga no servidor (uma sala por partida individual), a medir antes, na VPS.
-
-Até lá: o jogo individual continua 100% local e com zero XP. É o que vale hoje.
-
-## G. Decisão pendente D6 — XP de torneio e a SEQUÊNCIA diária
-- **Hoje:** a sequência (dias seguidos jogando online) só conta lançamentos com motivo `partida_concluida`. O XP de torneio entra com `torneio_concluido`, então **não mantém a sequência**.
-- **O que isso garante:** é seguro e coerente com o discriminador atual (teste S19 de `scripts/testar-progresso-sql.mjs`, revisado no S18).
-- **Se o dono quiser que torneio conte para a sequência:** é uma mudança da migration da sequência, com teste próprio, numa rodada separada. Não fazer junto com a ativação.
+Resultados, pacote, SHA-256 e backup: `HANDOFF-XP-TORNEIOS.md`, na pasta `15-king-publicacao` da contingência.

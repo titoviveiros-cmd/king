@@ -1,5 +1,8 @@
 # KING — XP proporcional por modalidade (PR #20, desligado)
 
+> **Histórico (23–24/11/2026).** Valem hoje: `IMPLANTACAO.md` e `FRAUDE-E-ABANDONO.md` (29/11/2026). Onde este texto fala em "humanos",
+> a categoria e o limite diário usam agora os humanos **efetivos**, contados pelo banco. Os valores não mudaram.
+
 > Valores **candidatos**, com as decisões D1–D5 do dono (23/11/2026). Nada está ligado.
 > - **Produção continua como hoje:** tradicional = v2 do banco; torneio online = 0 XP; jogo individual = 0 XP.
 > - **Para ligar são precisas três chaves:**
