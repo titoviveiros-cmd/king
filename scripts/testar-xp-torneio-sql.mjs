@@ -28,6 +28,8 @@ const ANTES = [
   "supabase/migrations/20261120120000_recordes.sql",
 ].map(ler);
 const V2 = ler("supabase/migrations/20261121120000_xp_penalidade_rei.sql");
+/** Só alguns testes (ex.: KING_SO_TESTES=T10,T38), para as contraprovas; sem a variável, todos. */
+const SO_TESTES = process.env.KING_SO_TESTES ? process.env.KING_SO_TESTES.split(",") : null;
 /** Prova RED: KING_MUTACAO_SQL={"de":"…","para":"…"} troca um trecho da proposta EM MEMÓRIA (o arquivo não muda). */
 const MUTACOES = process.env.KING_MUTACAO_SQL ? [JSON.parse(process.env.KING_MUTACAO_SQL)].flat() : [];
 const PROPOSTA_ORIGINAL = ler("supabase/migrations/20261124120000_xp_torneio.sql");
@@ -162,6 +164,25 @@ async function divergentes(admin) {
 }
 const xpDireto = async (admin, formato, humanos, mesas, noDiaAntes = 0) =>
   (await admin.query(XP, [formato, humanos, mesas === undefined ? null : JSON.stringify(mesas), noDiaAntes])).rows[0].xp;
+
+/**
+ * Roda `tarefas` (cada uma numa conexão própria) AO MESMO TEMPO sobre a mesma conta: a linha da conta é segurada com a
+ * MESMA trava da função até todas estarem esperando por ela; depois solta e todas disputam de verdade. Devolve os
+ * resultados e quantas estavam esperando (a prova de que a corrida existiu).
+ */
+async function simultaneos(b, contaId, tarefas) {
+  const trava = await b.supabase();
+  await trava.query("begin");
+  await trava.query("select 1 from public.progresso where player_id = $1 for update", [contaId]);
+  const todas = Promise.all(tarefas.map((t) => t()));
+  let esperando = 0;
+  for (let i = 0; i < 200 && esperando < tarefas.length; i++) {
+    esperando = Number((await b.admin.query("select count(*)::int n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()")).rows[0].n);
+    if (esperando < tarefas.length) await new Promise((r) => setTimeout(r, 50));
+  }
+  await trava.query("commit");
+  return { resultados: await todas, esperando };
+}
 
 const TESTES = [
   { id: "T01", nome: "a migration aplica inteira sobre o esquema real (até a v2) e cria o que promete", fn: async (b) => {
@@ -769,6 +790,47 @@ TESTES.push(
     afirmar(r.every((x) => x.alerta === false), "é medida, não alarme");
     afirmar(!JSON.stringify(r).includes(a) && !JSON.stringify(r).includes(c), "nenhuma conta na auditoria");
   } },
+  { id: "T38", nome: "FRONTEIRA do limite diário: torneios DISTINTOS da mesma conta creditados ao MESMO tempo em conexões diferentes — exatamente o limite e nenhum além; as duas faixas não se misturam", fn: async (b) => {
+    await b.ligar();
+    const s0 = await b.servidor();
+    const dia = "2026-03-11";
+    const cheio = async (id, h) => xpDe((await creditarTorneio(s0, await comElenco(b, [{ player_id: id, mesas: campeao(3) }], 2), { quando: noDia(dia, h) })).linhas, id);
+    const disputa = async (id, momentos) => {
+      // elencos e conexões prontos ANTES; cada disputa é um torneio diferente (id e instante próprios) com a mesma conta
+      const prontos = [];
+      for (const [h, humanos] of momentos) {
+        const contas = await comElenco(b, [{ player_id: id, mesas: campeao(3) }], humanos);
+        prontos.push({ s: await b.servidor(), contas, humanos, h });
+      }
+      // a linha da conta precisa EXISTIR para ser segurada (a função a cria no 1º crédito; aqui ela nasce antes)
+      await b.admin.query("insert into public.progresso (player_id) values ($1) on conflict (player_id) do nothing", [id]);
+      const { resultados, esperando } = await simultaneos(b, id, prontos.map(({ s, contas, humanos, h }) => async () =>
+        xpDe((await creditarTorneio(s, contas, { humanos, quando: noDia(dia, h) })).linhas, id)));
+      igual(esperando, momentos.length, "todas as conexões estavam esperando pela conta (a corrida existiu)");
+      return resultados.sort((x, y) => y - x);
+    };
+
+    // (1) NA FRONTEIRA: 2 torneios cheios já gravados (2+ humanos: limite 3), depois 3 ao mesmo tempo → exatamente UM cheio
+    const [a] = await b.jogadores(1);
+    igual([await cheio(a, 8), await cheio(a, 9)], [420, 420], "dois cheios gravados");
+    igual(await disputa(a, [[10, 2], [11, 2], [12, 2]]), [420, 105, 105], "o 3º cheio e os outros dois reduzidos (÷4)");
+    igual(await total(b.admin, a), 420 * 3 + 105 * 2, "saldo = soma do livro");
+
+    // (2) DO ZERO: 4 torneios ao mesmo tempo → 3 cheios e 1 reduzido (nenhum a mais, nenhum a menos)
+    const [d] = await b.jogadores(1);
+    igual(await disputa(d, [[8, 2], [9, 2], [10, 2], [11, 2]]), [420, 420, 420, 105], "limite de 3 respeitado sob corrida");
+    igual(await total(b.admin, d), 420 * 3 + 105, "saldo");
+
+    // (3) FAIXA DE 1 HUMANO (limite 2): 3 ao mesmo tempo → 2 cheios e 1 reduzido
+    const [u] = await b.jogadores(1);
+    igual(await disputa(u, [[8, 1], [9, 1], [10, 1]]), [330, 330, 82], "limite de 2 da faixa de 1 humano sob corrida");
+
+    // (4) as faixas NÃO se misturam, nem sob corrida: 2 de 1 humano + 2 de 2+ ao mesmo tempo → os 4 cheios
+    const [e] = await b.jogadores(1);
+    igual(await disputa(e, [[8, 1], [9, 1], [10, 2], [11, 2]]), [420, 420, 330, 330], "faixas independentes");
+
+    igual(await divergentes(b.admin), 0, "livro íntegro");
+  } },
 );
 
 let pgEmbutido = null, dir = "", falhou = false;
@@ -792,6 +854,7 @@ async function main() {
   await criarModelo("modelo_v2", { proposta: false });
   console.log("modelos: 'modelo' (bootstrap + 6 migrações + v2 + XP de torneio, por supa_postgres) e 'modelo_v2' (o banco de hoje)");
   for (const t of TESTES) {
+    if (SO_TESTES && !SO_TESTES.includes(t.id)) continue;
     const b = await banco(t.modelo ?? "modelo");
     try { await t.fn(b); console.log(`  ok  ${t.id} ${t.nome}`); } catch (e) { falhou = true; console.error(`  XX  ${t.id} ${t.nome}\n      ${e.message}`); }
     finally { await b.fechar(); }
@@ -803,5 +866,6 @@ finally {
   if (pgEmbutido) await pgEmbutido.stop().catch(() => {});
   if (dir) rmSync(dir, { recursive: true, force: true });
 }
-console.log(falhou ? "\nRESULTADO: FAIL" : `\nRESULTADO: PASS (${TESTES.length}/${TESTES.length})`);
+const rodados = SO_TESTES ? TESTES.filter((t) => SO_TESTES.includes(t.id)).length : TESTES.length;
+console.log(falhou ? "\nRESULTADO: FAIL" : `\nRESULTADO: PASS (${rodados}/${rodados})`);
 process.exit(falhou ? 1 : 0);
