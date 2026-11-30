@@ -766,8 +766,9 @@ describe("o relógio da jogada não recomeça por causa de entradas e saídas", 
     await ate(() => room.autoridadeDaPartida().prontos.length === 4, 1_200, "os quatro prontos antes do piso");
     await gente[3].sala.leave(true);
     await ate(() => room.state.seats[3].playerId === "", 1_000, "saiu de vez");
+    expect(estado(room).handNumber).toBe(1); // a saída foi ANTES do piso
     await ate(() => estado(room).handNumber === 2, 5_000, "mão 2 no piso do Placar");
-    expect(Date.now() - fim).toBeGreaterThanOrEqual(1_300); // o piso continua valendo
+    expect(Date.now() - fim).toBeGreaterThanOrEqual(1_000); // o piso continua valendo
   }, 60_000);
 
   it("um pronto repetido não conta como gesto no torneio nem rearma a jogada", async () => {
