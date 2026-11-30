@@ -56,6 +56,8 @@ export function useCelebracaoDoResultado(
   const painelJaAbriu = useRef(false);
   const daFila = useRef({ id, fila });
   daFila.current = { id, fila };
+  const naTela = useRef<ResultadoDoXp | null>(null); // o lançamento que a tela mostra AGORA
+  naTela.current = resultado;
 
   useEffect(() => {
     montado.current = true;
@@ -78,10 +80,12 @@ export function useCelebracaoDoResultado(
   useEffect(() => {
     if (!resultado || decidido.current === resultado.referencia) return;
     decidido.current = resultado.referencia;
-    let vivo = true;
     void reservarCelebracaoComTrava(resultado.conta, resultado.referencia).then((minha) => {
       if (!minha) return;
-      if (!vivo || !montado.current) { // a tela foi embora durante a trava: ninguém viu, nada é gasto
+      // A tela foi embora, ou passou a mostrar outro lançamento ou conta, durante a trava: ninguém viu,
+      // nada é gasto. Reler o MESMO lançamento só troca o objeto, e a celebração continua valendo.
+      const agora = naTela.current;
+      if (!montado.current || agora?.referencia !== resultado.referencia || agora.conta !== resultado.conta) {
         liberarCelebracao(resultado.conta, resultado.referencia);
         if (daFila.current.id) daFila.current.fila.lembrar(daFila.current.id);
         return;
@@ -90,7 +94,6 @@ export function useCelebracaoDoResultado(
       setAnimar(true);
       if (subiuDeNivel(resultado)) setSubidaAberta(true);
     });
-    return () => { vivo = false; };
   }, [resultado]);
 
   const painelAberto = subidaAberta && painelPodeAbrir;

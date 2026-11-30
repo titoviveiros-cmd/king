@@ -12,7 +12,8 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { desbloqueiosDaSubida, jaCelebrado, torneiosPendentes } from "./celebracaoDoXp.js";
 import { paraCelebrar } from "../auth/cosmeticos.js";
-import { useXpQueChegouDepois } from "./useCelebracaoDoXp.js";
+import type { ResultadoDoXp } from "./celebracaoDoXp.js";
+import { useCelebracaoDoResultado, useXpQueChegouDepois } from "./useCelebracaoDoXp.js";
 import { PAUSA_DO_PODIO_MS, useXpNoPodio } from "../torneio/online/useXpDoTorneio.js";
 import { criarMundo, criarTravas, type MundoDoXp } from "./mundoDoXpDeTeste.js";
 import { montarHook, prepararAmbienteDeHook, type HookMontado } from "./rodarHook.js";
@@ -163,6 +164,51 @@ describe("1. SAIR DO PÓDIO ANTES DA PAUSA DE 4 s", () => {
     const h = await home(mundo.progressoDe(A));
     await passar(10);
     expect(h.atual.resultado).toMatchObject({ referencia: REF_T });
+  });
+});
+
+describe("1b. O RESULTADO É RELIDO ENQUANTO A TRAVA NÃO SAI", () => {
+  const tela = (r: ResultadoDoXp | null) => montar(
+    (p: { r: ResultadoDoXp | null }) => useCelebracaoDoResultado(p.r, T, "confirmado", torneiosPendentes, true), { r });
+  async function resultadoDeA(): Promise<ResultadoDoXp> {
+    torneioDeA();
+    const p = await podio();
+    await passar(10);
+    const r = p.atual.resultado!;
+    await p.desmontar();
+    localStorage.removeItem("king:xp:celebrados"); // começa sem nenhuma reserva
+    return r;
+  }
+  async function comTravaPendente(r: ResultadoDoXp, depois: ResultadoDoXp | null) {
+    let liberar = () => {};
+    travas.registro.atraso = new Promise<void>((ok) => { liberar = ok; });
+    const t = await tela(r);
+    await passar(10);
+    expect(t.atual.animar).toBe(false);
+    await t.atualizar({ r: depois });
+    liberar();
+    await passar(10);
+    travas.registro.atraso = null;
+    return t;
+  }
+
+  it("o mesmo lançamento em outro objeto: a celebração continua nesta tela, e a reserva fica", async () => {
+    const r = await resultadoDeA();
+    const t = await comTravaPendente(r, { ...r });
+    expect(t.atual).toMatchObject({ animar: true, subidaAberta: true });
+    expect(jaCelebrado(A, REF_T)).toBe(true);
+  });
+
+  it("outra conta, ou nenhum resultado: nada anima, e a reserva é devolvida", async () => {
+    const r = await resultadoDeA();
+    for (const depois of [{ ...r, conta: B }, null]) {
+      const t = await comTravaPendente(r, depois);
+      expect(t.atual.subidaAberta).toBe(false);
+      expect(jaCelebrado(A, REF_T)).toBe(false);
+      expect(torneiosPendentes.listar()).toContain(T);
+      await t.desmontar();
+      localStorage.removeItem("king:xp:celebrados");
+    }
   });
 });
 
