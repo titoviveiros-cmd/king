@@ -15,15 +15,18 @@
 | **Partidas no aparelho** | Sem mudança: mesma semente, mesmas cartas, mesmos saves |
 
 ## Mudança de comportamento
-Uma mesa de torneio **reaberta** (a sala caiu ou o servidor reiniciou) agora recomeça com **cartas novas**, independentes das anteriores. O limite de tentativas continua igual. Os gestos e entradas de um cliente não derrubam a sala nem o servidor (seção abaixo).
+Uma mesa de torneio **reaberta** (a sala caiu ou o servidor reiniciou) agora recomeça com **cartas novas**, independentes das anteriores. O limite de tentativas continua igual. A proteção contra erros provocados por um cliente está na seção abaixo.
 
 ## Robustez das salas
-- **Erros contidos:** um erro inesperado em gesto, entrada ou temporizador fica na sala (`rooms/contencao.ts`). O log mostra só o nome do erro e do método, com limite por minuto. Pedido inválido não dá nova tentativa nem desfaz a mesa.
+- **Erros contidos:** um erro inesperado em gesto, entrada ou temporizador fica na sala. Na leitura de uma mensagem, fecha só aquela conexão (`rooms/contencao.ts`). Pedido inválido não dá nova tentativa nem desfaz a mesa. Se uma publicação falhar no meio, a sala envia o estado de novo e rearma o relógio.
+- **Logs:** os de `contencao.ts` mostram só o nome do erro e do método, com limite por minuto. O Colyseus também registra alguns erros por conta própria, **sem esse limite**. O teto de 120 mensagens por segundo e por conexão reduz o volume. **Nunca ligar `DEBUG` em produção.**
+- **Mensagem desconhecida:** nas salas comuns, a conexão é fechada, como antes, mas sem devolver nada do que chegou. O torneio responde com um texto fixo.
 - **`actionId`:** precisa ser um texto de até 64 caracteres. Qualquer outro valor é recusado e não é devolvido.
-- **Ações automáticas:** têm uma assinatura do servidor, separada dos ids que os jogadores escolhem.
+- **Ações automáticas:** têm uma assinatura do servidor, separada dos ids que os jogadores escolhem. Cada pronto automático é uma ação nova.
+- **Assento vago (muda o comportamento de salas comuns):** quem sai de vez continua liberando o lugar. Antes, a partida podia parar quando chegasse a vez dele. Agora, o servidor joga e pede a próxima mão por esse lugar, com as mesmas regras de um jogador ausente, **até alguém sentar**. Quem senta recebe o prazo cheio. Participação, XP e elenco não mudam.
+- **Mesas de torneio que não abriram:** a ronda tenta abrir de novo.
 - **Um assento por mão:** numa sala comum, quem já viu as cartas de um assento não senta em outro na mesma mão. Volta para o seu ou espera a próxima. Isso vale por conta, e não impede alguém de usar outra conta.
 - **Credencial antiga:** depois que a conta entra por outro aparelho, a conexão antiga é fechada e não recebe visões.
-- **Fora desta mudança:** sair de vez de uma sala comum continua liberando o assento para outra pessoa (regra atual).
 
 ## Torneios em andamento e rollback
 - O formato do arquivo não muda. Os dois servidores leem os arquivos um do outro em todas as fases.

@@ -30,7 +30,7 @@ import { ArraySchema, schema } from "@colyseus/schema";
 import { TOTAL_HANDS, fatosDoEstado, rankings, type Seat } from "@king/engine";
 import { retirarMesa, type ConfigDaMesaDoTorneio } from "../torneio/mesasDoTorneio.js";
 import { AutoridadeDaPartida, actionIdValido, type Resultado } from "../match/autoridade.js";
-import { registrarErroContido } from "./contencao.js";
+import { protegerEntrada, registrarErroContido } from "./contencao.js";
 import { TEMPOS } from "../match/tempos.js";
 import {
   espelhoVazio, pausaDaLeitura, publicarNoEspelho, respiroDaLeitura, saltarEspelho, type EspelhoDaFila,
@@ -301,6 +301,14 @@ export class KingRoom extends Room<{
   #ultimaVisao = new Map<string, { seat: Seat; mao: number }>();
   /** Erros seguidos da própria sala (distribuição ou relógio). Uma publicação bem-sucedida zera. */
   #errosSeguidos = 0;
+  /** A nova tentativa agendada: uma por vez. Enquanto existe, ninguém tenta por fora nem conta outro erro. */
+  #novaTentativa: { clear(): void } | null = null;
+  /** A última versão que chegou inteira aos jogadores. Atrás da autoridade = uma publicação falhou no meio. */
+  #versaoPublicada = 0;
+  /** Assentos que ficaram VAGOS com a partida em curso e já deixaram um prazo vencer (ver `#assistido`). */
+  #vagosAssistidos = new Set<Seat>();
+  /** Numera os prontos automáticos: cada um é uma ação nova, mesmo depois de a pessoa desfazer o anterior. */
+  #prontosAutomaticos = 0;
   /** Sala sem nenhuma conexão viva: se ninguém voltar, ela morre. */
   #timerOrfa: { clear(): void } | null = null;
 
@@ -374,6 +382,7 @@ export class KingRoom extends Room<{
   }
 
   onCreate(options?: { mesaDoTorneio?: unknown }): void {
+    protegerEntrada(this, "mesa");
     // MESA DE TORNEIO: só com bilhete válido do coordenador. Pedido com a chave e sem bilhete bom
     // é recusado ANTES de reservar código ou criar estado — a sala não vira mesa nem sala comum.
     if (options && typeof options === "object" && "mesaDoTorneio" in options) {
@@ -477,6 +486,10 @@ export class KingRoom extends Room<{
     // Todo handler segue o MESMO roteiro: o assento sai da SESSÃO (nunca do payload), a
     // autoridade valida e aplica pelo motor, e o resultado vira ou fan-out de visões
     // individuais, ou uma recusa endereçada a quem tentou.
+
+    // Mensagem que esta sala não conhece: a conexão é fechada, como sempre foi, mas SEM motivo. Nada do
+    // que chegou é devolvido.
+    this.onMessage("*", (client: ClienteDoKing) => client.leave(CloseCode.WITH_ERROR));
 
     this.onMessage("CLIENT_PLAY_CARD", (client: ClienteDoKing, msg: JogarCarta) => {
       const dados = client.userData;
@@ -787,7 +800,7 @@ export class KingRoom extends Room<{
    */
   #iniciarMesaDoTorneio(prazoEsgotado: boolean): void {
     const cfg = this.#torneio;
-    if (!cfg || this.state.status !== "lobby") return;
+    if (!cfg || this.state.status !== "lobby" || this.#novaTentativa) return;
     const humanos = this.state.seats.filter((a) => !a.bot);
     if (!prazoEsgotado && humanos.some((a) => !a.connected)) return;
     this.#timerDeChegada?.clear();
@@ -870,7 +883,7 @@ export class KingRoom extends Room<{
 
   #iniciarSePronto(): void {
     if (this.#torneio) return this.#iniciarMesaDoTorneio(false);
-    if (this.state.status !== "lobby") return;
+    if (this.state.status !== "lobby" || this.#novaTentativa) return;
     if (this.state.seats.some((a) => a.playerId === ASSENTO_VAZIO)) return;
     if (this.#humanos() < MIN_HUMANOS) return;
     if (this.state.seats.some((a) => !a.bot && !a.ready)) return;
@@ -905,11 +918,13 @@ export class KingRoom extends Room<{
   /**
    * O servidor decide por este assento AGORA?
    *
-   * Dois casos, com naturezas diferentes e o mesmo tratamento no relógio:
+   * Três casos, com naturezas diferentes e o mesmo tratamento no relógio:
    *   • BOT — decide sempre, por definição;
-   *   • humano ausente em assistência contínua — decide enquanto ele não voltar.
+   *   • humano ausente em assistência contínua — decide enquanto ele não voltar;
+   *   • assento VAGO (o dono saiu de vez de uma sala comum) — decide a partir do 1º prazo vencido e até
+   *     alguém sentar nele, para quem ficou nunca ter a partida parada.
    *
-   * Nos dois, o prazo é a cortesia curta em vez do prazo humano: ninguém precisa esperar 25s
+   * Em todos, o prazo é a cortesia curta em vez do prazo humano: ninguém precisa esperar 25s
    * por quem não vai pensar. E os dois passam pelo MESMO caminho de uma jogada humana, com a
    * mesma visão redigida — não existe bot privilegiado.
    */
@@ -920,7 +935,7 @@ export class KingRoom extends Room<{
 
   #assistido(seat: Seat): boolean {
     const a = this.state.seats[seat];
-    return a.bot || (a.assisted && !a.connected);
+    return a.bot || (a.assisted && !a.connected) || (a.playerId === ASSENTO_VAZIO && this.#vagosAssistidos.has(seat));
   }
 
   /**
@@ -963,7 +978,7 @@ export class KingRoom extends Room<{
       const piso = this.#placarLiberadoEm();
       let menor = Infinity;
       for (const a of this.state.seats) {
-        if (a.playerId === ASSENTO_VAZIO || a.ready) continue;
+        if (a.ready) continue; // o assento vago também conta: pelo prazo de quem está desconectado
         const limite = a.connected ? TEMPOS.autoReadyConectado : TEMPOS.autoReadyDesconectado;
         menor = Math.min(menor, Math.max(piso, base + limite) - Date.now());
       }
@@ -1052,8 +1067,7 @@ export class KingRoom extends Room<{
 
     const seat = p.seat as Seat;
     const assento = this.state.seats[seat];
-    const playerId = assento.playerId;
-    if (!playerId) return;
+    const playerId = assento.playerId; // vazio = assento vago: o servidor joga por ele até alguém sentar
 
     const acao = "auto:" + seat + ":" + p.versao;
     let r: Resultado;
@@ -1072,15 +1086,16 @@ export class KingRoom extends Room<{
 
     // MESA DE TORNEIO: o servidor acabou de decidir POR um humano. É isso — e não a conexão — que o
     // coordenador mede como inatividade (começa aqui; um gesto dele zera). Bot não conta.
-    if (this.#torneio && !assento.bot) {
+    if (this.#torneio && !assento.bot && playerId) {
       try { this.#torneio.aoDecidirPeloHumano?.(playerId); } catch { /* o torneio não derruba a mesa */ }
     }
 
     // Assistência CONTÍNUA só quando o jogador está ausente. Um estouro isolado de quem está
     // conectado NÃO o coloca em modo bot: na próxima decisão ele recebe controle e prazo cheio.
-    if (!assento.connected) assento.assisted = true;
+    if (playerId === ASSENTO_VAZIO) this.#vagosAssistidos.add(seat);
+    else if (!assento.connected) assento.assisted = true;
 
-    difundir(this, "AUTO_ACTION", { seat, tipo: p.tipo, assistido: assento.assisted });
+    difundir(this, "AUTO_ACTION", { seat, tipo: p.tipo, assistido: this.#assistido(seat) });
     this.#publicar(p.tipo === "PLAY" ? "CARD_PLAYED" : "TRUMP_SELECTED");
   }
 
@@ -1090,12 +1105,12 @@ export class KingRoom extends Room<{
     const agora = Date.now();
     const piso = this.#placarLiberadoEm();
     for (const a of this.state.seats) {
-      if (a.playerId === ASSENTO_VAZIO || a.ready) continue;
+      if (a.ready) continue;
       const limite = a.connected ? TEMPOS.autoReadyConectado : TEMPOS.autoReadyDesconectado;
       if (agora + 1 < Math.max(piso, base + limite)) continue;
       const seat = a.seat as Seat;
       const r = this.autoridade.marcarPronto(seat, assinaturaDoServidor(a.playerId), {
-        actionId: "auto:ready:" + seat + ":" + base,
+        actionId: "auto:ready:" + seat + ":" + ++this.#prontosAutomaticos,
       });
       if (r.ok) difundir(this, "AUTO_ACTION", { seat, tipo: "READY", assistido: !a.connected });
     }
@@ -1114,6 +1129,7 @@ export class KingRoom extends Room<{
    */
   #tentarAvancar(): boolean {
     if (this.autoridade.prontos.length < 4) return false;
+    if (this.#novaTentativa) return true; // ela mesma volta a tentar
     const falta = this.#placarLiberadoEm() - Date.now();
     if (falta > 0) {
       const id = ++this.#decisaoSeq;
@@ -1146,27 +1162,36 @@ export class KingRoom extends Room<{
    */
   #tentarDeNovo(onde: string, erro: unknown, acao: () => void): void {
     registrarErroContido("mesa", erro, onde);
+    if (this.#novaTentativa) return;
     this.#errosSeguidos += 1;
     if (this.#errosSeguidos > NOVAS_TENTATIVAS.vezes) {
       void this.disconnect();
       return;
     }
-    this.clock.setTimeout(acao, NOVAS_TENTATIVAS.esperaMs);
+    this.#novaTentativa = this.clock.setTimeout(() => {
+      this.#novaTentativa = null; // antes de agir: a ação pode precisar agendar outra
+      acao();
+    }, NOVAS_TENTATIVAS.esperaMs);
+  }
+
+  /** Depois de um erro: entrega a todos o que ficou sem publicar e rearma o relógio. */
+  #retomar(): void {
+    if (!this.autoridade.iniciada) return;
+    if (this.#versaoPublicada !== this.autoridade.stateVersion) this.#publicar("RESYNC");
+    else if (this.state.status === "playing") this.#reagendar();
   }
 
   /**
    * ERRO INESPERADO, CONTIDO NESTA SALA (ver `contencao.ts`). Em gesto ou entrada de um cliente, só
-   * aquele pedido falha: quem manda pedido inválido não ganha novas tentativas nem desfaz a sala. Num
-   * temporizador, que é da sala, o relógio é rearmado, com limite.
+   * aquele pedido falha: quem manda pedido inválido não ganha novas tentativas nem desfaz a sala. Se o
+   * erro veio DEPOIS de a partida mudar (a publicação falhou no meio) ou num temporizador, que é da
+   * sala, ela se retoma sozinha, com limite.
    */
   onUncaughtException(erro: Error, metodo: string): void {
-    if (metodo !== "setTimeout" && metodo !== "setInterval") {
-      registrarErroContido("mesa", erro, metodo);
-      return;
-    }
-    this.#tentarDeNovo(metodo, erro, () => {
-      if (this.state?.status === "playing") this.#reagendar();
-    });
+    const daSala = metodo === "setTimeout" || metodo === "setInterval";
+    const semPublicar = this.autoridade.iniciada && this.#versaoPublicada !== this.autoridade.stateVersion;
+    if (daSala || semPublicar) this.#tentarDeNovo(metodo, erro, () => this.#retomar());
+    else registrarErroContido("mesa", erro, metodo);
   }
 
   /**
@@ -1320,8 +1345,12 @@ export class KingRoom extends Room<{
     }
     this.#vazasFechadas = fechadas;
     for (const c of this.clients) this.#publicarPara(c as ClienteDoKing, causa);
-    this.#reagendar();
+    // Chegou a todos: o que estava por retomar já foi. Vem ANTES do relógio, que pode precisar tentar de novo.
+    this.#versaoPublicada = this.autoridade.stateVersion;
     this.#errosSeguidos = 0;
+    this.#novaTentativa?.clear();
+    this.#novaTentativa = null;
+    this.#reagendar();
     // A mão pode ter acabado agora: os bots entram no consenso na hora, sem esperar prazo.
     if (this.#prontosDosBots()) this.#tentarAvancar();
   }
@@ -1476,7 +1505,7 @@ export class KingRoom extends Room<{
       if (dados.identidadePermanente) void this.#lerMesaDoAnfitriao(dados.playerId);
     }
 
-    const nick = options?.nick?.trim() || `Jogador ${seat + 1}`;
+    const nick = (typeof options?.nick === "string" ? options.nick.trim().slice(0, 40) : "") || `Jogador ${seat + 1}`;
     const assento = this.state.seats[seat];
     assento.playerId = dados.playerId;
     assento.nick = nick;
@@ -1498,6 +1527,7 @@ export class KingRoom extends Room<{
     const ocupado = this.#avataresEmUso(seat).includes(pedido);
     assento.avatar = ocupado ? AVATAR_PENDENTE : pedido;
     // Cosméticos começam DESLIGADOS e só acendem com a resposta do banco, depois de sentar.
+    this.#vagosAssistidos.delete(seat); // quem sentou decide com o prazo cheio
     apagarCosmeticos(assento);
     if (dados.identidadePermanente) void this.#lerCosmeticos(dados.playerId, seat);
 
@@ -1801,6 +1831,7 @@ export class KingRoom extends Room<{
     // Mesa de torneio que morre sem ter reportado (derrubada, encerrada pelo torneio): o coordenador
     // decide se reabre — do início, com cartas novas — ou se já não importa.
     this.#timerDeChegada?.clear();
+    this.#novaTentativa?.clear();
     if (this.#torneio && !this.#resultadoReportado) {
       try { this.#torneio.aoPerder(); } catch { /* o coordenador não derruba o descarte */ }
     }
