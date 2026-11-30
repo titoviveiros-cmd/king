@@ -183,7 +183,10 @@ describe("SAÍDA DEFINITIVA e AUSÊNCIA TEMPORÁRIA (sala real)", () => {
       if (seat) expect(seat.assisted).toBe(true);
     }
     // os prontos do intervalo (se houver) são do A: o torneio vai até o fim
-    const fim = Date.now() + 60_000;
+    // Cada fase com um humano na mesa leva ~29 s nestes tempos, e as cartas são aleatórias: qualquer um dos
+    // dois assentos pode ir até a final (3 fases, ~88 s medidos; o de quem saiu segue com o bot). Antes, a
+    // semente fixa eliminava os dois na 1ª fase e escondia esse caminho.
+    const fim = Date.now() + 180_000;
     while (torneio(codigo).status === "andamento" && Date.now() < fim) {
       if (torneio(codigo).intervalo) a.sala!.send("TORNEIO_PRONTO", {});
       const m = a.mesas.at(-1);
@@ -193,7 +196,7 @@ describe("SAÍDA DEFINITIVA e AUSÊNCIA TEMPORÁRIA (sala real)", () => {
     expect(torneio(codigo).status).toBe("encerrado");
     expect(torneio(codigo).campeao).not.toBeNull();
     expect(creditos).toEqual([]);
-  }, 90_000);
+  }, 210_000);
 
   it("ausentar-me: o servidor devolve o prazo DELE, o bot assume o assento, e a volta dentro do prazo funciona", async () => {
     configurarLimites({ ausenciaMaxMs: 4_000 });
