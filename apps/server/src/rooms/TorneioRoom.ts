@@ -20,7 +20,7 @@ import { CloseCode, Room, ServerError, matchMaker, type Client } from "colyseus"
 import { ArraySchema, schema } from "@colyseus/schema";
 import { partidaDeBots, type FatosDaMesa } from "@king/engine";
 import { baralhoSeguro } from "../match/baralho.js";
-import { registrarErroContido } from "./contencao.js";
+import { protegerEntrada, registrarErroContido } from "./contencao.js";
 import { IdentidadeRecusada, verificadorEmUso, type IdentidadeVerificada } from "../auth/identidade.js";
 import {
   CODIGO, PROTOCOL_VERSION,
@@ -242,6 +242,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   }
 
   onCreate(options?: Partial<OpcoesDoTorneio> & { recuperar?: unknown }): void {
+    protegerEntrada(this, "torneio");
     const recuperado = typeof options?.recuperar === "string" ? recuperacoes.get(options.recuperar) : undefined;
     if (options?.recuperar !== undefined) {
       if (!recuperado) throw new ServerError(CODIGO.TORNEIO_INVALIDO, "Torneio a recuperar desconhecido");
@@ -302,7 +303,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       if (this.#t.status === "andamento") {
         // Intervalo gravado: continua de onde estava, pelo relógio do servidor (o reinício não o renova).
         if (emIntervalo(this.#t)) this.#armarFimDoIntervalo();
-        else void this.#abrirMesas();
+        else this.#abrirPendentes();
       } else if (this.#t.status === "encerrado" || this.#t.status === "interrompido") {
         // A chave final fica visível só pelo que resta da retenção.
         this.#encerrando = true;
@@ -553,7 +554,15 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     }
     this.#mudou();
     for (const c of this.#conexoes.values()) this.#contarQuemE(c);
-    void this.#abrirMesas();
+    this.#abrirPendentes();
+  }
+
+  /**
+   * Abre as mesas pendentes, sem deixar erro escapar. O que não abrir continua pendente, e a ronda
+   * tenta de novo: o torneio não para nem derruba o servidor.
+   */
+  #abrirPendentes(): void {
+    this.#abrirMesas().catch((e) => { registrarErroContido("torneio", e, "abertura das mesas"); });
   }
 
   /** Abre todas as mesas pendentes da fase atual: KingRoom para as com humano, motor para as de bots. */
@@ -563,8 +572,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       const chave = randomUUID();
       if (!abrirMesa(this.#t, m.id, chave, Date.now())) continue;
       this.#salvar();
-      if (temHumano(this.#t, m)) void this.#abrirSala(m, chave);
-      else void this.#simular(m, chave);
+      const abertura = temHumano(this.#t, m) ? this.#abrirSala(m, chave) : this.#simular(m, chave);
+      abertura.catch((e) => { registrarErroContido("torneio", e, "mesa"); });
     }
     this.#refletir();
   }
@@ -628,12 +637,13 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
         await esperar();
         if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) return;
       }
+      this.#registrar(m.id, chave, `motor:${chave}`, fatos);
     } catch (e) {
-      // A simulação falhou: conta como mesa perdida, que tem limite de tentativas. Nada é inventado.
+      // A simulação falhou: conta como mesa perdida, que tem limite de tentativas. Nada é inventado. Se o
+      // resultado já tinha entrado, `perderMesa` o ignora, e a ronda abre o que faltar.
       registrarErroContido("torneio", e, "mesa de bots");
-      return this.#mesaPerdida(m.id, chave);
+      this.#mesaPerdida(m.id, chave);
     }
-    this.#registrar(m.id, chave, `motor:${chave}`, fatos);
   }
 
   /** ERRO INESPERADO, CONTIDO NESTA SALA (ver `contencao.ts`): o torneio e as outras salas seguem. */
@@ -701,7 +711,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#timerDoIntervalo?.clear();
     this.#timerDoIntervalo = null;
     this.#mudou();
-    void this.#abrirMesas();
+    this.#abrirPendentes();
   }
 
   #mandarIntervalo(c: ClienteDoTorneio): void {
@@ -736,7 +746,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     if (r.avancou) {
       for (const c of this.#conexoes.values()) this.#contarQuemE(c);
       if (emIntervalo(this.#t)) this.#armarFimDoIntervalo();
-      else void this.#abrirMesas();
+      else this.#abrirPendentes();
     }
   }
 
@@ -751,7 +761,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#mudou();
     if (r === "interrompido") return this.#aoTerminar();
     // Reabre do início, com cartas novas, depois de um respiro.
-    this.clock.setTimeout(() => { void this.#abrirMesas(); }, 1_000);
+    this.clock.setTimeout(() => this.#abrirPendentes(), 1_000);
   }
 
   /** O fim DE VERDADE desta sala: o arquivo do torneio pode ser apagado no onDispose. */
@@ -791,6 +801,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     if (this.#encerrando) return;
     if (this.#rondaDaPresenca()) return;
     this.#talvezFecharIntervalo();
+    // Mesa que deveria estar aberta e não está (um erro interrompeu a abertura): abre agora.
+    if (this.#t.status === "andamento" && !emIntervalo(this.#t) && mesasParaAbrir(this.#t).length > 0) this.#abrirPendentes();
     if (this.#t.status === "andamento") for (const c of this.#conexoes.keys()) this.#mandarPrazo(c, true);
     const eraLobby = this.#t.status === "lobby";
     if (!expirarSeVencido(this.#t, Date.now())) return;
