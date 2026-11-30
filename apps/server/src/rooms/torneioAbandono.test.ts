@@ -23,8 +23,10 @@ import { configurarProgresso, restaurarProgresso } from "../progresso/servico.js
 import { servidor } from "../app.js";
 import { CODIGO, PROTOCOL_VERSION } from "../protocol/index.js";
 import {
-  configurarCapacidade, marcarEncerramentoDoProcesso, recuperarTorneios, restaurarCapacidade, type TorneioRoom,
+  configurarCapacidade, configurarSementeDoProximoTorneio, marcarEncerramentoDoProcesso, recuperarTorneios, restaurarCapacidade,
+  type TorneioRoom,
 } from "./TorneioRoom.js";
+import { sementeComHumanosSeparados } from "../testes/torneioReproduzivel.js";
 import type { KingRoom } from "./KingRoom.js";
 import { SALA_KING } from "./nomesDasSalas.js";
 import { armazemEmDisco, configurarArmazem, type ArmazemDeTorneios } from "../torneio/armazem.js";
@@ -99,9 +101,10 @@ function jogaSempre(h: Participante): void {
   if (ultima && !h.mesa) void h.entrarNaMesa(ultima.codigo);
 }
 
-async function iniciado(n = 2, formato: "mini16" | "copa32" = "mini16"): Promise<{ hs: Participante[]; codigo: string }> {
+async function iniciado(n = 2, formato: "mini16" | "copa32" = "mini16", semente?: number): Promise<{ hs: Participante[]; codigo: string }> {
   const hs: Participante[] = [];
   for (let i = 0; i < n; i++) hs.push(await humano(`A${contas}`));
+  if (semente !== undefined) configurarSementeDoProximoTorneio(semente);
   const codigo = await hs[0].criar(formato);
   for (const h of hs.slice(1)) await h.entrar(codigo);
   await ate(() => hs[0].estado.participantes.length === n, 5_000, "inscritos");
@@ -325,7 +328,9 @@ describe("INATIVIDADE: conectado, mas deixando o servidor jogar por ele", () => 
     it(`${formato}: o inativo é retirado (mesa e torneio, 4014 na volta), o bot assume, e o ativo segue`, async () => {
       configurarTempos({ turno: 40, trunfo: 40, chegadaNaMesaDoTorneio: 2_000 });
       configurarLimites({ inatividadeMaxMs: PRAZO });
-      const { hs, codigo } = await iniciado(2, formato);
+      // Em mesas DIFERENTES. Na mesma, a pausa de leitura de uma vaza (1,15 s) passa do prazo de inatividade
+      // deste teste (0,6 s): às vezes, quem joga também era dado como inativo, e o torneio era interrompido.
+      const { hs, codigo } = await iniciado(2, formato, sementeComHumanosSeparados(formato, 2));
       const [a, b] = hs;
       jogaSempre(a);
       const j = await largado(b);
@@ -354,13 +359,27 @@ describe("INATIVIDADE: conectado, mas deixando o servidor jogar por ele", () => 
       expect(t1.abandonos?.[a.sub]).toBeUndefined();
       expect(a.saiu).toBeNull();
       if (formato === "mini16") {
-        await ate(() => torneio(codigo).status === "encerrado", 120_000, "campeão");
+        // Até 3 fases com mesa humana, ~32 s cada com a máquina livre. Espera QUALQUER fim: se for
+        // interrompido, o motivo aparece na hora, e não como "tempo esgotado".
+        // Passou do tempo: o erro leva o estado de cada mesa aberta, para separar demora de travamento.
+        const andamento: string[] = [];
+        const foto = () => torneio(codigo).mesas.filter((m) => !m.resultado).map((m) => {
+          const id = sala(codigo)!.salaDaMesaParaTeste(m.id);
+          const k = id ? (matchMaker.getLocalRoomById(id) as unknown as KingRoom | undefined) : undefined;
+          const e = k?.autoridadeDaPartida().estadoAutoritativo();
+          return `${m.id}:${m.estado}:t${m.tentativas}:${k?.state.status ?? "sem-sala"}:v${k?.autoridadeDaPartida().stateVersion}`
+            + `:mao${e?.handNumber}:vez${e?.hand?.turn}:fim${!!e?.hand?.handScores}:prontos${k?.autoridadeDaPartida().prontos.join("")}`;
+        }).join(" ");
+        const registro = setInterval(() => { if (sala(codigo)) andamento.push(foto()); }, 20_000);
+        await ate(() => torneio(codigo).status !== "andamento", 240_000, "fim do torneio")
+          .catch((e: Error) => { throw new Error(`${e.message} | a cada 20 s: ${andamento.join(" || ")}`); })
+          .finally(() => clearInterval(registro));
         const fim = torneio(codigo);
-        expect(fim.motivo).toBeNull(); // fim NORMAL
+        expect({ status: fim.status, motivo: fim.motivo }).toEqual({ status: "encerrado", motivo: null }); // fim NORMAL
         expect(fim.abandonos?.[a.sub]).toBeUndefined();
         expect(a.saiu).toBeNull();
       }
-    }, 180_000);
+    }, 300_000);
   }
 
   it("um gesto humano zera a contagem: quem volta a jogar não é retirado", async () => {
