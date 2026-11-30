@@ -8,7 +8,7 @@ import type { FormatoDoTorneio, SuaMesa, VoceNoTorneio } from "@king/protocol";
 import { servidorConfigurado } from "../../net/servidor.js";
 import {
   abridorDeTorneio, abrirTorneioComPrazo, AVISO_DE_PRAZO_ESGOTADO, AVISO_DO_TORNEIO_ANTERIOR, deveEsquecerOUltimo,
-  esquecerUltimoTorneio, gravarPrazoDoServidor, guardarQuemNoTorneio, guardarUltimoTorneio, lerUltimoTorneio, mensagemDoTorneio, prazoDeVoltaEsgotado,
+  esquecerUltimoTorneio, gravarPrazoDoServidor, guardarQuemNoTorneio, guardarUltimoTorneio, lerUltimoTorneio, mensagemDoTorneio, prazoDeVoltaEsgotado, quemNoTorneio,
   codigoGuardado, provedorDoTorneio, renovarUltimoTorneio, ultimoTorneioExpirado,
   type AbridorDeTorneio, type PedidoDeTorneio, type SessaoDoTorneio,
 } from "./sessao.js";
@@ -180,6 +180,16 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
   }, [abrir, conexao]);
 
   useEffect(() => () => { sessao.current?.sair(); sessao.current = null; }, []);
+
+  // O AVATAR TROCADO NO LOBBY, quando o servidor confirma: se a pessoa sair e voltar pela Home, volta com ele.
+  // Só no lobby: ao iniciar, os números mudam, e por um instante o meu poderia ser o de outra pessoa.
+  const meuAvatar = estado?.status === "lobby" && voce
+    ? estado.participantes.find((x) => x.id === voce.participanteId)?.avatar : undefined;
+  useEffect(() => {
+    const codigo = sessao.current?.codigo;
+    const quem = codigo ? quemNoTorneio(codigo) : null;
+    if (codigo && quem && meuAvatar && meuAvatar !== quem.avatar) guardarQuemNoTorneio(codigo, { ...quem, avatar: meuAvatar });
+  }, [meuAvatar]);
 
   const enviar = sessao.current;
   const ausentar = useCallback(async () => {

@@ -49,6 +49,13 @@ async function ausentarGuardando(s: SessaoKing, conhecida: string | null): Promi
   if (final) trocarRecuperacao(conhecida, final);
 }
 
+/**
+ * O TETO DAS TRAVAS (30/11/2026): se um pedido de entrada nunca responde, as travas são soltas mesmo assim,
+ * um tempo depois do prazo da tela. Sem isto, "Voltar" falharia em todas as abas até fechar a página. Custo
+ * aceito: passado o teto, um pedido antigo ainda no ar pode concorrer com uma volta nova (raro).
+ */
+export const TETO_DAS_TRAVAS_MS = PRAZO_DA_ENTRADA_MS + 15_000;
+
 export type EstadoDaConexao =
   | "ocioso"        // nem tentou
   | "conectando"
@@ -265,6 +272,7 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     // SÓ A SESSÃO ATUAL FALA (30/11/2026): quem se ausentou ou saiu fecha a própria conexão, e isso não é uma
     // queda (nem na tela, nem na medição). E uma mensagem atrasada dela não muda a tela de ninguém.
     const atual = () => sessao.current === s;
+    let primeiraBoasVindas = true;
     const ouvir: SessaoKing["ao"] = (tipo, fn) => s.ao(tipo, (m) => { if (atual()) fn(m); });
 
     s.aoMudarEstado((e) => {
@@ -277,8 +285,12 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
       assento.current = w.you.seat;
       // A credencial ROTACIONA a cada retorno: guardar sempre, não só na primeira vez.
       // (A sessão que está se ausentando guarda a dela por `ausentarGuardando`, que confere antes.)
+      // A PRIMEIRA desta sessão é a entrada que a pessoa pediu. As seguintes são voltas automáticas, e só trocam
+      // a credencial desta sessão: outra aba pode ter entrado em outra sala nesse meio-tempo.
       if (guardaRecuperacao) {
-        guardarRecuperacao(w.you.recoveryToken);
+        if (primeiraBoasVindas) guardarRecuperacao(w.you.recoveryToken);
+        else trocarRecuperacao(credencialDaSessao.current, w.you.recoveryToken);
+        primeiraBoasVindas = false;
         credencialDaSessao.current = w.you.recoveryToken;
       }
       setConexao("conectado");
@@ -435,7 +447,8 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     // a pessoa desistir, com o pedido ainda no ar.
     const soltarSala = guardaRecuperacao ? await ocuparSala() : () => {};
     const soltarVez = pedido.tipo === "voltar" ? await pegarAVezDaVolta(PRAZO_DA_ENTRADA_MS) : () => {};
-    const soltarTudo = () => { soltarVez?.(); soltarSala(); };
+    let teto: ReturnType<typeof setTimeout> | undefined;
+    const soltarTudo = () => { clearTimeout(teto); soltarVez?.(); soltarSala(); };
     if (minha !== tentativa.current) { soltarTudo(); return; }
     let p = pedido;
     if (pedido.tipo === "voltar") {
@@ -459,14 +472,19 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
       void ausentarGuardando(s, daVolta).finally(soltarTudo);
     };
     const abrirESoltar: AbridorDeSessao = (q) => { const r = abrir(q); r.catch(soltarTudo); return r; };
+    teto = setTimeout(soltarTudo, TETO_DAS_TRAVAS_MS);
     try {
       // COM PRAZO: sem ele, uma etapa muda deixava "Conectando…" para sempre (AAB vc1, Android).
       const s = await abrirComPrazo(abrirESoltar, p, undefined, largar);
       if (minha !== tentativa.current) { largar(s); return; }
+      clearTimeout(teto);
+      // A VOLTA JÁ TROCOU A CREDENCIAL: guarda a nova ANTES de passar a vez. Esperar o SERVER_WELCOME deixaria
+      // outra aba usar a velha, receber a recusa e apagá-la.
+      const nova = daVolta !== null ? s.credencial() : null;
+      credencialDaSessao.current = nova !== null && trocarRecuperacao(daVolta, nova) ? nova : daVolta;
       soltarVez?.();
       soltarTrava();
       trava.current = soltarSala; // agora é desta sessão
-      credencialDaSessao.current = daVolta;
       entrando.current = false;
       sessao.current = s;
       assinar(s);

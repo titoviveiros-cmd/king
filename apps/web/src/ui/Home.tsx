@@ -68,6 +68,11 @@ export interface OnlineDaHome {
   /** `null` quando o multiplayer está disponível; texto explicativo quando não está. */
   indisponivel: string | null;
   podeVoltar: boolean;
+  /**
+   * O código da sala da credencial guardada, lido NA HORA do toque (ou `null`). Vale mesmo antes de o servidor
+   * confirmar a volta: é ela que a entrada em outra sala substituiria.
+   */
+  salaGuardada?: () => string | null;
   onCriar: (nick: string, avatar: Avatar) => void;
   onEntrar: (codigo: string, nick: string, avatar: Avatar) => void;
   onVoltar: () => void;
@@ -275,7 +280,15 @@ export function Home({
    * antiga. Pergunta antes; a entrada só acontece com o toque da pessoa.
    */
   const [trocandoDeSala, setTrocandoDeSala] = useState<(() => void) | null>(null);
-  const entrarEmSala = (acao: () => void) => { if (online?.podeVoltar) setTrocandoDeSala(() => acao); else acao(); };
+  const entrarEmSala = (acao: () => void, codigoPedido?: string) => {
+    const guardada = online?.salaGuardada?.() ?? null;
+    if (guardada === null) acao();
+    else if (guardada === codigoPedido) online!.onVoltar(); // é a própria sala: volta ao lugar, sem trocar nada
+    else setTrocandoDeSala(() => acao);
+  };
+  // A volta acabou com a pergunta aberta: não há mais o que perguntar, e a entrada guardada não ressurge depois.
+  const semSalaGuardada = (online?.salaGuardada?.() ?? null) === null;
+  useEffect(() => { if (semSalaGuardada) setTrocandoDeSala(null); }, [semSalaGuardada]);
 
   // PROTEÇÃO DO JOGO SALVO: com um salvo na mesma modalidade, começar outro pergunta antes. O salvo só é
   // substituído quando o novo começa de fato — fechar o seletor de avatar, ou voltar da escolha do
@@ -467,7 +480,7 @@ export function Home({
               ref={entrarRef}
               className="btn gold wide"
               disabled={codigo.length < TAMANHO_CODIGO}
-              onClick={() => { sfxTap(); entrarEmSala(() => comAvatar((a) => online.onEntrar(codigo, nome, a))); }}
+              onClick={() => { sfxTap(); entrarEmSala(() => comAvatar((a) => online.onEntrar(codigo, nome, a)), codigo); }}
             >
               Entrar na sala
             </button>
@@ -489,7 +502,7 @@ export function Home({
         )
       )}
 
-      {trocandoDeSala && online?.podeVoltar && (
+      {trocandoDeSala && online && !semSalaGuardada && (
         <DialogoDeEscolha
           id="trocar-sala"
           titulo="Seu lugar em outra sala está guardado"

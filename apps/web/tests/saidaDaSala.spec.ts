@@ -172,9 +172,23 @@ test("TROCAR DE SALA com um lugar guardado pergunta antes; cancelar não perde a
     await pergunta.getByRole("button", { name: "Cancelar" }).click();
     await expect(p.locator(".hm-avdialogo")).toHaveCount(0);
     expect(await credencial(p)).toBe(antes);
-    await p.getByRole("button", { name: "Criar uma sala" }).click();
-    await pergunta.getByRole("button", { name: "Voltar para a minha sala" }).click();
+
+    // ANTES de o servidor confirmar a volta (convite com o código preenchido): pergunta do mesmo jeito
+    await p.route("**/matchmake/reconnect/**", async (r) => { await new Promise((ok) => setTimeout(ok, 1_200)); await r.continue().catch(() => {}); });
+    await p.goto("/");
+    await p.getByRole("button", { name: "Jogar com amigos" }).click();
+    await p.locator(".hm-online input").last().fill("0000");
+    await p.getByRole("button", { name: "Entrar na sala" }).click();
+    await expect(pergunta).toBeVisible({ timeout: 1_000 });
+    await pergunta.getByRole("button", { name: "Cancelar" }).click();
+    expect(await credencial(p)).toBe(antes);
+    await p.unrouteAll({ behavior: "wait" });
+
+    // o código da PRÓPRIA sala é a volta, e não uma troca: sem pergunta, sem avatar, direto à mesa
+    await p.locator(".hm-online input").last().fill(antes!.split(":")[0]);
+    await p.getByRole("button", { name: "Entrar na sala" }).click();
     await expect(p.locator(".mesa")).toBeVisible({ timeout: 20_000 });
+    await expect(pergunta).toHaveCount(0);
   } finally { await fechar(); }
 });
 
