@@ -12,6 +12,7 @@ import { chaveDaSessao, leitorDeProgressoConfigurado } from "./progresso.js";
 import { criarRecuperacao, type RecuperacaoDeConta } from "./recuperacaoDeConta.js";
 import { limparCofreRegistrado, marcadorDeSessao } from "./sessaoNativa.js";
 import { esquecerRecuperacao } from "../net/recuperacao.js";
+import { esquecerUltimoTorneio } from "../torneio/online/registro.js";
 import { apagarSavesDaConta, donoDosSaves } from "../game/donoDosSaves.js";
 import { anotarContaDoAparelho } from "./contaDoAparelho.js";
 
@@ -79,6 +80,7 @@ export function exclusaoConfigurada(): ExclusaoDeConta | null {
       apagarSavesDaConta(dono, CHAVES_DOS_JOGOS_SALVOS);
       anotarContaDoAparelho(null);
       esquecerRecuperacao();
+      esquecerUltimoTorneio(); // guarda o apelido e o avatar de quem saiu
     },
   });
 }
@@ -97,6 +99,6 @@ export function recuperacaoConfigurada(): RecuperacaoDeConta | null {
       return p ? { nivel: p.nivel, xpTotal: p.xpTotal } : null;
     },
     desfazerContaRecemCriada: (token) => excluirContaDoToken(r.url, r.anonKey, token),
-    esquecerJogadorAnterior: () => esquecerRecuperacao(),
+    esquecerJogadorAnterior: () => { esquecerRecuperacao(); esquecerUltimoTorneio(); },
   });
 }

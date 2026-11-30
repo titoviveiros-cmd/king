@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parse } from "node-html-parser";
 import { montarHook, prepararAmbienteDeHook } from "./rodarHook.js";
-import { AVISO_DE_SALA_ENCERRADA, useKingOnline } from "./useKingOnline.js";
+import { AVISO_DE_SALA_ENCERRADA, TETO_DAS_TRAVAS_MS, useKingOnline } from "./useKingOnline.js";
 import { conferirEAplicar } from "./useSalaParaVoltar.js";
 import type { AbridorDeSessao, Pedido, SessaoKing } from "../net/clienteKing.js";
 import { guardarRecuperacao, lerRecuperacao, recuperacaoConferivel } from "../net/recuperacao.js";
@@ -258,6 +258,49 @@ describe("voltar para a sala", () => {
     await h.desmontar();
   });
 
+  it("um pedido que NUNCA responde solta as travas no teto: voltar continua possível", async () => {
+    vi.useFakeTimers();
+    const respostas: Promise<SessaoKing>[] = [new Promise<SessaoKing>(() => {}), Promise.resolve(sessaoFalsa({ credencial: "0315:t1" }).s)];
+    let pedidos = 0;
+    guardarRecuperacao("0315:guardada");
+    const h = await montarHook(() => useKingOnline(() => respostas[pedidos++]), null);
+    h.atual.voltarParaSala();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(pedidos).toBe(1);
+    h.atual.ausentarDaSala();
+    h.atual.voltarParaSala();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(pedidos, "espera a vez").toBe(1);
+    await vi.advanceTimersByTimeAsync(TETO_DAS_TRAVAS_MS);
+    h.atual.ausentarDaSala();
+    h.atual.voltarParaSala();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(pedidos, "a vez foi solta").toBe(2);
+    expect(lerRecuperacao()).toBe("0315:t1");
+    await h.desmontar();
+  });
+
+  it("a credencial trocada pela volta é guardada ANTES de passar a vez, sem esperar as boas-vindas", async () => {
+    const f = sessaoFalsa({ credencial: "0315:t1" });
+    const h = await voltarCom(async () => f.s);
+    await passar(h);
+    expect(h.atual.conexao).toBe("conectado");
+    expect(lerRecuperacao()).toBe("0315:t1");
+    await h.desmontar();
+  });
+
+  it("a volta AUTOMÁTICA de uma aba não sobrescreve a sala em que outra aba entrou", async () => {
+    const f = sessaoFalsa();
+    const h = await naSala(f);
+    boasVindas(f, "0315:t1");
+    boasVindas(f, "0315:t2");
+    expect(lerRecuperacao(), "a própria credencial gira normalmente").toBe("0315:t2");
+    guardarRecuperacao("0777:outra-aba");
+    boasVindas(f, "0315:t3");
+    expect(lerRecuperacao()).toBe("0777:outra-aba");
+    await h.desmontar();
+  });
+
   it("uma volta TARDIA não sobrescreve a credencial de outra sala", async () => {
     let chegar: (s: SessaoKing) => void = () => {};
     const f = sessaoFalsa({ credencial: "0315:trocada" });
@@ -367,6 +410,10 @@ describe("o botão da Home: só com o que retomar", () => {
     expect(aberto.querySelectorAll("button").map((b) => b.text.trim()).filter((x) => x.startsWith("↩")))
       .toEqual(["↩ Voltar para a minha sala", "↩ Voltar ao torneio · 4:59"]);
     expect(home({ ...online({}), preparo: { codigo: "" } }).text).not.toMatch(/Voltar/);
+  });
+  it("trocar ou excluir a conta apaga a volta à sala E a do torneio, que guarda o apelido e o avatar", () => {
+    const f = ler("../auth/servicosDaConta.ts");
+    expect(f.match(/esquecerRecuperacao\(\);\s+esquecerUltimoTorneio\(\);/g)).toHaveLength(2);
   });
 });
 
