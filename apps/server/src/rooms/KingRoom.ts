@@ -518,7 +518,7 @@ export class KingRoom extends Room<{
       if (this.#portaDoTorneioFechada(dados.playerId)) return;
       const r = this.autoridade.marcarPronto(dados.seat, dados.playerId, msg);
       if (!r.ok) return this.#recusar(client, msg?.actionId ?? "", r.code, r.message);
-      this.#gestoNoTorneio(dados.playerId);
+      if (!r.duplicada) this.#gestoNoTorneio(dados.playerId);
       this.#refletirProntos(r.prontos);
       difundir(this, "READY_STATE", {
         handNumber: this.autoridade.estadoAutoritativo()?.hand?.handNumber ?? 0,
@@ -740,8 +740,7 @@ export class KingRoom extends Room<{
     difundir(this, "PLAYER_CONNECTION", { seat: seat as Seat, connected: false });
     // A vez DELE (ou o Placar) passa a ter o prazo do bot. A vez de OUTRO humano não é tocada: o
     // relógio dele não reinicia por causa disto (mesma regra D3 da queda).
-    const p = this.#pendencia;
-    if (this.state.status === "playing" && p && (p.seat === seat || p.tipo === "READY")) this.#reagendar();
+    this.#encurtarPrazo(seat as Seat);
   }
 
   /**
@@ -756,8 +755,22 @@ export class KingRoom extends Room<{
     const assento = this.state.seats[seat];
     if (assento.assisted) return;
     assento.assisted = true;
+    this.#encurtarPrazo(seat as Seat);
+  }
+
+  /**
+   * O assento passou ao bot. O prazo da jogada dele só pode ENCURTAR, nunca recomeçar: senão, alternar
+   * ausência e volta pararia a mesa. O do Placar conta do fim da mão, e rearmar não rende tempo.
+   */
+  #encurtarPrazo(seat: Seat): void {
     const p = this.#pendencia;
-    if (this.state.status === "playing" && p && (p.seat === seat || p.tipo === "READY")) this.#reagendar();
+    if (this.state.status !== "playing" || !p) return;
+    if (p.tipo !== "READY") {
+      if (p.seat !== seat) return;
+      const novo = this.#decisaoPendente()?.prazo ?? 0;
+      if (p.deadlineEm - Date.now() <= novo) return;
+    }
+    this.#reagendar();
   }
 
   /** Numa mesa de torneio, a composição é do torneio: pronto, bots, avatar e toalha não se mexem. */
@@ -1601,7 +1614,6 @@ export class KingRoom extends Room<{
     } catch {
       prazo?.clear();
       this.#liberarAssento(dados);
-      this.#reagendar();
     }
   }
 
@@ -1700,6 +1712,7 @@ export class KingRoom extends Room<{
       if (assento.connected) {
         assento.connected = false;
         difundir(this, "PLAYER_CONNECTION", { seat: dados.seat, connected: false });
+        if (this.#pendencia?.tipo === "READY") this.#reagendar();
       }
       // Partida encerrada e ninguém mais olhando o Placar: a sala já cumpriu o papel.
       if (this.state.status === "finished" && this.clients.length === 0) void this.disconnect();
@@ -1721,6 +1734,9 @@ export class KingRoom extends Room<{
     this.#conexaoAtiva.delete(dados.playerId);
     if (this.#host === dados.playerId) this.#passarAnfitriao();
     difundir(this, "PLAYER_LEFT", evento);
+    // Como em qualquer queda: só o Placar é rearmado, e o prazo dele conta do fim da mão. A jogada em curso
+    // mantém o prazo: senão, ocupar e largar um lugar vago em sequência pararia a mesa.
+    if (this.#pendencia?.tipo === "READY") this.#reagendar();
   }
 
   /** Zera um assento. Campo a campo, NUNCA `Object.assign` de outra instância de Schema. */
