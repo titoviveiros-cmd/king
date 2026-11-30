@@ -12,7 +12,7 @@ import {
   desbloqueiosDaSubida, partidasPendentes, reservarCelebracaoComTrava, resultadoDaPartida, resultadoDoTorneio, subiuDeNivel,
   torneiosPendentes, type FilaDePendentes, type ResultadoDoXp,
 } from "./celebracaoDoXp.js";
-import { buscarXpDaPartida, leitorComoDePartida, type FaseDoXp, type XpDaPartida } from "./xpDaPartida.js";
+import { buscarXpDaPartida, creditoResolvido, leitorComoDePartida, type FaseDoXp, type XpDaPartida } from "./xpDaPartida.js";
 
 export interface CelebracaoDoXp {
   resultado: ResultadoDoXp | null;
@@ -31,12 +31,18 @@ function marcarItensDaSubida(r: ResultadoDoXp): void {
 
 export function useCelebracaoDoXp(xp: XpDaPartida | null, matchId: string | undefined, fase: FaseDoXp): CelebracaoDoXp {
   const resultado = useMemo(() => resultadoDaPartida(xp, matchId), [xp, matchId]);
-  return useCelebracaoDoResultado(resultado, matchId, fase, partidasPendentes);
+  return useCelebracaoDoResultado(resultado, matchId, fase, partidasPendentes, creditoResolvido(xp));
 }
 
-/** O mesmo, para um resultado já montado: partida ou torneio (`id` é o da fila de pendências dele). */
+/**
+ * O mesmo, para um resultado já montado: partida ou torneio (`id` é o da fila de pendências dele).
+ * `resolvido`: ver `creditoResolvido`. `painelPodeAbrir`: segura o painel da subida (o pódio tem o seu
+ * momento antes). Os itens só são marcados como vistos quando o painel abre DE VERDADE: quem sai antes
+ * ainda os vê na vitrine da Home.
+ */
 export function useCelebracaoDoResultado(
   resultado: ResultadoDoXp | null, id: string | undefined, fase: FaseDoXp, fila: FilaDePendentes,
+  resolvido: boolean, painelPodeAbrir = true,
 ): CelebracaoDoXp {
   const decidido = useRef<string | null>(null);
   const [animar, setAnimar] = useState(false);
@@ -44,9 +50,9 @@ export function useCelebracaoDoResultado(
 
   useEffect(() => {
     if (!id) return;
-    if (fase === "nao-confirmado") fila.lembrar(id);
+    if (fase === "nao-confirmado" || (fase === "confirmado" && !resolvido)) fila.lembrar(id);
     else if (fase === "confirmado") fila.esquecer(id);
-  }, [fase, id, fila]);
+  }, [fase, id, fila, resolvido]);
 
   useEffect(() => {
     if (!resultado || decidido.current === resultado.referencia) return;
@@ -55,23 +61,26 @@ export function useCelebracaoDoResultado(
     void reservarCelebracaoComTrava(resultado.conta, resultado.referencia).then((minha) => {
       if (!vivo || !minha) return;
       setAnimar(true);
-      if (subiuDeNivel(resultado)) {
-        marcarItensDaSubida(resultado);
-        setSubidaAberta(true);
-      }
+      if (subiuDeNivel(resultado)) setSubidaAberta(true);
     });
     return () => { vivo = false; };
   }, [resultado]);
+
+  const painelAberto = subidaAberta && painelPodeAbrir;
+  useEffect(() => { if (painelAberto && resultado) marcarItensDaSubida(resultado); }, [painelAberto, resultado]);
 
   return {
     resultado,
     animar,
     subiu: !!resultado && subiuDeNivel(resultado),
-    subidaAberta,
+    subidaAberta: painelAberto,
     abrirSubida: useCallback(() => setSubidaAberta(true), []),
     fecharSubida: useCallback(() => setSubidaAberta(false), []),
   };
 }
+
+/** Quanto a vitrine da Home espera, no máximo, pela busca dos créditos atrasados. */
+export const TETO_DA_BUSCA_NA_HOME_MS = 8_000;
 
 /**
  * NA HOME: o crédito que chegou DEPOIS do Placar Final (ou com o app fechado). Para cada partida
@@ -83,8 +92,11 @@ export function useCelebracaoDoResultado(
 export function useXpQueChegouDepois(
   leitor: (Pick<LeitorDeProgresso, "creditoDaPartida" | "meuProgresso"> & Partial<Pick<LeitorDeProgresso, "houveLancamentoDepois" | "creditoDoTorneio">>) | null,
   progresso: ProgressoDoJogador | null, ativo: boolean,
-): { resultado: ResultadoDoXp | null; fechar: () => void } {
+): { resultado: ResultadoDoXp | null; buscando: boolean; fechar: () => void } {
   const [resultado, setResultado] = useState<ResultadoDoXp | null>(null);
+  // Enquanto procura, a vitrine espera (senão ela e o painel anunciariam os MESMOS itens). Com teto: rede
+  // travada nunca segura a vitrine para sempre.
+  const [buscando, setBuscando] = useState(false);
   useEffect(() => {
     if (!ativo || !leitor || !progresso?.playerId) return;
     const { creditoDoTorneio } = leitor;
@@ -95,12 +107,14 @@ export function useXpQueChegouDepois(
     ];
     if (!lista.length) return;
     let cancelado = false;
+    setBuscando(true);
+    const teto = setTimeout(() => setBuscando(false), TETO_DA_BUSCA_NA_HOME_MS);
     void (async () => {
       for (const { id, fila, fonte, montar } of lista) {
         // Uma tentativa só (sem esperas): a Home não fica perguntando.
         const r = await buscarXpDaPartida(fonte, id, { cancelado: () => cancelado, esperas: [0] });
         if (cancelado) return;
-        if (!r) continue; // segue pendente (crédito ainda não chegou, ou é de outra conta)
+        if (!r || !creditoResolvido(r)) continue; // segue pendente (sem crédito ainda, outra conta, leitura pela metade)
         fila.esquecer(id);
         // A atribuição segue a ordem oficial: sem lançamento posterior, a subida é deste crédito; com
         // outro crédito depois, mostra-se a conta como está, sem "A → B".
@@ -112,8 +126,8 @@ export function useXpQueChegouDepois(
           return;
         }
       }
-    })();
-    return () => { cancelado = true; };
+    })().catch(() => undefined).finally(() => { if (!cancelado) { clearTimeout(teto); setBuscando(false); } });
+    return () => { cancelado = true; clearTimeout(teto); setBuscando(false); };
   }, [leitor, progresso?.playerId, ativo]);
-  return { resultado, fechar: useCallback(() => setResultado(null), []) };
+  return { resultado, buscando, fechar: useCallback(() => setResultado(null), []) };
 }

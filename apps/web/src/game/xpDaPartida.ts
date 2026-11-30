@@ -62,6 +62,13 @@ export async function buscarXpDaPartida(
 }
 
 /**
+ * Dá para ENCERRAR a espera por este crédito? Só se ele veio com o progresso relido (há o que mostrar) ou se
+ * ele é zero (não há o que mostrar). Crédito lido com a segunda leitura falhando continua pendente.
+ */
+export const creditoResolvido = (xp: XpDaPartida | null): boolean =>
+  xp !== null && (xp.progresso !== null || xp.credito.xpDelta === 0);
+
+/**
  * O MESMO leitor, com o crédito vindo do TORNEIO: a busca, as tentativas e a conferência da ordem dos
  * lançamentos são as da partida; só muda de onde sai o crédito (`xp_eventos.torneio_id`).
  */

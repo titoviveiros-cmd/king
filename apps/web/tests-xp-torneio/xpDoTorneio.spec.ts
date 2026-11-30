@@ -131,6 +131,10 @@ test("LIGADA: crédito oficial no pódio, uma subida só, sem repetir na recarga
     await expect(painel.locator(".xpc-origem")).toHaveText("Do torneio que acabou de terminar");
     await semRolagemLateral(a.page);
     await a.page.waitForTimeout(1_200);
+    // nada cortado: o bloco do ganho cabe inteiro, e o painel (com o botão) cabe na tela sem rolar
+    expect(await painel.locator(".xpc").evaluate((e) => e.scrollHeight - e.clientHeight), "bloco cortado").toBeLessThanOrEqual(0);
+    expect(await painel.locator(".xpc-painel").evaluate((e) => e.scrollHeight - e.clientHeight), "painel rola").toBeLessThanOrEqual(1);
+    await expect(painel.getByRole("button", { name: "Continuar" })).toBeInViewport({ ratio: 1 });
     await foto(a.page, `podio-subida-${info.project.name}`);
     await a.page.getByRole("button", { name: "Continuar" }).click();
     await expect(painel).toHaveCount(0);

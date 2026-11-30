@@ -25,7 +25,7 @@ import { PainelConta } from "./ui/PainelConta.js";
 import { aoConviteDoApp } from "./nativo/linkDoApp.js";
 import { leitorDeProgressoConfigurado } from "./auth/progresso.js";
 import { useMeuProgresso } from "./game/useMeuProgresso.js";
-import { ehDeTorneio } from "./game/celebracaoDoXp.js";
+import { desbloqueiosDaSubida, ehDeTorneio } from "./game/celebracaoDoXp.js";
 import { useXpQueChegouDepois } from "./game/useCelebracaoDoXp.js";
 import { SubidaDeNivel } from "./ui/CelebracaoDoXp.js";
 
@@ -274,6 +274,10 @@ function ModoLocal({
   const cosmeticos = useCosmeticos(cosmeticosConfigurados(), progresso);
   // O XP QUE CHEGOU DEPOIS (28/11/2026): crédito confirmado depois do Placar Final, celebrado UMA vez.
   const xpDepois = useXpQueChegouDepois(leitorDeProgressoConfigurado(), progresso, naHome);
+  // O painel da subida já mostra os itens que ela liberou: a vitrine nunca os anuncia de novo.
+  const itensDoPainel = xpDepois.resultado ? desbloqueiosDaSubida(xpDepois.resultado).map((i) => i.id) : [];
+  const [vistosNoPainel, setVistosNoPainel] = useState<readonly string[]>([]);
+  const novosNaVitrine = xpDepois.buscando ? [] : cosmeticos.celebrar.filter((i) => !itensDoPainel.includes(i.id) && !vistosNoPainel.includes(i.id));
   const [demoXp, setDemoXp] = useState(() => DemoDoXp !== null && pedeDemoDoXp());
   const [itensAbertos, setItensAbertos] = useState(false);
   const [recordesAbertos, setRecordesAbertos] = useState(false);
@@ -328,15 +332,15 @@ function ModoLocal({
             onFechar={() => setItensAbertos(false)}
           />
         )}
-        {!itensAbertos && !contaAberta && !recordesAbertos && cosmeticos.celebrar.length > 0 && (
+        {!itensAbertos && !contaAberta && !recordesAbertos && novosNaVitrine.length > 0 && (
           <NovoItemDesbloqueado
-            itens={cosmeticos.celebrar}
+            itens={novosNaVitrine}
             onVer={() => { cosmeticos.dispensarCelebracao(); setItensAbertos(true); }}
             onFechar={cosmeticos.dispensarCelebracao}
           />
         )}
-        {!itensAbertos && !contaAberta && !recordesAbertos && cosmeticos.celebrar.length === 0 && xpDepois.resultado && (
-          <SubidaDeNivel r={xpDepois.resultado} origem={ehDeTorneio(xpDepois.resultado) ? "Do seu último torneio online" : "Da sua última partida online"} onFechar={xpDepois.fechar} />
+        {!itensAbertos && !contaAberta && !recordesAbertos && novosNaVitrine.length === 0 && xpDepois.resultado && (
+          <SubidaDeNivel r={xpDepois.resultado} origem={ehDeTorneio(xpDepois.resultado) ? "Do seu último torneio online" : "Da sua última partida online"} onFechar={() => { setVistosNoPainel((v) => [...v, ...itensDoPainel]); xpDepois.fechar(); }} />
         )}
         {DemoDoXp && demoXp && (
           <Suspense fallback={null}><DemoDoXp onFechar={() => setDemoXp(false)} /></Suspense>

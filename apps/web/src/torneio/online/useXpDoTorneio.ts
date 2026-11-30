@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { LeitorDeProgresso } from "../../auth/progresso.js";
 import { resultadoDoTorneio, torneiosPendentes } from "../../game/celebracaoDoXp.js";
 import { useCelebracaoDoResultado, type CelebracaoDoXp } from "../../game/useCelebracaoDoXp.js";
-import { leitorComoDePartida, useXpDaPartida } from "../../game/xpDaPartida.js";
+import { creditoResolvido, leitorComoDePartida, useXpDaPartida } from "../../game/xpDaPartida.js";
 
 /** Guarda (ou tira) a pendência do torneio em que a pessoa está. Não lê banco nenhum. */
 export function usePendenciaDoTorneio(torneioId: string | undefined, status: string | undefined, saiuDeVez: boolean): void {
@@ -30,11 +30,10 @@ export function useXpNoPodio(torneioId: string | undefined, leitor: LeitorDeProg
   const deTorneio = useMemo(() => (leitor ? leitorComoDePartida(leitor) : null), [leitor]);
   const busca = useXpDaPartida(torneioId, deTorneio);
   const resultado = useMemo(() => resultadoDoTorneio(busca.xp, torneioId), [busca.xp, torneioId]);
-  const celebracao = useCelebracaoDoResultado(resultado, torneioId, busca.fase, torneiosPendentes);
   const [podioVisto, setPodioVisto] = useState(false);
   useEffect(() => {
     const id = setTimeout(() => setPodioVisto(true), PAUSA_DO_PODIO_MS);
     return () => clearTimeout(id);
   }, []);
-  return { ...celebracao, subidaAberta: celebracao.subidaAberta && podioVisto };
+  return useCelebracaoDoResultado(resultado, torneioId, busca.fase, torneiosPendentes, creditoResolvido(busca.xp), podioVisto);
 }

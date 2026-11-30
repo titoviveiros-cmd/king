@@ -5,7 +5,6 @@
  * servidor compilado e PostgreSQL de verdade, está em tests-xp-torneio/.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parse } from "node-html-parser";
 import { criarLeitorDeProgresso, type LinhaDoMeuProgresso, type ProgressoDoJogador } from "../../auth/progresso.js";
@@ -13,7 +12,7 @@ import {
   ehDeTorneio, partidasPendentes, resultadoDaPartida, resultadoDoTorneio, subiuDeNivel, torneiosPendentes, XP_MAXIMO_DO_TORNEIO,
 } from "../../game/celebracaoDoXp.js";
 import { nivelAntesDoGanho, xpParaNivel } from "../../game/curvaDeNivel.js";
-import { buscarXpDaPartida, leitorComoDePartida, type XpDaPartida } from "../../game/xpDaPartida.js";
+import { buscarXpDaPartida, creditoResolvido, leitorComoDePartida, type XpDaPartida } from "../../game/xpDaPartida.js";
 import { XpConquistado } from "../../ui/CelebracaoDoXp.js";
 
 class Memoria {
@@ -120,6 +119,13 @@ describe("a leitura: o leitor real, o crédito do torneio e a ordem oficial", ()
     expect(consultas).toEqual([]);
   });
 
+  it("crédito lido com o progresso falhando NÃO encerra a espera; com progresso, ou zero, encerra", () => {
+    expect(creditoResolvido(null)).toBe(false);
+    expect(creditoResolvido(xp(480, null))).toBe(false);
+    expect(creditoResolvido(xp(480, doBanco(480)))).toBe(true);
+    expect(creditoResolvido(xp(0, null))).toBe(true);
+  });
+
   it("porta antiga (sem o crédito de torneio): nada", async () => {
     const leitor = criarLeitorDeProgresso(async () => ({ meuProgresso: async () => ({ data: null, error: null }), creditoDaPartida: async () => ({ data: null, error: null }) }));
     expect(await leitor.creditoDoTorneio(TORNEIO)).toBeNull();
@@ -139,11 +145,9 @@ describe("pendências de torneio: fila própria, sem misturar com as partidas", 
     expect(torneiosPendentes.listar(T0 + 2)).toEqual([]);
   });
 
-  it("POLÍTICA DESLIGADA (hoje): sem id, esquecer não escreve nada no aparelho", () => {
+  it("esquecer o que não está na fila não escreve nada (a política desligada é provada no E2E)", () => {
     torneiosPendentes.esquecer(TORNEIO);
     expect((localStorage as unknown as Memoria).m.size).toBe(0);
-    const t = readFileSync(new URL("./useXpDoTorneio.ts", import.meta.url), "utf8");
-    expect(t).toContain("if (!torneioId) return;");
   });
 });
 
