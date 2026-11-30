@@ -707,7 +707,7 @@ describe("o relógio da jogada não recomeça por causa de entradas e saídas", 
       aoTerminar: () => {}, aoPerder: () => {},
     });
     // Conectada, vale o prazo da vez (1,5 s). Fora da mesa, a vez dela tem 1 h, e só a ausência a encurta (1 s).
-    if (conectada) configurarTempos({ turno: 1_500, trunfo: 1_500 });
+    configurarTempos({ chegadaNaMesaDoTorneio: 5_000, ...(conectada ? { turno: 1_500, trunfo: 1_500 } : {}) });
     const { roomId } = await matchMaker.createRoom("king", { mesaDoTorneio: bilhete });
     const room = matchMaker.getLocalRoomById(roomId) as unknown as KingRoom;
     let ana = await entrar(roomId, 0, a);
@@ -731,6 +731,43 @@ describe("o relógio da jogada não recomeça por causa de entradas e saídas", 
     expect(versao(room)).toBeGreaterThan(antes);
     expect(Date.now() - inicio).toBeGreaterThanOrEqual(800); // o prazo não ficou menor que o previsto
     expect(Date.now() - inicio).toBeLessThan(3_000);
+  }, 60_000);
+
+  it("no torneio, avisar a ausência ainda conectada e SÓ DEPOIS sair da mesa passa a jogada ao prazo curto", async () => {
+    for (const consentida of [true, false]) {
+      const a = await conta();
+      const bilhete = depositarMesa({
+        torneioId: "t", mesaId: consentida ? "f0m9" : "f0m10", chave: "k",
+        assentos: [a.sub, null, null, null].map((playerId, i) => ({ playerId, nick: `N${i}`, avatar: AVATARES[i] })),
+        aoTerminar: () => {}, aoPerder: () => {},
+      });
+      configurarTempos({ chegadaNaMesaDoTorneio: 5_000, cortesiaDoBot: 1, cortesiaDoBotNoTorneio: 1 });
+      const { roomId } = await matchMaker.createRoom("king", { mesaDoTorneio: bilhete });
+      const room = matchMaker.getLocalRoomById(roomId) as unknown as KingRoom;
+      const ana = await entrar(roomId, 0, a);
+      await ate(() => room.partidaIniciada() && (estado(room).hand!.turn === 0 || estado(room).hand!.awaitingTrumpFrom === 0), 10_000, "a vez dela, com 1 h");
+      configurarTempos({ cortesiaDoBot: 300, cortesiaDoBotNoTorneio: 300 });
+      const antes = versao(room);
+      room.assistirNoTorneio(a.sub);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(versao(room)).toBe(antes); // ainda conectada: a vez continua dela
+      if (consentida) await ana.sala.leave(true); else ana.sala.connection.close(4100);
+      await ate(() => versao(room) > antes, 3_000, `o servidor joga logo (saída consentida: ${consentida})`);
+    }
+  }, 60_000);
+
+  it("quem sai de vez no Placar com os quatro prontos não atrasa a próxima mão", async () => {
+    configurarTempos({ turno: 5, trunfo: 5, pisoDoPlacar: 1_500, autoReadyDesconectado: 8_000 });
+    const { room, gente } = await iniciada();
+    await ate(() => estado(room).hand!.handScores !== null, 30_000, "fim da mão 1");
+    const fim = Date.now();
+    configurarTempos({ turno: 3_600_000, trunfo: 3_600_000 });
+    for (const [i, p] of gente.entries()) p.sala.send("CLIENT_READY_NEXT_HAND", { actionId: `p${i}` });
+    await ate(() => room.autoridadeDaPartida().prontos.length === 4, 1_200, "os quatro prontos antes do piso");
+    await gente[3].sala.leave(true);
+    await ate(() => room.state.seats[3].playerId === "", 1_000, "saiu de vez");
+    await ate(() => estado(room).handNumber === 2, 5_000, "mão 2 no piso do Placar");
+    expect(Date.now() - fim).toBeGreaterThanOrEqual(1_300); // o piso continua valendo
   }, 60_000);
 
   it("um pronto repetido não conta como gesto no torneio nem rearma a jogada", async () => {

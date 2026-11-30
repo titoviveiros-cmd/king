@@ -773,6 +773,15 @@ export class KingRoom extends Room<{
     this.#reagendar();
   }
 
+  /**
+   * Saiu ou caiu da mesa do torneio. Se já tinha avisado a ausência, o bot assume agora (o prazo só
+   * encurta). Senão, é uma queda comum: só o Placar é rearmado.
+   */
+  #aoSairDaMesaDoTorneio(seat: Seat): void {
+    if (this.state.seats[seat].assisted) this.#encurtarPrazo(seat);
+    else if (this.#pendencia?.tipo === "READY") this.#reagendar();
+  }
+
   /** Numa mesa de torneio, a composição é do torneio: pronto, bots, avatar e toalha não se mexem. */
   #recusarNaMesaDeTorneio(client: ClienteDoKing): boolean {
     if (!this.#torneio) return false;
@@ -1626,7 +1635,7 @@ export class KingRoom extends Room<{
   async #quedaNaMesaDoTorneio(client: ClienteDoKing, dados: DadosDaConexao, code?: number): Promise<void> {
     this.state.seats[dados.seat].connected = false;
     difundir(this, "PLAYER_CONNECTION", { seat: dados.seat, connected: false });
-    if (this.#pendencia?.tipo === "READY") this.#reagendar();
+    this.#aoSairDaMesaDoTorneio(dados.seat);
     if (code === CloseCode.CONSENTED) return; // saiu de propósito ("Voltar à chave"): volta pela conta
     try {
       await this.allowReconnection(client, 120);
@@ -1712,7 +1721,7 @@ export class KingRoom extends Room<{
       if (assento.connected) {
         assento.connected = false;
         difundir(this, "PLAYER_CONNECTION", { seat: dados.seat, connected: false });
-        if (this.#pendencia?.tipo === "READY") this.#reagendar();
+        this.#aoSairDaMesaDoTorneio(dados.seat);
       }
       // Partida encerrada e ninguém mais olhando o Placar: a sala já cumpriu o papel.
       if (this.state.status === "finished" && this.clients.length === 0) void this.disconnect();
@@ -1735,8 +1744,9 @@ export class KingRoom extends Room<{
     if (this.#host === dados.playerId) this.#passarAnfitriao();
     difundir(this, "PLAYER_LEFT", evento);
     // Como em qualquer queda: só o Placar é rearmado, e o prazo dele conta do fim da mão. A jogada em curso
-    // mantém o prazo: senão, ocupar e largar um lugar vago em sequência pararia a mesa.
-    if (this.#pendencia?.tipo === "READY") this.#reagendar();
+    // mantém o prazo: senão, ocupar e largar um lugar vago em sequência pararia a mesa. Se os quatro já
+    // estavam prontos, vale o piso do Placar, e não o prazo do lugar que ficou vago.
+    if (this.#pendencia?.tipo === "READY" && !this.#tentarAvancar()) this.#reagendar();
   }
 
   /** Zera um assento. Campo a campo, NUNCA `Object.assign` de outra instância de Schema. */
