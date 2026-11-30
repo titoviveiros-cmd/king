@@ -2229,10 +2229,10 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   font-size:clamp(.85rem,2.2vh,1.05rem);max-width:min(84vw,440px);}
 
 /* Entrada para o tutorial na Home. Discreta: link, não botão principal. */
-.hm-tutorial{margin-top:clamp(6px,1.4vh,12px);font-family:var(--disp);font-weight:800;
+.hm-tutorial,.hm-itens{margin-top:clamp(6px,1.4vh,12px);font-family:var(--disp);font-weight:800;
   font-size:calc(var(--ui)*.78);letter-spacing:.1em;color:var(--turq);background:none;border:none;
   cursor:pointer;padding:.3em .6em;text-decoration:underline;text-underline-offset:4px;}
-.hm-tutorial:active{color:var(--gold);}
+.hm-tutorial:active,.hm-itens:active{color:var(--gold);}
 /* OS ATALHOS DISCRETOS (30/11/2026): "Aprenda KING" e "Itens e níveis" na MESMA linha — a porta fixa da
    vitrine não acrescenta altura à Home. */
 .hm-atalhos{display:flex;flex-wrap:wrap;justify-content:center;column-gap:clamp(14px,3vw,28px);}

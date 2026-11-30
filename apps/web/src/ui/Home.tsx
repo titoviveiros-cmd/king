@@ -384,7 +384,7 @@ export function Home({
             </button>
           )}
           {onAbrirItens && (
-            <button className="hm-tutorial hm-itens" onClick={() => { sfxTap(); onAbrirItens(); }}>
+            <button className="hm-itens" onClick={() => { sfxTap(); onAbrirItens(); }}>
               👑 Itens e níveis
             </button>
           )}
