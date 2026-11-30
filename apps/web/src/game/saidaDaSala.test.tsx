@@ -10,13 +10,16 @@ import { montarHook, prepararAmbienteDeHook } from "./rodarHook.js";
 import { AVISO_DE_SALA_ENCERRADA, useKingOnline } from "./useKingOnline.js";
 import { conferirEAplicar } from "./useSalaParaVoltar.js";
 import type { AbridorDeSessao, Pedido, SessaoKing } from "../net/clienteKing.js";
-import { guardarRecuperacao, lerRecuperacao } from "../net/recuperacao.js";
+import { guardarRecuperacao, lerRecuperacao, recuperacaoConferivel } from "../net/recuperacao.js";
+import { CHAVE_RECUPERACAO } from "../net/constantes.js";
+import { participou } from "../../../server/src/progresso/resultado.js";
+import { Home, type OnlineDaHome } from "../ui/Home.js";
 import { TEMPOS_PADRAO } from "../../../server/src/match/tempos.js";
 import {
-  ABANDONO_DO_ANFITRIAO, EXPLICACAO_DA_SAIDA_DA_SALA, EXPLICACAO_DO_ABANDONO, MINUTOS_DA_SALA_VAZIA, SaidaDaSala,
+  ABANDONO_DO_ANFITRIAO, EXPLICACAO_DA_SAIDA_DA_SALA, EXPLICACAO_DO_ABANDONO, MINUTOS_DA_SALA_VAZIA, PORCENTAGEM_PARA_XP, SaidaDaSala,
 } from "../ui/SaidaDaSala.js";
 import { torneioParaVoltar } from "../torneio/online/useTorneioParaVoltar.js";
-import { esquecerUltimoTorneio, guardarUltimoTorneio } from "../torneio/online/registro.js";
+import { esquecerUltimoTorneio, guardarQuemNoTorneio, guardarUltimoTorneio } from "../torneio/online/registro.js";
 
 const ler = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -41,7 +44,7 @@ beforeEach(() => {
 afterEach(() => { desfazer(); delete (globalThis as { localStorage?: unknown }).localStorage; vi.useRealTimers(); });
 
 type Ouvinte = (...a: never[]) => void;
-function sessaoFalsa(o: { status?: string; credencial?: string; abandono?: boolean } = {}) {
+function sessaoFalsa(o: { status?: string; credencial?: string; abandono?: boolean | Promise<boolean>; ausencia?: Promise<string | null> } = {}) {
   const chamadas: string[] = [];
   const ouvintes: Record<string, Ouvinte> = {};
   const s = {
@@ -53,7 +56,7 @@ function sessaoFalsa(o: { status?: string; credencial?: string; abandono?: boole
     aoSair: (fn: Ouvinte) => { ouvintes.sair = fn; },
     enviar: () => {},
     sair: () => { chamadas.push("sair"); },
-    ausentar: () => { chamadas.push("ausentar"); },
+    ausentar: async () => { chamadas.push("ausentar"); return o.ausencia ?? o.credencial ?? "0315:atual"; },
     abandonar: async () => { chamadas.push("abandonar"); return o.abandono ?? true; },
     credencial: () => o.credencial ?? "0315:atual",
     estado: () => ({ status: o.status ?? "playing", seats: [] }),
@@ -68,6 +71,11 @@ async function naSala(f: ReturnType<typeof sessaoFalsa>) {
   expect(h.atual.conexao).toBe("conectado");
   return h;
 }
+/** O servidor dá as boas-vindas: é assim que a credencial desta sessão é conhecida e guardada. */
+function boasVindas(f: ReturnType<typeof sessaoFalsa>, recoveryToken: string) {
+  (f.ouvintes.SERVER_WELCOME as unknown as (w: unknown) => void)({ you: { seat: 0, recoveryToken } });
+}
+const passar = async (h: { deixarPassar(): Promise<void> }, n = 8) => { for (let i = 0; i < n; i++) await h.deixarPassar(); };
 const erroCom = (code: number, msg: string) => Object.assign(new Error(msg), { code });
 async function voltarCom(abrir: AbridorDeSessao) {
   guardarRecuperacao("0315:guardada");
@@ -81,9 +89,9 @@ describe("ausentar-se e abandonar", () => {
   it("AUSENTAR: não pede saída ao servidor e guarda a credencial ATUAL (ela troca a cada volta)", async () => {
     const f = sessaoFalsa({ credencial: "0315:mais-nova" });
     const h = await naSala(f);
-    guardarRecuperacao("0315:antiga");
+    boasVindas(f, "0315:antiga");
     h.atual.ausentarDaSala();
-    await h.deixarPassar();
+    await passar(h);
     expect(f.chamadas).toEqual(["ausentar"]);
     expect(lerRecuperacao()).toBe("0315:mais-nova");
     await h.desmontar();
@@ -93,10 +101,13 @@ describe("ausentar-se e abandonar", () => {
   it("o fechamento pedido não vira queda na tela: os avisos da sessão antiga são ignorados", async () => {
     const f = sessaoFalsa();
     const h = await naSala(f);
+    boasVindas(f, "0315:atual");
     h.atual.ausentarDaSala();
     f.ouvintes.cair(); f.ouvintes.sair(...([1005] as never[]));
-    await h.deixarPassar();
+    boasVindas(f, "0315:de-uma-sessao-que-ja-saiu");
+    await passar(h);
     expect(h.atual.conexao).toBe("ocioso");
+    expect(lerRecuperacao(), "boas-vindas de sessão antiga não gravam").toBe("0315:atual");
     expect(lerRecuperacao()).not.toBeNull();
     await h.desmontar();
   });
@@ -104,24 +115,67 @@ describe("ausentar-se e abandonar", () => {
   it("ABANDONAR confirmado: a credencial some. Sem confirmação, nada muda", async () => {
     const sim = sessaoFalsa({ abandono: true });
     const a = await naSala(sim);
-    guardarRecuperacao("0315:t");
+    boasVindas(sim, "0315:t");
     expect(await a.atual.abandonarSala()).toBe(true);
+    await passar(a);
     expect(lerRecuperacao()).toBeNull();
-    expect(sim.chamadas).toEqual(["abandonar"]);
+    expect(a.atual.saiuDeVez, "é isto que leva à Home").toBe(true);
     await a.desmontar();
+    expect(sim.chamadas, "nada mais é pedido a uma sessão que o servidor fechou").toEqual(["abandonar"]);
 
     const nao = sessaoFalsa({ abandono: false });
     const b = await naSala(nao);
-    guardarRecuperacao("0315:t");
+    boasVindas(nao, "0315:t");
     expect(await b.atual.abandonarSala()).toBe(false);
-    await b.deixarPassar();
+    await passar(b);
     expect(lerRecuperacao()).toBe("0315:t");
     expect(b.atual.conexao).toBe("conectado");
+    expect(b.atual.saiuDeVez).toBe(false);
     // a confirmação que chega depois do prazo ainda vale: o servidor já liberou o assento
     nao.ouvintes.sair(...([4000] as never[]));
-    await b.deixarPassar();
+    await passar(b);
     expect(lerRecuperacao()).toBeNull();
+    expect(b.atual.saiuDeVez, "a tela não fica presa na falha").toBe(true);
     await b.desmontar();
+  });
+
+  it("uma confirmação ANTIGA de abandono não apaga a credencial da sala nova nem tira a pessoa dela", async () => {
+    let confirmar: (v: boolean) => void = () => {};
+    const velha = sessaoFalsa({ abandono: new Promise<boolean>((ok) => { confirmar = ok; }) });
+    const nova = sessaoFalsa({ credencial: "0777:nova", status: "lobby" });
+    const fila = [velha.s, nova.s];
+    const abrir: AbridorDeSessao = async () => fila.shift()!;
+    const h = await montarHook(() => useKingOnline(abrir), null);
+    h.atual.criarSala("Ana", "leao");
+    await passar(h);
+    boasVindas(velha, "0315:velha");
+    const pedido = h.atual.abandonarSala();
+    h.atual.ausentarDaSala();
+    await passar(h);
+    h.atual.criarSala("Ana", "leao");
+    await passar(h);
+    boasVindas(nova, "0777:nova");
+    confirmar(true);
+    await pedido;
+    await passar(h);
+    expect(lerRecuperacao()).toBe("0777:nova");
+    expect(h.atual.saiuDeVez).toBe(false);
+    expect(h.atual.conexao).toBe("conectado");
+    expect(nova.chamadas).toEqual([]);
+    await h.desmontar();
+  });
+
+  it("uma aba VELHA não mexe na credencial de quem assumiu o lugar, nem ao se ausentar, nem ao sair", async () => {
+    for (const acao of ["ausentarDaSala", "sairDaSala"] as const) {
+      const f = sessaoFalsa({ credencial: "0315:t1", status: "lobby" });
+      const h = await naSala(f);
+      boasVindas(f, "0315:t1");
+      guardarRecuperacao("0315:t2-da-outra-aba");
+      h.atual[acao]();
+      await passar(h);
+      expect(lerRecuperacao(), acao).toBe("0315:t2-da-outra-aba");
+      await h.desmontar();
+    }
   });
 
   it("sair 4000 SEM abandono pedido (outro aparelho assumiu) não apaga a credencial", async () => {
@@ -172,9 +226,59 @@ describe("voltar para a sala", () => {
     await h.deixarPassar();
     expect(lerRecuperacao()).toBe("0315:guardada");
     chegar(f.s);
-    for (let i = 0; i < 5; i++) await h.deixarPassar();
+    await passar(h);
     expect(f.chamadas).toEqual(["ausentar"]);
     expect(lerRecuperacao()).toBe("0315:trocada");
+    await h.desmontar();
+  });
+
+  it("UMA VOLTA POR VEZ: a segunda espera a primeira acabar de se ausentar e usa a credencial TROCADA", async () => {
+    let fechou: (c: string) => void = () => {};
+    const primeira = sessaoFalsa({ ausencia: new Promise<string>((ok) => { fechou = ok; }) });
+    const segunda = sessaoFalsa({ credencial: "0315:t2" });
+    const chegadas: ((s: SessaoKing) => void)[] = [];
+    const usadas: string[] = [];
+    const h = await voltarCom((p) => {
+      if (p.tipo === "voltar") usadas.push(p.recoveryToken);
+      return new Promise<SessaoKing>((ok) => { chegadas.push(ok); });
+    });
+    h.atual.ausentarDaSala(); // desiste no "Conectando…"
+    h.atual.voltarParaSala(); // e toca em Voltar de novo
+    await passar(h);
+    expect(usadas, "a segunda nem saiu").toEqual(["0315:guardada"]);
+    chegadas[0](primeira.s);
+    await passar(h);
+    expect(usadas, "a primeira ainda está fechando").toEqual(["0315:guardada"]);
+    fechou("0315:t1");
+    await passar(h, 20);
+    expect(usadas).toEqual(["0315:guardada", "0315:t1"]);
+    chegadas[1](segunda.s);
+    await passar(h);
+    expect(h.atual.conexao).toBe("conectado");
+    await h.desmontar();
+  });
+
+  it("uma volta TARDIA não sobrescreve a credencial de outra sala", async () => {
+    let chegar: (s: SessaoKing) => void = () => {};
+    const f = sessaoFalsa({ credencial: "0315:trocada" });
+    const h = await voltarCom(() => new Promise<SessaoKing>((ok) => { chegar = ok; }));
+    h.atual.ausentarDaSala();
+    guardarRecuperacao("0777:outra-sala");
+    chegar(f.s);
+    await passar(h);
+    expect(f.chamadas).toEqual(["ausentar"]);
+    expect(lerRecuperacao()).toBe("0777:outra-sala");
+    await h.desmontar();
+  });
+
+  it("desistir de CRIAR uma sala não apaga a volta de outra", async () => {
+    guardarRecuperacao("0315:guardada");
+    const h = await montarHook(() => useKingOnline(() => new Promise<SessaoKing>(() => {})), null);
+    h.atual.criarSala("Ana", "leao");
+    await passar(h);
+    h.atual.sairDaSala();
+    await passar(h);
+    expect(lerRecuperacao()).toBe("0315:guardada");
     await h.desmontar();
   });
 
@@ -220,6 +324,17 @@ describe("o botão da Home: só com o que retomar", () => {
     expect(await conferirEAplicar(async () => "encerrada")).toBe(false);
     expect(lerRecuperacao()).toBeNull();
   });
+  it("gravada pela VERSÃO ANTERIOR (que joga sem a trava): nunca é perguntada", async () => {
+    guardarRecuperacao("0315:nova-versao");
+    expect(recuperacaoConferivel()).toBe(true);
+    // uma aba aberta na versão anterior só conhece a chave principal
+    localStorage.setItem(CHAVE_RECUPERACAO, "0315:da-aba-antiga");
+    expect(recuperacaoConferivel()).toBe(false);
+    const conferir = vi.fn();
+    expect(await conferirEAplicar(conferir)).toBe(true);
+    expect(conferir).not.toHaveBeenCalled();
+    expect(lerRecuperacao()).toBe("0315:da-aba-antiga");
+  });
   it("uma credencial NOVA que entrou durante a pergunta não é apagada pela resposta da antiga", async () => {
     guardarRecuperacao("0315:velha");
     expect(await conferirEAplicar(async () => { guardarRecuperacao("0777:nova"); return "encerrada"; })).toBe(true);
@@ -229,12 +344,29 @@ describe("o botão da Home: só com o que retomar", () => {
     guardarRecuperacao("0315:t");
     expect(torneioParaVoltar(1_000_000)).toBeNull();
     guardarUltimoTorneio("123456", 1_000_000, null);
-    expect(torneioParaVoltar(1_000_000)).toEqual({ codigo: "123456", prazo: null });
-    guardarUltimoTorneio("123456", 1_000_000, 1_000_000 + 125_000);
-    expect(torneioParaVoltar(1_000_000)).toEqual({ codigo: "123456", prazo: "2:05" });
+    expect(torneioParaVoltar(1_000_000)).toEqual({ codigo: "123456", prazo: null, quem: null });
+    guardarQuemNoTorneio("999999", { nick: "Outra", avatar: "sapo" }); // de outro torneio: não vale
+    guardarQuemNoTorneio("123456", { nick: "Ana", avatar: "leao" });
+    guardarUltimoTorneio("123456", 1_000_000, 1_000_000 + 125_000); // renovar não perde quem é
+    expect(torneioParaVoltar(1_000_000)).toEqual({ codigo: "123456", prazo: "2:05", quem: { nick: "Ana", avatar: "leao" } });
     expect(torneioParaVoltar(1_000_000 + 125_000)).toBeNull();
+    guardarUltimoTorneio("654321", 1_000_000); // outro torneio não herda a identidade
+    expect(torneioParaVoltar(1_000_000)!.quem).toBeNull();
     esquecerUltimoTorneio();
     expect(lerRecuperacao()).toBe("0315:t");
+  });
+  it("as duas voltas ficam DENTRO de Jogar com amigos, a da sala primeiro, e fora dele não aparece nenhuma", () => {
+    desfazer(); desfazer = () => {};
+    const online = (o: Partial<OnlineDaHome>): OnlineDaHome => ({
+      indisponivel: null, podeVoltar: false, onCriar: () => {}, onEntrar: () => {}, onVoltar: () => {}, ...o,
+    });
+    const home = (o: OnlineDaHome) => parse(renderToStaticMarkup(<Home onStart={() => {}} onOpenAudio={() => {}} online={o} />));
+    const com = online({ podeVoltar: true, onVoltarAoTorneio: () => {}, torneioParaVoltar: { codigo: "123456", prazo: "4:59", quem: null } });
+    expect(home(com).text).not.toMatch(/Voltar/);
+    const aberto = home({ ...com, preparo: { codigo: "" } }).querySelector(".hm-online")!;
+    expect(aberto.querySelectorAll("button").map((b) => b.text.trim()).filter((x) => x.startsWith("↩")))
+      .toEqual(["↩ Voltar para a minha sala", "↩ Voltar ao torneio · 4:59"]);
+    expect(home({ ...online({}), preparo: { codigo: "" } }).text).not.toMatch(/Voltar/);
   });
 });
 
@@ -259,6 +391,13 @@ describe("o diálogo de saída", () => {
     const sala = ler("../../../server/src/rooms/KingRoom.ts");
     expect(sala, "em partida, a reserva não tem prazo").toContain('const espera = this.allowReconnection(client, "manual");');
     expect(EXPLICACAO_DO_ABANDONO).toContain("não ganha XP");
+    // a regra do XP dita no diálogo é a do servidor: conectado no fim e 60% das próprias cartas
+    const assento = (conectado: boolean, jogadasProprias: number) =>
+      ({ seat: 0, playerId: "p", bot: false, permanente: true, conectado, jogadasTotais: 100, jogadasProprias });
+    expect(participou(assento(true, PORCENTAGEM_PARA_XP))).toBe(true);
+    expect(participou(assento(true, PORCENTAGEM_PARA_XP - 1))).toBe(false);
+    expect(participou(assento(false, 100))).toBe(false);
+    expect(EXPLICACAO_DA_SAIDA_DA_SALA).toContain(`${PORCENTAGEM_PARA_XP}%`);
     expect(ABANDONO_DO_ANFITRIAO).toContain("anfitrião");
   });
   it("o Sair da Mesa e o VOLTAR do aparelho passam pela pergunta; nenhum sai direto", () => {
@@ -267,5 +406,8 @@ describe("o diálogo de saída", () => {
     expect(f).toContain("onRestart={pedirSaida}");
     expect(f).toMatch(/useBotaoVoltar\(g\.screen === "mesa" \|\| !!emPartida, aoVoltarDoAparelho\)/);
     expect(f).not.toMatch(/on(Home|Restart)=\{sair\}/);
+    // quem leva à Home é a confirmação do servidor; e o VOLTAR não fecha a espera do abandono
+    expect(f).toContain("if (g.saiuDeVez) onSair();");
+    expect(f).toContain("if (!abandonando) setSaidaAberta((v) => !v);");
   });
 });

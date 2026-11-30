@@ -76,8 +76,9 @@ export interface OnlineDaHome {
    * que ainda dá para retomar; `prazo` é o que o SERVIDOR disse ("m:ss"), se disse. Referência própria, sem
    * relação com a da sala nem com os jogos salvos neste aparelho.
    */
-  torneioParaVoltar?: { codigo: string; prazo: string | null } | null;
-  onVoltarAoTorneio?: (codigo: string) => void;
+  torneioParaVoltar?: { codigo: string; prazo: string | null; quem: { nick: string; avatar: string } | null } | null;
+  /** Com o apelido e o avatar da inscrição: se ela não existir mais, é com eles que a pessoa volta. */
+  onVoltarAoTorneio?: (codigo: string, nick: string, avatar: Avatar) => void;
   /**
    * O MINI-TORNEIO ONLINE (amigos + bots na mesma chave). Fica no painel de amigos, separado do
    * "Jogar mini-torneio" da fileira principal, que é o torneio SOLO. Ausente = build sem ele.
@@ -259,6 +260,23 @@ export function Home({
 
   const nome = nick.trim() || "Jogador";
 
+  /** Volta ao torneio com a identidade da inscrição. Sem ela (registro antigo), pede o avatar, como sempre. */
+  const voltarAoTorneio = () => {
+    const t = online?.torneioParaVoltar;
+    const voltar = online?.onVoltarAoTorneio;
+    if (!t || !voltar) return;
+    const avatarDela = AVATARES.find((a) => a === t.quem?.avatar);
+    if (t.quem && avatarDela) voltar(t.codigo, t.quem.nick, avatarDela);
+    else comAvatar((a) => voltar(t.codigo, nome, a));
+  };
+
+  /**
+   * TROCAR DE SALA COM UM LUGAR GUARDADO (30/11/2026): a credencial é uma só, e a da sala nova substitui a
+   * antiga. Pergunta antes; a entrada só acontece com o toque da pessoa.
+   */
+  const [trocandoDeSala, setTrocandoDeSala] = useState<(() => void) | null>(null);
+  const entrarEmSala = (acao: () => void) => { if (online?.podeVoltar) setTrocandoDeSala(() => acao); else acao(); };
+
   // PROTEÇÃO DO JOGO SALVO: com um salvo na mesma modalidade, começar outro pergunta antes. O salvo só é
   // substituído quando o novo começa de fato — fechar o seletor de avatar, ou voltar da escolha do
   // formato do mini-torneio, não perde nada. Uma modalidade nunca pergunta pela outra.
@@ -410,7 +428,7 @@ export function Home({
               <button
                 className="btn gold wide hm-voltar-torneio"
                 aria-label={`Voltar ao torneio ${online.torneioParaVoltar.codigo}${online.torneioParaVoltar.prazo ? `: prazo de ${online.torneioParaVoltar.prazo}, contado pelo servidor` : ""}`}
-                onClick={() => { sfxTap(); online.onVoltarAoTorneio!(online.torneioParaVoltar!.codigo); }}
+                onClick={() => { sfxTap(); voltarAoTorneio(); }}
               >
                 ↩ Voltar ao torneio{online.torneioParaVoltar.prazo ? ` · ${online.torneioParaVoltar.prazo}` : ""}
               </button>
@@ -428,7 +446,7 @@ export function Home({
             <p className="hm-modo">Partida online</p>
             <button
               className="btn violet wide"
-              onClick={() => { sfxTap(); comAvatar((a) => online.onCriar(nome, a)); }}
+              onClick={() => { sfxTap(); entrarEmSala(() => comAvatar((a) => online.onCriar(nome, a))); }}
             >
               Criar uma sala
             </button>
@@ -449,7 +467,7 @@ export function Home({
               ref={entrarRef}
               className="btn gold wide"
               disabled={codigo.length < TAMANHO_CODIGO}
-              onClick={() => { sfxTap(); comAvatar((a) => online.onEntrar(codigo, nome, a)); }}
+              onClick={() => { sfxTap(); entrarEmSala(() => comAvatar((a) => online.onEntrar(codigo, nome, a))); }}
             >
               Entrar na sala
             </button>
@@ -469,6 +487,20 @@ export function Home({
             )}
           </div>
         )
+      )}
+
+      {trocandoDeSala && online?.podeVoltar && (
+        <DialogoDeEscolha
+          id="trocar-sala"
+          titulo="Seu lugar em outra sala está guardado"
+          texto="Se você for para outra sala, o botão de voltar para a atual some. Se a partida continuar, o servidor segue jogando por você."
+          onCancelar={() => setTrocandoDeSala(null)}
+          opcoes={[
+            { rotulo: "Voltar para a minha sala", tom: "gold", onClick: () => { setTrocandoDeSala(null); online.onVoltar(); } },
+            { rotulo: "Cancelar", tom: "violet", onClick: () => setTrocandoDeSala(null) },
+            { rotulo: "Ir para outra sala", tom: "ghost", onClick: () => { const ir = trocandoDeSala; setTrocandoDeSala(null); ir(); } },
+          ]}
+        />
       )}
 
       {recuperando && jogoARecuperar && (

@@ -157,6 +157,27 @@ test("a Home de OUTRA ABA não pergunta pela sala e não derruba quem está joga
   } finally { await fechar(); }
 });
 
+test("TROCAR DE SALA com um lugar guardado pergunta antes; cancelar não perde a volta", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { convidado: p, fechar } = await mesaEmPartida(browser, { width: 667, height: 375 });
+  try {
+    await sair(p).click();
+    await dialogo(p).getByRole("button", { name: "Ausentar-me temporariamente" }).click();
+    await abrirAmigos(p);
+    await expect(voltarBtn(p)).toBeVisible({ timeout: 5_000 });
+    const antes = await credencial(p);
+    const pergunta = p.getByRole("alertdialog").filter({ hasText: "outra sala" });
+    await p.getByRole("button", { name: "Criar uma sala" }).click();
+    await expect(pergunta.getByRole("button")).toHaveText(["Voltar para a minha sala", "Cancelar", "Ir para outra sala"]);
+    await pergunta.getByRole("button", { name: "Cancelar" }).click();
+    await expect(p.locator(".hm-avdialogo")).toHaveCount(0);
+    expect(await credencial(p)).toBe(antes);
+    await p.getByRole("button", { name: "Criar uma sala" }).click();
+    await pergunta.getByRole("button", { name: "Voltar para a minha sala" }).click();
+    await expect(p.locator(".mesa")).toBeVisible({ timeout: 20_000 });
+  } finally { await fechar(); }
+});
+
 test("EXPIRAÇÃO: todos ausentes, a sala fecha em 2 minutos, e a volta some sozinha da Home", async ({ browser }) => {
   test.setTimeout(300_000);
   const { anfitriao, convidado, fechar } = await mesaEmPartida(browser, { width: 667, height: 375 });

@@ -9,7 +9,7 @@
 // Nível de segurança: credencial *bearer* de MVP. Quem tiver a string, tem o assento. É coerente
 // com o estágio do produto (sala privada entre amigos, código de 4 dígitos) e está registrado
 // como dívida — não como descuido.
-import { CHAVE_RECUPERACAO } from "./constantes.js";
+import { CHAVE_RECUPERACAO, CHAVE_RECUPERACAO_CONFERIVEL } from "./constantes.js";
 
 /** `localStorage` pode lançar (Safari privado, storage cheio). Nunca derrubar o jogo por isso. */
 function cofre(): Storage | null {
@@ -21,7 +21,10 @@ function cofre(): Storage | null {
 }
 
 export function guardarRecuperacao(token: string): void {
-  try { cofre()?.setItem(CHAVE_RECUPERACAO, token); } catch { /* sem persistência: só perde o retorno automático */ }
+  try {
+    cofre()?.setItem(CHAVE_RECUPERACAO, token);
+    cofre()?.setItem(CHAVE_RECUPERACAO_CONFERIVEL, token);
+  } catch { /* sem persistência: só perde o retorno automático */ }
 }
 
 export function lerRecuperacao(): string | null {
@@ -34,7 +37,34 @@ export function lerRecuperacao(): string | null {
 }
 
 export function esquecerRecuperacao(): void {
-  try { cofre()?.removeItem(CHAVE_RECUPERACAO); } catch { /* idem */ }
+  try {
+    cofre()?.removeItem(CHAVE_RECUPERACAO);
+    cofre()?.removeItem(CHAVE_RECUPERACAO_CONFERIVEL);
+  } catch { /* idem */ }
+}
+
+/**
+ * Esta credencial foi gravada por uma versão que segura a TRAVA da sala? (30/11/2026) Uma aba aberta na versão
+ * anterior grava só a chave principal e joga sem a trava: conferir a credencial dela derrubaria a partida.
+ */
+export function recuperacaoConferivel(): boolean {
+  const atual = lerRecuperacao();
+  try { return atual !== null && cofre()?.getItem(CHAVE_RECUPERACAO_CONFERIVEL) === atual; } catch { return false; }
+}
+
+/**
+ * Troca `de` por `para` SÓ se `de` ainda for a guardada. Outra aba pode ter assumido o lugar, ou outra sala
+ * ter entrado: a credencial delas nunca é sobrescrita por uma sessão mais velha.
+ */
+export function trocarRecuperacao(de: string | null, para: string): boolean {
+  if (de === null || lerRecuperacao() !== de) return false;
+  guardarRecuperacao(para);
+  return true;
+}
+
+/** Apaga SÓ se for esta. */
+export function esquecerSeFor(credencial: string | null): void {
+  if (credencial !== null && lerRecuperacao() === credencial) esquecerRecuperacao();
 }
 
 /**

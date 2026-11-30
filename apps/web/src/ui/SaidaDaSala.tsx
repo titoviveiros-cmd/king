@@ -12,16 +12,19 @@ import { DialogoDeEscolha } from "./DialogoDeEscolha.js";
 
 /** Igual a `salaOrfa` do servidor (teste de contrato). */
 export const MINUTOS_DA_SALA_VAZIA = 2;
+/** Igual a `participou` do servidor (teste de contrato). */
+export const PORCENTAGEM_PARA_XP = 60;
 
 export const EXPLICACAO_DA_SAIDA_DA_SALA =
   "Ausentar-me: o servidor joga por você, e o seu lugar fica guardado até o fim da partida. Para voltar, use Jogar com amigos. "
-  + `Se ninguém ficar conectado, a sala fecha em ${MINUTOS_DA_SALA_VAZIA} minutos. Abandonar: você deixa o lugar de vez.`;
+  + `Se ninguém ficar conectado, a sala fecha em ${MINUTOS_DA_SALA_VAZIA} minutos. Abandonar: você deixa o lugar de vez. `
+  + `Para ganhar XP, esteja na mesa no fim e jogue pelo menos ${PORCENTAGEM_PARA_XP}% das suas cartas.`;
 
 export const EXPLICACAO_DO_ABANDONO =
   "O servidor joga pelo seu lugar, e os outros continuam. O botão de voltar some, e outra pessoa com o código pode entrar no seu lugar. "
   + "Quem não está na mesa no fim não ganha XP nem recorde desta partida.";
 
-export const ABANDONO_DO_ANFITRIAO = " Outra pessoa da sala passa a ser o anfitrião.";
+export const ABANDONO_DO_ANFITRIAO = " Se houver outra pessoa na partida, ela passa a ser o anfitrião.";
 
 export const AVISO_DE_ABANDONO_NAO_CONFIRMADO =
   "Não foi possível confirmar a saída com o servidor. Confira sua internet e tente de novo, ou se ausente: assim você ainda pode voltar.";

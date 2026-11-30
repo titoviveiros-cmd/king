@@ -3,13 +3,14 @@
 //   • sem credencial guardada: não aparece, e nada é perguntado;
 //   • o servidor confirmou: aparece;
 //   • o servidor disse que acabou: a credencial é apagada, e o botão some;
-//   • não deu para saber (sem rede, outra aba na sala, navegador sem travas): aparece, porque a partida pode
+//   • não deu para saber (sem rede, outra aba na sala, navegador sem travas, credencial gravada pela versão
+//     anterior, que joga sem a trava): aparece, porque a partida pode
 //     estar viva. Se não estiver, a tentativa explica.
 //
 // Com a Home à vista, pergunta de novo a cada 30 s, quando a internet volta e quando a pessoa volta ao app.
 import { useEffect, useState } from "react";
 import { conferirVolta, type SituacaoDaVolta } from "../net/salaParaVoltar.js";
-import { esquecerRecuperacao, lerRecuperacao } from "../net/recuperacao.js";
+import { esquecerSeFor, lerRecuperacao, recuperacaoConferivel } from "../net/recuperacao.js";
 import { servidorConfigurado } from "../net/servidor.js";
 
 /** A primeira resposta demorou mais do que isto: o botão aparece sem esperar por ela. */
@@ -30,9 +31,10 @@ const conferirNoServidor: Conferir = async (credencial) => {
 export async function conferirEAplicar(conferir: Conferir = conferirNoServidor): Promise<boolean> {
   const credencial = lerRecuperacao();
   if (!credencial) return false;
+  if (!recuperacaoConferivel()) return true; // uma aba da versão anterior pode estar jogando com ela
   let situacao: SituacaoDaVolta = "incerta";
   try { situacao = await conferir(credencial); } catch { /* não deu para saber */ }
-  if (situacao === "encerrada" && lerRecuperacao() === credencial) esquecerRecuperacao();
+  if (situacao === "encerrada") esquecerSeFor(credencial);
   return lerRecuperacao() !== null;
 }
 

@@ -22,6 +22,7 @@ function salaFalsa(estadoInicial: unknown = null) {
   const enviadas: { tipo: string; payload: unknown }[] = [];
   let saiuConsentido: boolean | null = null;
   const saidas: (boolean | null)[] = [];
+  let tentativas = 0;
   const sala = {
     roomId: "0315",
     state: estadoInicial,
@@ -36,8 +37,8 @@ function salaFalsa(estadoInicial: unknown = null) {
     onError: (cb: (c: number, m?: string) => void) => { ouvintes.erro.push(cb); },
     send: (tipo: string, payload: unknown) => { enviadas.push({ tipo, payload }); },
     leave: (consentido?: boolean) => { saiuConsentido = consentido ?? null; saidas.push(saiuConsentido); return Promise.resolve(0); },
-    reconnection: { enabled: true },
-    connection: { isOpen: true },
+    reconnection: { enabled: true, isReconnecting: false },
+    connection: { isOpen: true, reconnect: () => { tentativas++; }, transport: { ws: { readyState: 1 } } },
     reconnectionToken: "0315:tok",
   };
   return {
@@ -46,6 +47,7 @@ function salaFalsa(estadoInicial: unknown = null) {
     enviadas,
     consentido: () => saiuConsentido,
     saidas,
+    tentativas: () => tentativas,
     crua: sala,
     mudarEstado(novo: unknown) { sala.state = novo; for (const cb of ouvintes.estado) cb(novo); },
   };
@@ -151,13 +153,39 @@ describe("envelope da sessão", () => {
     expect(f.consentido()).toBe(true);
   });
 
-  it("AUSENTAR não avisa que saiu, desliga a volta automática e fecha até a retomada que já estava a caminho", () => {
+  // O que acontece com o SDK e o servidor de verdade está em ausenciaReal.test.ts.
+  it("AUSENTAR com a conexão de pé: não avisa que saiu, desliga a volta automática e termina quando fecha", async () => {
     const f = salaFalsa(ESTADO);
-    envolverSala(f.sala).ausentar();
+    const p = envolverSala(f.sala).ausentar();
     expect(f.crua.reconnection.enabled).toBe(false);
     expect(f.saidas).toEqual([false]);
+    f.ouvintes.saiu.at(-1)!(1005);
+    expect(await p).toBe("0315:tok");
+  });
+
+  it("AUSENTAR com a volta só AGENDADA: não fecha nada, e a tentativa não sai mais", async () => {
+    const f = salaFalsa(ESTADO);
+    f.crua.reconnection.isReconnecting = true;
+    f.crua.connection.transport.ws.readyState = 3;
+    expect(await envolverSala(f.sala).ausentar()).toBe("0315:tok");
+    f.crua.connection.reconnect();
+    expect(f.tentativas()).toBe(0);
+    expect(f.saidas).toEqual([]);
+  });
+
+  it("AUSENTAR com a volta NO AR: só fecha DEPOIS da confirmação, e devolve a credencial nova", async () => {
+    const f = salaFalsa(ESTADO);
+    f.crua.reconnection.isReconnecting = true;
+    f.crua.connection.transport.ws.readyState = 0;
+    const p = envolverSala(f.sala).ausentar();
+    expect(f.saidas, "fechar agora custaria o lugar").toEqual([]);
     f.ouvintes.voltou.at(-1)!();
-    expect(f.saidas).toEqual([false, false]);
+    expect(f.saidas, "no próprio aviso, o SDK ainda não confirmou").toEqual([]);
+    f.crua.reconnectionToken = "0315:novo";
+    await new Promise((ok) => setTimeout(ok, 5));
+    expect(f.saidas).toEqual([false]);
+    f.ouvintes.saiu.at(-1)!(1005);
+    expect(await p).toBe("0315:novo");
   });
 
   it("ABANDONAR só confirma com o 4000 do servidor; outro código, demora ou sem conexão = não saiu", async () => {
@@ -178,6 +206,11 @@ describe("envelope da sessão", () => {
     fora.crua.connection.isOpen = false;
     expect(await envolverSala(fora.sala).abandonar()).toBe(false);
     expect(fora.saidas).toEqual([]);
+
+    const voltando = salaFalsa(ESTADO);
+    voltando.crua.reconnection.isReconnecting = true;
+    expect(await envolverSala(voltando.sala).abandonar(), "aberta, mas o servidor ainda não escuta").toBe(false);
+    expect(voltando.saidas).toEqual([]);
   });
 
   it("a credencial é a atual da sala, e só se tiver a forma certa", () => {

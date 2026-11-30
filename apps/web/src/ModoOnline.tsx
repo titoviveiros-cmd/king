@@ -50,26 +50,38 @@ export default function ModoOnline({
   // partida a perder: sai direto.
   const emPartida = g.game ? g.game.phase() !== "matchEnd" : g.sala?.status === "playing";
   const [saidaAberta, setSaidaAberta] = useState(false);
-  const perguntando = saidaAberta && emPartida;
+  const perguntando = saidaAberta && emPartida && (g.conexao !== "encerrada" || g.saiuDeVez);
   const ficar = useCallback(() => setSaidaAberta(false), []);
-  const pedirSaida = useCallback(() => { if (emPartida) setSaidaAberta(true); else sair(); }, [emPartida, sair]);
+  /** O pedido de abandono está no ar: nada fecha a espera, nem o VOLTAR. */
+  const [abandonando, setAbandonando] = useState(false);
+  // A CONEXÃO ACABOU sem abandono confirmado: não há o que perguntar. Vai à Home e GUARDA a volta, que lá é
+  // conferida com o servidor.
+  const semConexao = g.conexao === "encerrada";
+  const irParaHome = useCallback(() => { ausentarDaSala(); onSair(); }, [ausentarDaSala, onSair]);
+  const pedirSaida = useCallback(() => {
+    if (!emPartida) sair();
+    else if (semConexao) irParaHome();
+    else setSaidaAberta(true);
+  }, [emPartida, semConexao, sair, irParaHome]);
   const aoVoltarDoAparelho = useCallback(() => {
     if (!emPartida) { sair(); return; }
+    if (semConexao && !abandonando) { irParaHome(); return; }
     // O `popstate` já consumiu a entrada da Mesa no histórico: ela é reposta (como nas outras modalidades).
     window.history.pushState({ king: "mesa" }, "");
-    setSaidaAberta((v) => !v);
-  }, [emPartida, sair]);
+    if (!abandonando) setSaidaAberta((v) => !v);
+  }, [emPartida, semConexao, abandonando, sair, irParaHome]);
+  // QUEM LEVA À HOME É A CONFIRMAÇÃO DO SERVIDOR, mesmo depois do prazo da tela.
+  useEffect(() => { if (g.saiuDeVez) onSair(); }, [g.saiuDeVez, onSair]);
   // A partida acabou com a pergunta aberta: ela não reaparece sozinha numa partida seguinte.
   useEffect(() => { if (!emPartida) setSaidaAberta(false); }, [emPartida]);
   const painelDeSaida = perguntando && (
     <SaidaDaSala
       anfitriao={g.souAnfitriao}
       onFicar={ficar}
-      onAusentar={() => { ausentarDaSala(); onSair(); }}
+      onAusentar={irParaHome}
       onAbandonar={async () => {
-        const saiu = await abandonarSala();
-        if (saiu) onSair();
-        return saiu;
+        setAbandonando(true);
+        try { return await abandonarSala(); } finally { setAbandonando(false); }
       }}
     />
   );
@@ -101,7 +113,11 @@ export default function ModoOnline({
       <>
         <div className="home">
           <div className="kw">KING</div>
-          <p className="tg" role="status">Entrando na partida… A mesa aparece na próxima jogada.</p>
+          <p className="tg" role="status">
+            {semConexao || g.conexao === "erro" ? "A conexão com a partida terminou. Volte por Jogar com amigos."
+              : g.conexao === "reconectando" ? "Reconectando à partida…"
+              : "Entrando na partida… A mesa aparece na próxima jogada."}
+          </p>
           <button className="btn violet" onClick={() => { sfxTap(); pedirSaida(); }}>Sair</button>
         </div>
         {painelDeSaida}

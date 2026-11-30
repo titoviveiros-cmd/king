@@ -4,7 +4,7 @@ import { resumoDaPartidaSalva } from "./game/partidaIndividual.js";
 import { jogosSemConta } from "./game/recuperacaoDeSaves.js";
 import { SaidaDaPartida } from "./ui/SaidaDaPartida.js";
 import { Home, preparoDoConvite, type IndividualDaHome, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
-import { AVATARES, type Avatar } from "./ui/avatares.js";
+import type { Avatar } from "./ui/avatares.js";
 import { haTorneioParaContinuar } from "./torneio/persistencia.js";
 import { encerrarTorneioEliminado } from "./torneio/retomada.js";
 import "./torneio/home.css";
@@ -289,8 +289,7 @@ function ModoLocal({
     indisponivel: servidor.ok ? null : servidor.motivo,
     podeVoltar: salaParaVoltar,
     torneioParaVoltar: abreTorneio ? torneioParaVoltar : null,
-    // O apelido e o avatar são os da inscrição, que o servidor guarda: estes só preenchem o pedido.
-    onVoltarAoTorneio: abreTorneio && ((codigo) => abreTorneio("Jogador", AVATARES[0], codigo)),
+    onVoltarAoTorneio: abreTorneio && ((codigo, nick, avatar) => abreTorneio(nick, avatar, codigo)),
     onCriar: (nick, avatar) => onIrParaOnline({ tipo: "criar", nick, avatar }),
     onEntrar: (codigo, nick, avatar) => onIrParaOnline({ tipo: "entrar", codigo, nick, avatar }),
     onVoltar: () => onIrParaOnline({ tipo: "voltar" }),

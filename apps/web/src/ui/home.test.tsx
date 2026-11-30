@@ -127,7 +127,10 @@ describe("o painel pronto (convite por link ou entrada que falhou)", () => {
   it("entrar SÓ pelo toque: a única chamada a onEntrar está no clique do botão", () => {
     const codigo = FONTE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     expect(codigo.match(/online\.onEntrar\(/g)).toHaveLength(1);
-    expect(codigo).toMatch(/onClick=\{\(\) => \{ sfxTap\(\); comAvatar\(\(a\) => online\.onEntrar\(codigo, nome, a\)\); \}\}/);
+    expect(codigo).toMatch(/onClick=\{\(\) => \{ sfxTap\(\); entrarEmSala\(\(\) => comAvatar\(\(a\) => online\.onEntrar\(codigo, nome, a\)\)\); \}\}/);
+    // a troca de sala só roda a entrada guardada quando a pessoa toca em "Ir para outra sala"
+    expect(codigo.match(/\bir\(\)/g)).toHaveLength(1);
+    expect(codigo).toContain('rotulo: "Ir para outra sala", tom: "ghost", onClick: () => { const ir = trocandoDeSala; setTrocandoDeSala(null); ir(); }');
   });
 });
 

@@ -108,7 +108,22 @@ function ItemDaVitrine({ item, exclusiva, nivel, equipados, ocupado, podeEquipar
 /** Por que a vitrine não mostra nível nem XP. Nunca um "nível 1" ou "0 XP" inventado. */
 export const SEM_SESSAO = "Seu nível e seu XP aparecem aqui depois da sua primeira partida online com outras pessoas.";
 export const SEM_PROGRESSO = "Não foi possível ler seu nível agora. Confira sua internet e abra a Home de novo.";
+export const LENDO = "Lendo seu nível…";
 export const SEM_ESCOLHAS = "Não foi possível ler o que você equipou. Dá para ver os itens, mas não para equipar agora.";
+
+/** Quanto a vitrine espera uma leitura antes de dizer que ela falhou. */
+export const ESPERA_DA_LEITURA_MS = 3_000;
+
+/** `true` depois da espera, se ainda faltar a leitura. Começa de novo quando o que falta muda. */
+function useDemorou(falta: string | null): boolean {
+  const [vencida, setVencida] = useState<string | null>(null);
+  useEffect(() => {
+    if (!falta) return;
+    const id = window.setTimeout(() => setVencida(falta), ESPERA_DA_LEITURA_MS);
+    return () => window.clearTimeout(id);
+  }, [falta]);
+  return falta !== null && vencida === falta;
+}
 
 /**
  * O TOPO DA VITRINE (30/11/2026): nível, XP acumulado, quanto falta e a próxima recompensa. Os números são os
@@ -156,14 +171,15 @@ export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso
 }) {
   const nivel = progresso?.nivel ?? 0;
   const podeEquipar = !!progresso && !!equipados;
+  const demorou = useDemorou(!comSessao ? null : !progresso ? "progresso" : !equipados ? "escolhas" : null);
   return (
     <div className="ov" onClick={onFechar}>
       <div className="ovcard itens" role="dialog" aria-modal="true" aria-labelledby="it-titulo" onClick={(e) => e.stopPropagation()}>
         <h2 id="it-titulo">Itens da Coroa</h2>
         {progresso
           ? <ResumoDoNivel p={progresso} />
-          : <p className="it-explica" role="status">{comSessao ? SEM_PROGRESSO : SEM_SESSAO}</p>}
-        {progresso && !equipados && <p className="it-explica" role="status">{SEM_ESCOLHAS}</p>}
+          : <p className="it-explica" role="status">{!comSessao ? SEM_SESSAO : demorou ? SEM_PROGRESSO : LENDO}</p>}
+        {progresso && !equipados && demorou && <p className="it-explica" role="status">{SEM_ESCOLHAS}</p>}
         <div className="it-lista">
           {CATEGORIAS.map((cat) => (
             <section key={cat.id} className={`it-categoria cat-${cat.id}`} aria-labelledby={`it-cat-${cat.id}`}>
