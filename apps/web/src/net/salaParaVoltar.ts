@@ -59,6 +59,39 @@ export async function ocuparSala(t: Travas | null = travasDoNavegador()): Promis
   return soltar;
 }
 
+export const TRAVA_DA_VOLTA = "king:volta-online";
+
+/** Sem a API de travas, a fila vale ao menos nesta aba. */
+let filaDaAba: Promise<unknown> = Promise.resolve();
+const travasDaAba: Travas = {
+  request: (_nome, _opcoes, fn) => {
+    const vez = filaDaAba.then(() => fn({}));
+    filaDaAba = vez.catch(() => undefined);
+    return vez;
+  },
+};
+
+/**
+ * UMA VOLTA POR VEZ, entre telas e abas (30/11/2026). Duas voltas com a mesma credencial podem inutilizar a
+ * reserva no Colyseus: a segunda a marca como usada antes de ser recusada. Quem volta ou se ausenta pega a
+ * vez na hora do pedido e só a devolve quando TUDO terminou, inclusive o fechamento de uma sessão que chegou
+ * tarde. Devolve como soltar, ou `null` se a vez não chegou no prazo.
+ */
+export function pegarAVezDaVolta(prazoMs: number, t: Travas = travasDoNavegador() ?? travasDaAba): Promise<(() => void) | null> {
+  return new Promise((ok) => {
+    let desistiu = false;
+    let soltar: () => void = () => {};
+    const solta = new Promise<void>((fim) => { soltar = fim; });
+    const prazo = setTimeout(() => { desistiu = true; ok(null); }, prazoMs);
+    t.request(TRAVA_DA_VOLTA, { mode: "exclusive" }, () => {
+      if (desistiu) return undefined;
+      clearTimeout(prazo);
+      ok(soltar);
+      return solta;
+    }).catch(() => { clearTimeout(prazo); ok(() => {}); }); // a trava falhou: voltar continua possível
+  });
+}
+
 /** Pergunta ao servidor se `credencial` (`sala:token`) ainda vale. Nunca lança. */
 export async function conferirVolta(
   urlDoServidor: string,

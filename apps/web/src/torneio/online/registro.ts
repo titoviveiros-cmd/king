@@ -25,6 +25,19 @@ interface RegistroDoUltimo {
    * a resposta chegou. Sem ele (o servidor não disse nada), a tela não mostra contagem nenhuma.
    */
   prazoAte?: number | null;
+  /**
+   * O apelido e o avatar da última entrada (30/11/2026): se a inscrição não existir mais (saiu do lobby), a
+   * volta pela Home reinscreve a pessoa com o que ela escolheu. Registro antigo não tem.
+   */
+  quem?: IdentidadeNoTorneio | null;
+}
+
+export interface IdentidadeNoTorneio { nick: string; avatar: string }
+
+function lerQuem(v: unknown): IdentidadeNoTorneio | null {
+  const q = v as { nick?: unknown; avatar?: unknown } | null | undefined;
+  return typeof q?.nick === "string" && q.nick !== "" && typeof q.avatar === "string" && q.avatar !== ""
+    ? { nick: q.nick.slice(0, 14), avatar: q.avatar } : null;
 }
 
 function lerRegistro(): RegistroDoUltimo | null {
@@ -35,6 +48,7 @@ function lerRegistro(): RegistroDoUltimo | null {
     return {
       codigo: v.codigo, vistoEm: Number.isSafeInteger(v.vistoEm) ? (v.vistoEm as number) : null,
       prazoAte: Number.isSafeInteger(prazoAte) ? (prazoAte as number) : null,
+      quem: lerQuem((v as { quem?: unknown }).quem),
     };
   } catch { return null; }
 }
@@ -66,7 +80,20 @@ export function ultimoTorneioExpirado(agora = Date.now()): string | null {
   return r && !registroValido(r, agora) ? r.codigo : null;
 }
 export function guardarUltimoTorneio(codigo: string, agora = Date.now(), prazoAte: number | null = null): void {
-  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ codigo, vistoEm: agora, prazoAte })); } catch { /* sem storage: segue */ }
+  const antes = lerRegistro();
+  const quem = antes?.codigo === codigo ? antes.quem : null; // do mesmo torneio: a identidade fica
+  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ codigo, vistoEm: agora, prazoAte, ...(quem ? { quem } : {}) })); } catch { /* sem storage: segue */ }
+}
+/** Anota com que apelido e avatar a pessoa entrou NESTE torneio. */
+export function guardarQuemNoTorneio(codigo: string, quem: IdentidadeNoTorneio): void {
+  const r = lerRegistro();
+  if (r?.codigo !== codigo || !lerQuem(quem)) return;
+  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ ...r, quem: lerQuem(quem) })); } catch { /* idem */ }
+}
+/** Com que apelido e avatar a pessoa entrou no torneio guardado, se ele for este. */
+export function quemNoTorneio(codigo: string): IdentidadeNoTorneio | null {
+  const r = lerRegistro();
+  return r?.codigo === codigo ? r.quem ?? null : null;
 }
 /**
  * Conectado agora: renova o "visto em" do registro — só se ele é deste mesmo torneio. O prazo do

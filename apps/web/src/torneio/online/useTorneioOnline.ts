@@ -8,7 +8,7 @@ import type { FormatoDoTorneio, SuaMesa, VoceNoTorneio } from "@king/protocol";
 import { servidorConfigurado } from "../../net/servidor.js";
 import {
   abridorDeTorneio, abrirTorneioComPrazo, AVISO_DE_PRAZO_ESGOTADO, AVISO_DO_TORNEIO_ANTERIOR, deveEsquecerOUltimo,
-  esquecerUltimoTorneio, gravarPrazoDoServidor, guardarUltimoTorneio, lerUltimoTorneio, mensagemDoTorneio, prazoDeVoltaEsgotado,
+  esquecerUltimoTorneio, gravarPrazoDoServidor, guardarQuemNoTorneio, guardarUltimoTorneio, lerUltimoTorneio, mensagemDoTorneio, prazoDeVoltaEsgotado,
   codigoGuardado, provedorDoTorneio, renovarUltimoTorneio, ultimoTorneioExpirado,
   type AbridorDeTorneio, type PedidoDeTorneio, type SessaoDoTorneio,
 } from "./sessao.js";
@@ -127,6 +127,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
       sessao.current = s;
       guardarUltimoTorneio(s.codigo);
       setUltimo(s.codigo);
+      guardarQuemNoTorneio(s.codigo, { nick: pedido.nick, avatar: pedido.avatar });
       s.aoMudarEstado((e) => setEstado(e));
       s.ao("TORNEIO_VOCE", (v) => setVoce(v));
       s.ao("TORNEIO_SUA_MESA", (m) => setMinhaMesa(m));

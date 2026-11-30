@@ -94,7 +94,7 @@ describe("cada ponto de captura no lugar certo", () => {
     const f = ler("game/useKingOnline.ts");
     // Abriu de verdade, NO PRAZO, e a tentativa ainda vale (hotfix vc1): sessão que chega tarde ou
     // depois de "Sair" é fechada antes de contar.
-    const aberta = f.indexOf("const s = await abrirComPrazo(abrir, pedido, undefined, largar);");
+    const aberta = f.indexOf("const s = await abrirComPrazo(abrirESoltar, p, undefined, largar);");
     expect(aberta).toBeGreaterThan(-1);
     const abrir = f.indexOf("if (minha !== tentativa.current) { largar(s); return; }", aberta);
     expect(abrir, "a tentativa vencida é descartada antes de medir").toBeGreaterThan(aberta);

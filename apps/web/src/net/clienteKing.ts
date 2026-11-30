@@ -89,8 +89,9 @@ export interface SessaoKing {
   /**
    * AUSENTAR-SE (30/11/2026): fecha a conexão SEM avisar que saiu e sem tentar voltar sozinha. Para o
    * servidor é uma queda: o assento fica reservado, ele joga pela pessoa e a credencial traz ela de volta.
+   * Termina quando nada mais vai acontecer nesta conexão, e devolve a credencial FINAL (ela pode trocar aqui).
    */
-  ausentar(): void;
+  ausentar(): Promise<string | null>;
   /** Saída definitiva CONFIRMADA: `true` só quando o servidor fechou a conexão por este pedido. */
   abandonar(prazoMs?: number): Promise<boolean>;
   /** A credencial de retorno atual (`sala:token`), ou `null`. Ela troca a cada volta. */
@@ -161,6 +162,18 @@ export function lerEstadoDaSala(bruto: unknown): EstadoDaSalaLido | null {
 
 // ───────────────────────── implementação Colyseus ─────────────────────────
 
+/** A credencial atual da sala, se tiver a forma certa. */
+function credencialDe(sala: Room): string | null {
+  const c: unknown = sala.reconnectionToken;
+  return typeof c === "string" && c.includes(":") ? c : null;
+}
+
+/** Há um socket conectando (0) ou aberto (1)? Sem conseguir ler, supõe que sim: esperar nunca custa o lugar. */
+function tentativaNoAr(sala: Room): boolean {
+  const estado = (sala.connection as unknown as { transport?: { ws?: { readyState?: unknown } } } | undefined)?.transport?.ws?.readyState;
+  return typeof estado !== "number" || estado <= 1;
+}
+
 /** Exportado para teste: liga um objeto com a forma de `Room` à interface `SessaoKing`. */
 export function envolverSala(sala: Room): SessaoKing {
   let ultimo: EstadoDaSalaLido | null = lerEstadoDaSala(sala.state);
@@ -181,20 +194,41 @@ export function envolverSala(sala: Room): SessaoKing {
     ausentar() {
       // Sem isto, o SDK trataria o próprio fechamento como queda e traria a pessoa de volta sozinho.
       sala.reconnection.enabled = false;
-      // Uma retomada que já estava agendada (caiu um instante antes) ainda pode completar: fecha também.
-      sala.onReconnect(() => { void sala.leave(false); });
-      void sala.leave(false);
+      return new Promise<string | null>((ok) => {
+        let acabou = false;
+        const acabar = () => {
+          if (acabou) return;
+          acabou = true;
+          clearTimeout(limite);
+          ok(credencialDe(sala));
+        };
+        const limite = setTimeout(() => { if (!acabou) void sala.leave(false); acabar(); }, PRAZO_DA_AUSENCIA_MS);
+        sala.onLeave(acabar);
+        if (!sala.reconnection.isReconnecting) {
+          if (sala.connection?.isOpen) void sala.leave(false); else acabar();
+          return;
+        }
+        // A VOLTA AUTOMÁTICA ESTÁ EM ANDAMENTO. Fechar agora poderia custar o LUGAR: se o servidor já aceitou a
+        // volta, ele trocou a credencial e espera a confirmação (ACK). Sem ela, desiste da reserva.
+        //  • tentativa só agendada: não sai mais, e a credencial guardada continua valendo;
+        //  • tentativa no ar: espera o resultado. Se voltou, o SDK grava a credencial nova e confirma logo DEPOIS
+        //    deste aviso, por isso o fechamento espera um passo. Se falhou, ele encerra (a volta está desligada).
+        sala.connection.reconnect = () => {};
+        if (!tentativaNoAr(sala)) { acabar(); return; }
+        sala.onReconnect(() => { setTimeout(() => { void sala.leave(false); }, 0); });
+      });
     },
     abandonar(prazoMs = PRAZO_DO_ABANDONO_MS) {
       // Sem conexão, o pedido não chega, e o assento continuaria reservado: não dá para dizer "saiu".
-      if (!sala.connection?.isOpen) return Promise.resolve(false);
+      // No meio de uma volta, o socket pode estar aberto sem o servidor ainda escutar: também não chega.
+      if (!sala.connection?.isOpen || sala.reconnection.isReconnecting) return Promise.resolve(false);
       return new Promise<boolean>((ok) => {
         const id = setTimeout(() => ok(false), prazoMs);
         sala.onLeave((codigo) => { clearTimeout(id); ok(codigo === SAIDA_PEDIDA); });
         void sala.leave(true);
       });
     },
-    credencial() { return typeof sala.reconnectionToken === "string" && sala.reconnectionToken.includes(":") ? sala.reconnectionToken : null; },
+    credencial() { return credencialDe(sala); },
     estado() { return ultimo; },
   };
 }
@@ -208,6 +242,8 @@ function vazio(): EstadoDaSalaLido {
 
 /** O código com que o servidor fecha a conexão de quem pediu para sair (Colyseus: `CloseCode.CONSENTED`). */
 export const SAIDA_PEDIDA = 4000;
+/** Quanto se espera uma volta em andamento terminar antes de fechar assim mesmo. A tela não espera por isso. */
+export const PRAZO_DA_AUSENCIA_MS = 15_000;
 /** Quanto a pessoa espera a confirmação do abandono. */
 export const PRAZO_DO_ABANDONO_MS = 5_000;
 

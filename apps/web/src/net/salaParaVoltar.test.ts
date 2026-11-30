@@ -3,7 +3,9 @@
  * a conexão viva), só o "não" do próprio jogo apaga a referência, e nenhuma falha impede de jogar ou de voltar.
  */
 import { describe, expect, it, vi } from "vitest";
-import { conferirVolta, ocuparSala, PRAZO_DA_CONFERENCIA_MS, voltaRecusadaDeVez, type Travas } from "./salaParaVoltar.js";
+import {
+  conferirVolta, ocuparSala, pegarAVezDaVolta, PRAZO_DA_CONFERENCIA_MS, voltaRecusadaDeVez, type Travas,
+} from "./salaParaVoltar.js";
 
 /** As travas do navegador, no essencial: compartilhadas convivem; a exclusiva espera, ou é recusada com `ifAvailable`. */
 function travasFalsas() {
@@ -129,6 +131,31 @@ describe("conferirVolta", () => {
       expect(await conferirVolta(URL_DO_SERVIDOR, c, travasFalsas().t, buscar), c).toBe("incerta");
     }
     expect(buscar).not.toHaveBeenCalled();
+  });
+});
+
+describe("pegarAVezDaVolta: uma volta por vez", () => {
+  it("a segunda espera a primeira terminar de verdade", async () => {
+    const { t } = travasFalsas();
+    const primeira = await pegarAVezDaVolta(1_000, t);
+    let chegou = false;
+    const segunda = pegarAVezDaVolta(1_000, t).then((s) => { chegou = true; return s; });
+    await new Promise((ok) => setTimeout(ok, 10));
+    expect(chegou).toBe(false);
+    primeira!();
+    (await segunda)!();
+  });
+  it("sem a vez no prazo, devolve null; e não fica com ela quando chegar depois", async () => {
+    const { t } = travasFalsas();
+    const primeira = await pegarAVezDaVolta(1_000, t);
+    expect(await pegarAVezDaVolta(5, t)).toBeNull();
+    primeira!();
+    await new Promise((ok) => setTimeout(ok, 0));
+    (await pegarAVezDaVolta(100, t))!();
+  });
+  it("sem a API, a fila vale nesta aba; com a API falhando, voltar continua possível", async () => {
+    const quebrada: Travas = { request: () => Promise.reject(new Error("recusada")) };
+    expect(await pegarAVezDaVolta(100, quebrada)).toBeTypeOf("function");
   });
 });
 

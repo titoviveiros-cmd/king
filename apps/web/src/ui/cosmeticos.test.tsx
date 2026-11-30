@@ -18,7 +18,7 @@ import {
   paraCelebrar, proximoDesbloqueio, type Equipados, type ItemId, type PortaDeCosmeticos,
 } from "../auth/cosmeticos.js";
 import {
-  MAX_NA_CELEBRACAO, NovoItemDesbloqueado, ORIGEM_DO_XP, SEM_ESCOLHAS, SEM_PROGRESSO, SEM_SESSAO, VitrineDeItens,
+  LENDO, MAX_NA_CELEBRACAO, NovoItemDesbloqueado, ORIGEM_DO_XP, SEM_SESSAO, VitrineDeItens,
 } from "./Cosmeticos.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
 import { BalaoSocial, BotaoSocial, reacoesDaMesa, type MesaMultiplayer } from "./MesaOnline.js";
@@ -347,7 +347,8 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
   });
 
   it("SEM PROGRESSO o catálogo aparece inteiro, com os níveis oficiais e sem nível, XP, 'em uso' ou botão inventado", () => {
-    for (const [comSessao, frase] of [[false, SEM_SESSAO], [true, SEM_PROGRESSO]] as const) {
+    // com sessão, primeiro ela diz que está lendo; a falha só depois da espera (e2e do progresso)
+    for (const [comSessao, frase] of [[false, SEM_SESSAO], [true, LENDO]] as const) {
       const r = desenhar(null, null, comSessao);
       expect(r.querySelector(".it-explica")!.text).toBe(frase);
       expect(r.querySelector(".it-resumo")).toBeNull();
@@ -359,9 +360,9 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
     }
   });
 
-  it("com progresso e SEM as escolhas: mostra o que o nível libera, avisa, e nada se equipa", () => {
+  it("com progresso e SEM as escolhas: mostra o que o nível libera, e nada se equipa (o aviso vem depois da espera)", () => {
     const r = desenhar(progressoNo(8), null);
-    expect(r.querySelector(".it-explica")!.text).toBe(SEM_ESCOLHAS);
+    expect(r.querySelector(".it-explica")).toBeNull();
     expect(item(r, "mesa-azul").querySelector(".it-estado")!.text).toBe("Desbloqueado");
     expect(item(r, "mesa-imperial").querySelector(".it-estado")!.text).toBe("Livre");
     expect(item(r, "mesa-preta").querySelector(".it-estado")!.text).toBe("🔒 Nível 12");

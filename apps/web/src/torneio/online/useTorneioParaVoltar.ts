@@ -2,19 +2,25 @@
 // MESMAS regras do botão da tela do torneio: some no fim do prazo, e quem decide se a volta vale é o servidor.
 // Nada aqui toca na sala, na partida individual nem no mini-torneio contra bots.
 import { useEffect, useState } from "react";
-import { lerUltimoTorneio, prazoGuardado, relogioDoPrazo } from "./registro.js";
+import { lerUltimoTorneio, prazoGuardado, quemNoTorneio, relogioDoPrazo, type IdentidadeNoTorneio } from "./registro.js";
 
 export interface TorneioParaVoltar {
   codigo: string;
   /** "m:ss" do prazo que o SERVIDOR disse, ou `null`: sem ele, nenhuma contagem é inventada. */
   prazo: string | null;
+  /** O apelido e o avatar com que a pessoa entrou, ou `null` (registro antigo): aí a Home pede, como sempre. */
+  quem: IdentidadeNoTorneio | null;
 }
 
 export function torneioParaVoltar(agora = Date.now()): TorneioParaVoltar | null {
   const codigo = lerUltimoTorneio(agora);
   if (!codigo) return null;
   const guardado = prazoGuardado();
-  return { codigo, prazo: guardado?.codigo === codigo ? relogioDoPrazo(guardado.prazoAte - agora) : null };
+  return {
+    codigo,
+    prazo: guardado?.codigo === codigo ? relogioDoPrazo(guardado.prazoAte - agora) : null,
+    quem: quemNoTorneio(codigo),
+  };
 }
 
 export function useTorneioParaVoltar(naHome: boolean): TorneioParaVoltar | null {
