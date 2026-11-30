@@ -17,7 +17,10 @@ import {
   baralhoQueVale, criarCosmeticos, estadoDoItem, guardarMesa, itemDaToalha, liberadosNo, marcarCelebrados, mesaGuardada,
   paraCelebrar, proximoDesbloqueio, type Equipados, type ItemId, type PortaDeCosmeticos,
 } from "../auth/cosmeticos.js";
-import { MAX_NA_CELEBRACAO, NovoItemDesbloqueado, ORIGEM_DO_XP, VitrineDeItens } from "./Cosmeticos.js";
+import {
+  MAX_NA_CELEBRACAO, NovoItemDesbloqueado, ORIGEM_DO_XP, SEM_ESCOLHAS, SEM_PROGRESSO, SEM_SESSAO, VitrineDeItens,
+} from "./Cosmeticos.js";
+import type { ProgressoDoJogador } from "../auth/progresso.js";
 import { BalaoSocial, BotaoSocial, reacoesDaMesa, type MesaMultiplayer } from "./MesaOnline.js";
 import { Mesa } from "./Mesa.js";
 import { PartidaRemota } from "../game/partidaRemota.js";
@@ -272,9 +275,12 @@ describe("a celebração: uma vez por item, por conta", () => {
 });
 
 describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de partida solo", () => {
-  const vitrine = (nivel: number, equipados: Equipados = NADA_EQUIPADO): HTMLElement => parse(renderToStaticMarkup(
-    <VitrineDeItens nivel={nivel} equipados={equipados} ocupado={false} aviso={null} onEquipar={noop} onFechar={noop} />,
+  const progressoNo = (nivel: number): ProgressoDoJogador =>
+    ({ nivel, xpTotal: 25 * (nivel - 1) * (nivel + 2) + 40, xpNoNivel: 40, xpDoNivel: 50 * nivel + 50 }) as ProgressoDoJogador;
+  const desenhar = (p: ProgressoDoJogador | null, equipados: Equipados | null, comSessao = true): HTMLElement => parse(renderToStaticMarkup(
+    <VitrineDeItens progresso={p} comSessao={comSessao} equipados={equipados} ocupado={false} aviso={null} onEquipar={noop} onFechar={noop} />,
   ));
+  const vitrine = (nivel: number, equipados: Equipados = NADA_EQUIPADO): HTMLElement => desenhar(progressoNo(nivel), equipados);
   const item = (r: HTMLElement, id: string) => r.querySelector(`[data-item="${id}"]`)!;
 
   it("nível 1: todos os desbloqueios trancados, cada um com o nível que libera; mesas e reações livres", () => {
@@ -294,8 +300,9 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
       expect(item(r, id).querySelector(".it-estado")!.text).toBe("Livre");
       expect(item(r, id).querySelector(".it-botao")).toBeNull();
     }
-    expect(r.querySelector(".it-proximo")!.text).toBe("Próximo: Moldura Real no nível 2");
-    expect(r.querySelector(".sub")!.text).toContain(`0 de ${DESBLOQUEAVEIS.length}`);
+    expect(r.querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Moldura Real no nível 2");
+    expect(r.querySelector(".it-contagem")!.text).toBe(`✓ 0 desbloqueados · 🔒 ${DESBLOQUEAVEIS.length} bloqueados`);
+    expect(r.querySelectorAll(".it-cadeado")).toHaveLength(DESBLOQUEAVEIS.length);
   });
 
   it("organizada por CATEGORIA, na ordem do catálogo, com a amostra de verdade de cada item", () => {
@@ -306,8 +313,8 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
       .toEqual(CATEGORIAS.map((c) => CATALOGO.filter((i) => i.categoria === c.id).map((i) => i.id)));
     expect(item(r, "mesa-azul").querySelector(".it-estado")!.text).toBe("Desbloqueado");
     expect(item(r, "mesa-preta").querySelector(".it-estado")!.text).toBe("🔒 Nível 12");
-    expect(r.querySelector(".sub")!.text).toContain(`7 de ${DESBLOQUEAVEIS.length}`);
-    expect(r.querySelector(".it-proximo")!.text).toBe("Próximo: Baralho Safira Noturna no nível 9");
+    expect(r.querySelector(".it-contagem")!.text).toBe(`✓ 7 desbloqueados · 🔒 ${DESBLOQUEAVEIS.length - 7} bloqueados`);
+    expect(r.querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Baralho Safira Noturna no nível 9");
     expect(vitrine(18).querySelector(".it-proximo")!.text).toBe("Todos os itens da Coroa desbloqueados");
     // as amostras usam as MESMAS classes da partida
     expect(item(r, "mesa-azul").querySelector(".tema-amostra")!.getAttribute("data-tema")).toBe("azul");
@@ -327,6 +334,38 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
     expect(item(r, "reacao-fogo").querySelector(".it-botao")!.text).toBe("Desequipar");
     expect(item(r, "reacao-caveira").querySelector(".it-botao")!.text).toBe("Equipar");
     expect(item(r, "reacao-aplauso").querySelector(".it-estado")!.text).toBe("🔒 Nível 14");
+  });
+
+  it("no topo: nível, XP acumulado, quanto há neste nível e quanto falta — os números do banco, sem conta de nível aqui", () => {
+    const r = desenhar({ nivel: 7, xpTotal: 1390, xpNoNivel: 40, xpDoNivel: 400 } as ProgressoDoJogador, NADA_EQUIPADO);
+    expect(r.querySelector(".pg-nivel b")!.text).toBe("7");
+    expect(r.querySelector(".it-total")!.text).toBe("1390 XP total");
+    expect(r.querySelector(".it-xp-linha b")!.text).toBe("40 / 400 XP");
+    expect(r.querySelector(".it-falta")!.text).toBe("Faltam 360 XP para o nível 8");
+    expect(r.querySelector(".pg-barra i")!.getAttribute("style")).toBe("width:10%");
+    expect(r.querySelector(".it-nivel")!.getAttribute("aria-label")).toContain("1390 XP acumulados");
+  });
+
+  it("SEM PROGRESSO o catálogo aparece inteiro, com os níveis oficiais e sem nível, XP, 'em uso' ou botão inventado", () => {
+    for (const [comSessao, frase] of [[false, SEM_SESSAO], [true, SEM_PROGRESSO]] as const) {
+      const r = desenhar(null, null, comSessao);
+      expect(r.querySelector(".it-explica")!.text).toBe(frase);
+      expect(r.querySelector(".it-resumo")).toBeNull();
+      expect(r.querySelectorAll(".it-item")).toHaveLength(CATALOGO.length);
+      for (const i of CATALOGO) expect(item(r, i.id).querySelector(".it-estado")!.text, i.id).toBe(i.nivel > 1 ? `🔒 Nível ${i.nivel}` : "Livre");
+      expect(r.querySelectorAll(".it-botao")).toHaveLength(0);
+      expect(r.querySelectorAll(".it-cadeado")).toHaveLength(DESBLOQUEAVEIS.length);
+      expect(r.toString()).not.toMatch(/Nível 1\b(?!\d)|0 XP/);
+    }
+  });
+
+  it("com progresso e SEM as escolhas: mostra o que o nível libera, avisa, e nada se equipa", () => {
+    const r = desenhar(progressoNo(8), null);
+    expect(r.querySelector(".it-explica")!.text).toBe(SEM_ESCOLHAS);
+    expect(item(r, "mesa-azul").querySelector(".it-estado")!.text).toBe("Desbloqueado");
+    expect(item(r, "mesa-imperial").querySelector(".it-estado")!.text).toBe("Livre");
+    expect(item(r, "mesa-preta").querySelector(".it-estado")!.text).toBe("🔒 Nível 12");
+    expect(r.querySelectorAll(".it-botao")).toHaveLength(0);
   });
 
   it("diz de onde vem o XP: online com outras pessoas; contra os bots não conta; nada de loja", () => {

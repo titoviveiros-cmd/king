@@ -15,7 +15,7 @@ function percentual(p: ProgressoDoJogador): number {
   return Math.max(0, Math.min(100, Math.round((p.xpNoNivel / p.xpDoNivel) * 100)));
 }
 
-function Barra({ p }: { p: ProgressoDoJogador }) {
+export function Barra({ p }: { p: ProgressoDoJogador }) {
   return <span className="pg-barra" aria-hidden><i style={{ width: `${percentual(p)}%` }} /></span>;
 }
 

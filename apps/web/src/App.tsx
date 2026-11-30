@@ -4,7 +4,7 @@ import { resumoDaPartidaSalva } from "./game/partidaIndividual.js";
 import { jogosSemConta } from "./game/recuperacaoDeSaves.js";
 import { SaidaDaPartida } from "./ui/SaidaDaPartida.js";
 import { Home, preparoDoConvite, type IndividualDaHome, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
-import type { Avatar } from "./ui/avatares.js";
+import { AVATARES, type Avatar } from "./ui/avatares.js";
 import { haTorneioParaContinuar } from "./torneio/persistencia.js";
 import { encerrarTorneioEliminado } from "./torneio/retomada.js";
 import "./torneio/home.css";
@@ -13,7 +13,8 @@ import { AudioPanel } from "./ui/AudioPanel.js";
 import { RotateGate } from "./ui/RotateGate.js";
 import { useBotaoVoltar } from "./ui/useBotaoVoltar.js";
 import { servidorConfigurado } from "./net/servidor.js";
-import { lerRecuperacao } from "./net/recuperacao.js";
+import { useSalaParaVoltar } from "./game/useSalaParaVoltar.js";
+import { useTorneioParaVoltar } from "./torneio/online/useTorneioParaVoltar.js";
 import { identidadeConfigurada } from "./auth/identidade.js";
 import { torneioOnlineLigado, type AmbienteDoTorneio } from "./torneio/online/disponibilidade.js";
 import type { Entrada } from "./modos.js";
@@ -23,7 +24,7 @@ import { armazenamentoLocal } from "./tutorial/persistencia.js";
 import { useConta, usePainelDaConta } from "./auth/useConta.js";
 import { PainelConta } from "./ui/PainelConta.js";
 import { aoConviteDoApp } from "./nativo/linkDoApp.js";
-import { leitorDeProgressoConfigurado } from "./auth/progresso.js";
+import { haSessaoGuardada, leitorDeProgressoConfigurado } from "./auth/progresso.js";
 import { ehDeTorneio } from "./game/celebracaoDoXp.js";
 import { useCelebracoesDaHome } from "./game/useVitrineEPainel.js";
 import { SubidaDeNivel } from "./ui/CelebracaoDoXp.js";
@@ -101,7 +102,7 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
   // O MINI-TORNEIO ABERTO: novo (com o avatar recém-escolhido na Home) ou a continuação do salvo.
   const [torneioAberto, setTorneioAberto] = useState<{ continuar: boolean; avatar?: Avatar } | null>(null);
   // O MINI-TORNEIO ONLINE aberto, com o apelido e o bicho escolhidos na Home.
-  const [torneioOnline, setTorneioOnline] = useState<{ nick: string; avatar: Avatar } | null>(null);
+  const [torneioOnline, setTorneioOnline] = useState<{ nick: string; avatar: Avatar; retomar?: string } | null>(null);
   const [conviteDeTorneio] = useState(codigoDeTorneioDaUrl);
   const [tutorialConcluido, setTutorialConcluido] = useState(() => armazenamentoLocal.ler().concluido);
 
@@ -170,6 +171,7 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
         <Suspense fallback={<Carregando texto="Conectando ao torneio…" />}>
           <ModoTorneioOnline
             nick={torneioOnline.nick} avatar={torneioOnline.avatar} codigoInicial={conviteDeTorneio}
+            retomar={torneioOnline.retomar}
             onSair={fecharTorneioOnline} onOpenAudio={abrirAudio}
           />
         </Suspense>
@@ -187,7 +189,7 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
       ) : entrada === null ? (
         <ModoLocal
           onOpenAudio={abrirAudio} onIrParaOnline={setEntrada} tutorial={tutorial} torneio={torneio}
-          onTorneioOnline={(nick, avatar) => setTorneioOnline({ nick, avatar })}
+          onTorneioOnline={(nick, avatar, retomar) => setTorneioOnline({ nick, avatar, retomar })}
           preparo={preparo} onPreparoLido={preparoLido} versaoDoPreparo={versaoDoPreparo}
         />
       ) : (
@@ -218,7 +220,7 @@ function ModoLocal({
 }: {
   onOpenAudio: () => void;
   /** O mini-torneio ONLINE (amigos + bots), oferecido no painel de amigos. */
-  onTorneioOnline?: (nick: string, avatar: Avatar) => void;
+  onTorneioOnline?: (nick: string, avatar: Avatar, retomar?: string) => void;
   /** O mini-torneio na Home (Entrega B). */
   torneio?: TorneioDaHome;
   onIrParaOnline: (e: Entrada) => void;
@@ -280,15 +282,21 @@ function ModoLocal({
   // Lidos direto dos módulos puros: saber se há servidor configurado não exige abrir conexão
   // nenhuma — e nenhum destes dois módulos toca no cliente Colyseus.
   const servidor = servidorConfigurado();
+  const salaParaVoltar = useSalaParaVoltar(naHome);
+  const torneioParaVoltar = useTorneioParaVoltar(naHome);
+  const abreTorneio = servidor.ok && torneioOnlineDisponivel() ? onTorneioOnline : undefined;
   const online: OnlineDaHome = {
     indisponivel: servidor.ok ? null : servidor.motivo,
-    podeVoltar: lerRecuperacao() !== null,
+    podeVoltar: salaParaVoltar,
+    torneioParaVoltar: abreTorneio ? torneioParaVoltar : null,
+    // O apelido e o avatar são os da inscrição, que o servidor guarda: estes só preenchem o pedido.
+    onVoltarAoTorneio: abreTorneio && ((codigo) => abreTorneio("Jogador", AVATARES[0], codigo)),
     onCriar: (nick, avatar) => onIrParaOnline({ tipo: "criar", nick, avatar }),
     onEntrar: (codigo, nick, avatar) => onIrParaOnline({ tipo: "entrar", codigo, nick, avatar }),
     onVoltar: () => onIrParaOnline({ tipo: "voltar" }),
     // O torneio online exige CONTA verificada: só é oferecido onde há provedor de identidade (a
     // publicação com Supabase, ou o build de teste com o emissor local).
-    onTorneioOnline: servidor.ok && torneioOnlineDisponivel() ? onTorneioOnline : undefined,
+    onTorneioOnline: abreTorneio && ((nick, avatar) => abreTorneio(nick, avatar)),
     preparo,
     onPreparoLido,
   };
@@ -310,6 +318,7 @@ function ModoLocal({
           itens={cosmeticos.disponivel
             ? { liberados: liberadosNo(cosmeticos.nivel).length, total: DESBLOQUEAVEIS.length, onAbrir: () => setItensAbertos(true) }
             : undefined}
+          onAbrirItens={() => setItensAbertos(true)}
           onAbrirRecordes={() => setRecordesAbertos(true)}
           // Relido aqui: recuperar um jogo (ou a conta aparecer) redesenha só este modo.
           torneio={torneio && { ...torneio, podeContinuar: haTorneioParaContinuar() }}
@@ -317,9 +326,10 @@ function ModoLocal({
         {recordesAbertos && (
           <MeusRecordes progresso={progresso} leitor={leitorDeRecordesConfigurado()} onFechar={() => setRecordesAbertos(false)} />
         )}
-        {itensAbertos && cosmeticos.equipados && (
+        {itensAbertos && (
           <VitrineDeItens
-            nivel={cosmeticos.nivel}
+            progresso={progresso}
+            comSessao={haSessaoGuardada()}
             equipados={cosmeticos.equipados}
             ocupado={cosmeticos.ocupado}
             aviso={cosmeticos.aviso}

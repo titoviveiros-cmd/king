@@ -54,16 +54,24 @@ export const PARAMETRO_DO_TORNEIO = "torneio";
 export const linkDoTorneio = (codigo: string) => `${ORIGEM_DO_CONVITE}/?${PARAMETRO_DO_TORNEIO}=${codigo}`;
 
 export default function ModoTorneioOnline({
-  nick, avatar, codigoInicial, onSair, onOpenAudio,
+  nick, avatar, codigoInicial, retomar, onSair, onOpenAudio,
 }: {
   nick: string;
   avatar: Avatar;
   /** Código vindo de um convite (link) — preenche o campo, nunca entra sozinho. */
   codigoInicial?: string | null;
+  /** "Voltar ao torneio" tocado na Home: entra direto neste código. O toque já foi da pessoa. */
+  retomar?: string;
   onSair: () => void;
   onOpenAudio: () => void;
 }) {
   const t = useTorneioOnline();
+  const retomou = useRef(false);
+  useEffect(() => {
+    if (!retomar || retomou.current) return;
+    retomou.current = true; // uma vez: se a volta for recusada, a tela explica e não insiste sozinha
+    t.entrar(retomar, nick, avatar);
+  }, [retomar, nick, avatar, t]);
   const sair = useCallback(() => { t.sair(); onSair(); }, [t, onSair]);
   // XP do torneio: só com a política ligada o servidor manda o id; sem ele, nada acontece.
   usePendenciaDoTorneio(t.voce?.torneioId, t.estado?.status, !!t.saiuDeVez);

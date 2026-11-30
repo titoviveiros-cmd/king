@@ -72,6 +72,13 @@ export interface OnlineDaHome {
   onEntrar: (codigo: string, nick: string, avatar: Avatar) => void;
   onVoltar: () => void;
   /**
+   * VOLTAR AO TORNEIO ONLINE (30/11/2026), no painel de amigos, ao lado da volta à sala. Só com um torneio
+   * que ainda dá para retomar; `prazo` é o que o SERVIDOR disse ("m:ss"), se disse. Referência própria, sem
+   * relação com a da sala nem com os jogos salvos neste aparelho.
+   */
+  torneioParaVoltar?: { codigo: string; prazo: string | null } | null;
+  onVoltarAoTorneio?: (codigo: string) => void;
+  /**
    * O MINI-TORNEIO ONLINE (amigos + bots na mesma chave). Fica no painel de amigos, separado do
    * "Jogar mini-torneio" da fileira principal, que é o torneio SOLO. Ausente = build sem ele.
    */
@@ -145,7 +152,7 @@ const SUBSTITUIR = {
 
 export function Home({
   individual, semConta,
-  onStart, onOpenAudio, online, tutorial, conta, progresso, onAbrirConta, itens, onAbrirRecordes, torneio,
+  onStart, onOpenAudio, online, tutorial, conta, progresso, onAbrirConta, itens, onAbrirItens, onAbrirRecordes, torneio,
 }: {
   individual?: IndividualDaHome;
   /** Jogos salvos sem conta que esta conta pode recuperar. Ausente = nenhum. */
@@ -175,6 +182,11 @@ export function Home({
    * indisponível (sem sessão, banco sem a migração, leitura falhou) — e o card é o de sempre.
    */
   itens?: ItensDoCard;
+  /**
+   * A PORTA FIXA da vitrine (30/11/2026): existe com ou sem conta, progresso ou itens lidos. Antes, a única
+   * era o "👑 n/18" do card, que some quando alguma leitura falha, e os itens sumiam junto.
+   */
+  onAbrirItens?: () => void;
 }) {
   const preparo = online?.preparo ?? null;
   const [painel, setPainel] = useState(() => !!preparo);
@@ -333,10 +345,19 @@ export function Home({
       {/* APRENDA KING fica FORA da fileira principal e em tom discreto: quem já sabe jogar não
           deve tropeçar nele toda vez que abre o app, e quem não sabe precisa achá-lo sem
           procurar. Ele NUNCA se abre sozinho: este botão é a única porta de entrada dele. */}
-      {tutorial && (
-        <button className="hm-tutorial" onClick={() => { sfxTap(); tutorial.onAbrir(); }}>
-          {tutorial.concluido ? "Rever como se joga" : "Aprenda KING"}
-        </button>
+      {(tutorial || onAbrirItens) && (
+        <div className="hm-atalhos">
+          {tutorial && (
+            <button className="hm-tutorial" onClick={() => { sfxTap(); tutorial.onAbrir(); }}>
+              {tutorial.concluido ? "Rever como se joga" : "Aprenda KING"}
+            </button>
+          )}
+          {onAbrirItens && (
+            <button className="hm-tutorial hm-itens" onClick={() => { sfxTap(); onAbrirItens(); }}>
+              👑 Itens e níveis
+            </button>
+          )}
+        </div>
       )}
 
       {/* A CONTA, EM TOM MENOR — e com o verbo certo.
@@ -383,6 +404,15 @@ export function Home({
             {online.podeVoltar && (
               <button className="btn gold wide" onClick={() => { sfxTap(); online.onVoltar(); }}>
                 ↩ Voltar para a minha sala
+              </button>
+            )}
+            {online.torneioParaVoltar && online.onVoltarAoTorneio && (
+              <button
+                className="btn gold wide hm-voltar-torneio"
+                aria-label={`Voltar ao torneio ${online.torneioParaVoltar.codigo}${online.torneioParaVoltar.prazo ? `: prazo de ${online.torneioParaVoltar.prazo}, contado pelo servidor` : ""}`}
+                onClick={() => { sfxTap(); online.onVoltarAoTorneio!(online.torneioParaVoltar!.codigo); }}
+              >
+                ↩ Voltar ao torneio{online.torneioParaVoltar.prazo ? ` · ${online.torneioParaVoltar.prazo}` : ""}
               </button>
             )}
             <label className="hm-campo">

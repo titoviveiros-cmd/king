@@ -259,6 +259,15 @@ function sessaoGuardada(url: string): boolean {
   try { return !!local?.getItem(chave) || marcadorDeSessao(local); } catch { return false; }
 }
 
+/**
+ * Este aparelho tem sessão guardada? Só para a vitrine dizer o motivo certo quando não há progresso:
+ * "jogue online para começar" ou "não foi possível ler agora". Não abre conexão nem cria convidado.
+ */
+export function haSessaoGuardada(): boolean {
+  const r = identidadeConfigurada();
+  return r.configurado && sessaoGuardada(r.url);
+}
+
 let leitorUnico: { url: string; leitor: LeitorDeProgresso } | null = null;
 
 /**

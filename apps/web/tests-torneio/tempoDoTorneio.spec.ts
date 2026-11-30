@@ -186,3 +186,27 @@ test("abandonar de vez: duas confirmações, sem volta, e o outro segue até o c
     await b.ctx.close();
   }
 });
+
+test("VOLTAR AO TORNEIO PELA HOME (30/11/2026): no painel de amigos, com o prazo do servidor; o toque volta direto ao mesmo torneio", async ({ browser }) => {
+  test.skip(test.info().project.name !== "800x360", "comportamento, não geometria");
+  test.setTimeout(120_000);
+  const a = await pessoa(browser, { width: 800, height: 360 });
+  const b = await pessoa(browser, { width: 800, height: 360 });
+  try {
+    const codigo = await iniciar(a.page, b.page);
+    await a.page.getByRole("button", { name: "Sair", exact: true }).first().click();
+    await a.page.getByRole("button", { name: /Ausentar-me/ }).click();
+    await expect(a.page.getByRole("button", { name: new RegExp(`Voltar ao torneio ${codigo}`) })).toBeVisible({ timeout: 20_000 });
+    await a.page.getByRole("button", { name: /Início/ }).first().click();
+    await a.page.getByRole("button", { name: "Jogar com amigos" }).click();
+    const volta = a.page.locator(".hm-online").getByRole("button", { name: new RegExp(`Voltar ao torneio ${codigo}: prazo de [0-4]:\\d\\d, contado pelo servidor`) });
+    await expect(volta).toBeVisible();
+    await foto(a.page, "home-voltar-ao-torneio-800x360");
+    await volta.click();
+    // direto no torneio: sem pedir apelido nem avatar, e com o nome da inscrição
+    await expect(a.page.locator(".hm-avdialogo")).toHaveCount(0);
+    await expect(a.page.getByText("Ana").first()).toBeVisible({ timeout: 20_000 });
+    await expect(a.page.getByText("Jogador", { exact: true })).toHaveCount(0);
+    await expect(a.page.getByLabel("Código do torneio")).toHaveCount(0);
+  } finally { await a.ctx.close(); await b.ctx.close(); }
+});

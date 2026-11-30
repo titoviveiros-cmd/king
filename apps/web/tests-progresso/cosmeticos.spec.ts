@@ -11,7 +11,9 @@
  *   - "NOVO ITEM DESBLOQUEADO!" aparece UMA vez — recarregar a Home não repete;
  *   - cada um dos CINCO baralhos vale numa partida contra os bots, sem mudar o tamanho de nenhuma carta;
  *   - as mesas novas valem contra os bots; outro aparelho da mesma conta lê a mesma escolha;
- *   - sem a migração no banco, a Home é exatamente a de antes;
+ *   - a vitrine abre SEMPRE por "Itens e níveis": sem sessão, sem progresso ou sem a migração, mostra o catálogo
+ *     com os níveis oficiais, diz o motivo, e não inventa nível, XP nem botão (30/11/2026);
+ *   - sem a migração no banco, o card da Home é exatamente o de antes;
  *   - tudo cabe na tela, inclusive a 852×300, e com MOVIMENTO REDUZIDO nada anima.
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -291,7 +293,55 @@ test("SEM A MIGRAÇÃO no banco (nenhuma, ou só as partes 1–2): sem vitrine, 
     await expect(itensBtn(p)).toHaveCount(0);
     await expect(celebracao(p)).toHaveCount(0);
     await expect(p.locator(".hm-progresso")).toContainText("Nível6");
+    // ...mas os itens continuam à mão: o que o nível 6 libera aparece liberado, sem botão de equipar
+    await p.getByRole("button", { name: /Itens e níveis/ }).click();
+    await expect(vitrine(p).locator(".it-explica")).toContainText("não para equipar");
+    await expect(item(p, "moldura-real").locator(".it-estado")).toHaveText("Desbloqueado");
+    await expect(item(p, "moldura-rubi").locator(".it-estado")).toHaveText("🔒 Nível 7");
+    await expect(vitrine(p).locator(".it-botao")).toHaveCount(0);
     await p.close();
+  }
+});
+
+test("SEM SESSÃO e SEM PROGRESSO a vitrine abre com o catálogo inteiro, o motivo e nenhum número inventado", async ({ page }, ti) => {
+  // sem sessão: nada é perguntado ao banco, e nenhum convidado é criado
+  const banco = novoBanco(6);
+  await supabaseFicticio(page, banco);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Itens e níveis/ }).click();
+  await expect(vitrine(page).locator(".it-explica")).toContainText("primeira partida online");
+  await expect(vitrine(page).locator(".it-item")).toHaveCount(Object.keys(NIVEIS).length + 2); // + as reações livres
+  for (const [id, nivel] of Object.entries(NIVEIS)) {
+    await expect(item(page, id).locator(".it-estado"), id).toHaveText(nivel > 1 ? `🔒 Nível ${nivel}` : "Livre");
+  }
+  await expect(vitrine(page).locator(".it-resumo, .it-botao")).toHaveCount(0);
+  expect(banco.chamadas).toEqual([]);
+  if (process.env.KING_SHOTS) await page.screenshot({ path: `${process.env.KING_SHOTS}/vitrine-sem-sessao-${ti.project.name}.png` });
+
+  // com sessão e o progresso fora do ar: outro motivo, o mesmo catálogo
+  const p = await page.context().newPage();
+  await comSessao(p);
+  await p.route(`${HOST}/**`, (r) => r.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await p.goto("/");
+  await p.getByRole("button", { name: /Itens e níveis/ }).click();
+  await expect(vitrine(p).locator(".it-explica")).toContainText("Não foi possível ler seu nível");
+  await expect(vitrine(p).locator(".it-cadeado")).toHaveCount(TOTAL);
+  await expect(vitrine(p).locator(".it-resumo")).toHaveCount(0);
+});
+
+test("a porta fixa da vitrine cabe na Home, na mesma linha do tutorial, sem empurrar nada", async ({ page }, ti) => {
+  await abrirHome(page, novoBanco(6), { celebrados: celebradosAte(18) });
+  const porta = page.getByRole("button", { name: /Itens e níveis/ });
+  const tutorial = page.locator(".hm-atalhos .hm-tutorial").first();
+  await expect(porta).toBeVisible();
+  const [a, b] = [(await tutorial.boundingBox())!, (await porta.boundingBox())!];
+  expect(Math.abs(a.y - b.y), "em linhas diferentes").toBeLessThanOrEqual(2);
+  expect(b.x).toBeGreaterThanOrEqual(a.x + a.width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.KING_SHOTS) {
+    await page.screenshot({ path: `${process.env.KING_SHOTS}/home-itens-${ti.project.name}.png` });
+    await porta.click();
+    await page.screenshot({ path: `${process.env.KING_SHOTS}/vitrine-topo-${ti.project.name}.png` });
   }
 });
 
@@ -390,8 +440,33 @@ test("a vitrine é organizada por CATEGORIA, aponta o PRÓXIMO desbloqueio e cab
   await abrirHome(page, banco, { celebrados: celebradosAte(18) });
   await itensBtn(page).click();
   await expect(vitrine(page).locator(".it-cat-titulo")).toHaveText(["Molduras", "Baralhos", "Mesas", "Reações"]);
-  await expect(vitrine(page).locator(".it-proximo")).toHaveText("Próximo: Moldura Rubi Real no nível 7");
-  await expect(vitrine(page).locator(".sub")).toContainText(`5 de ${TOTAL}`);
+  await expect(vitrine(page).locator(".it-proximo")).toHaveText("Próxima recompensa: Moldura Rubi Real no nível 7");
+  await expect(vitrine(page).locator(".it-contagem")).toHaveText(`✓ 5 desbloqueados · 🔒 ${TOTAL - 5} bloqueados`);
+  await expect(vitrine(page).locator(".pg-nivel b")).toHaveText("6");
+  await expect(vitrine(page).locator(".it-total")).toHaveText(`${progressoNo(6).xp_total} XP total`);
+  await expect(vitrine(page).locator(".it-falta")).toHaveText("Faltam 350 XP para o nível 7");
+  await expect(vitrine(page).locator(".it-cadeado")).toHaveCount(TOTAL - 5);
+  // Pelo menos DOIS itens inteiros à vista, até no celular deitado mais baixo; e nada do resumo por cima da lista
+  const lista = (await vitrine(page).locator(".it-lista").boundingBox())!;
+  const inteiros = (await vitrine(page).locator(".it-item").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON())))
+    .filter((r) => r.top >= lista.y - 0.5 && r.bottom <= lista.y + lista.height + 0.5);
+  expect(inteiros.length, "itens inteiros à vista").toBeGreaterThanOrEqual(2);
+  for (const sel of [".it-resumo", ".it-fechar", "#it-titulo", ".it-origem"]) {
+    const r = (await vitrine(page).locator(sel).boundingBox())!;
+    const cruza = r.x < lista.x + lista.width - 1 && lista.x < r.x + r.width - 1 && r.y < lista.y + lista.height - 1 && lista.y < r.y + r.height - 1;
+    expect(cruza, `${sel} por cima da lista`).toBe(false);
+  }
+  // o estado e o botão nunca cobrem o nome do item
+  const cobertos = await vitrine(page).locator(".it-item").evaluateAll((els) => els.filter((e) => {
+    const faixa = document.createRange();
+    faixa.selectNodeContents(e.querySelector(".it-nome")!);
+    const lado = e.querySelector(".it-lado")!.getBoundingClientRect();
+    return [...faixa.getClientRects()].some((n) => n.right > lado.left + 0.5 && n.bottom > lado.top && n.top < lado.bottom);
+  }).map((e) => e.getAttribute("data-item")));
+  expect(cobertos, "nome coberto pelo estado").toEqual([]);
+  const voltarDaVitrine = (await vitrine(page).locator(".it-fechar").boundingBox())!;
+  const origem = (await vitrine(page).locator(".it-origem").boundingBox())!;
+  expect(origem.y + origem.height, "o Voltar por cima do texto").toBeLessThanOrEqual(voltarDaVitrine.y + 1);
   const vp = page.viewportSize()!;
   const v = (await vitrine(page).boundingBox())!;
   expect(v.y).toBeGreaterThanOrEqual(0);
