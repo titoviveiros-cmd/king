@@ -358,11 +358,11 @@ export const sorteioDaSemente = (semente: number): SorteioPublico => ({
  *     ausente não pode travar o torneio dos outros;
  *   • as vagas restantes são bots; depois disso, o elenco não muda mais.
  *
- * O sorteio é PÚBLICO (todos veem a chave e os nomes). Em produção, a sala passa `sorteioSeguro`, que
- * não tem relação com a semente. O padrão, reproduzível, é dos testes deste módulo.
+ * O sorteio é PÚBLICO (todos veem a chave e os nomes) e, por padrão, usa o gerador do sistema. O
+ * reproduzível (`sorteioDaSemente`) é só dos testes, que precisam pedi-lo.
  */
 export function iniciar(
-  t: TorneioOnline, playerId: string, agora: number, sorteio: SorteioPublico = sorteioDaSemente(t.semente),
+  t: TorneioOnline, playerId: string, agora: number, sorteio: SorteioPublico = sorteioSeguro,
 ): Resposta<{ removidos: string[] }> {
   if (t.status !== "lobby") return recusa("FORA_DA_FASE", "O torneio já começou");
   if (t.anfitriao !== playerId) return recusa("NAO_ANFITRIAO", "Só o anfitrião pode iniciar o torneio");

@@ -24,8 +24,9 @@ import { configurarProgresso, restaurarProgresso } from "../progresso/servico.js
 import { servidor } from "../app.js";
 import { configurarCapacidade, configurarSementeDoProximoTorneio, restaurarCapacidade, type TorneioRoom } from "./TorneioRoom.js";
 import {
-  abrirMesa, confirmar, criarTorneio, iniciar, inscrever, mesaPorId, mesasParaAbrir, registrarResultado,
+  abrirMesa, confirmar, criarTorneio, inscrever, mesaPorId, mesasParaAbrir, registrarResultado,
 } from "../torneio/coordenador.js";
+import { iniciar } from "../testes/torneioReproduzivel.js";
 import { Participante, ate, criarEmissor, type ClienteSdk, type Emissor } from "../torneio/apoioDeTeste.js";
 
 const LIGADO = process.env.KING_BENCH === "1";

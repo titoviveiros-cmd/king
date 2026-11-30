@@ -9,12 +9,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { jogarMesaDeBots } from "@king/engine";
 import {
   AVISO_DE_ABANDONO, LIMITES_DO_TORNEIO, MOTIVO_DE_ABANDONO, abandonou, abrirMesa, aplicarPresenca, confirmar,
-  criarTorneio, desserializar, humanosAtivos, humanosDaMesa, iniciar, inscrever, marcarAusente, marcarDecisaoAutomatica,
+  criarTorneio, desserializar, humanosAtivos, humanosDaMesa, inscrever, marcarAusente, marcarDecisaoAutomatica,
   marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa, podeVoltar,
   prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarResultado, restaurarLimites,
   serializar, tempoInativo,
   type MesaOnline, type TorneioOnline,
 } from "./coordenador.js";
+import { iniciar } from "../testes/torneioReproduzivel.js";
 
 const T0 = 1_700_000_000_000;
 const MIN = 60_000;

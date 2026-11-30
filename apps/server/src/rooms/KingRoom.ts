@@ -29,7 +29,8 @@ import { cosmeticosEmUso } from "../progresso/cosmeticos.js";
 import { ArraySchema, schema } from "@colyseus/schema";
 import { TOTAL_HANDS, fatosDoEstado, rankings, type Seat } from "@king/engine";
 import { retirarMesa, type ConfigDaMesaDoTorneio } from "../torneio/mesasDoTorneio.js";
-import { AutoridadeDaPartida, type Resultado } from "../match/autoridade.js";
+import { AutoridadeDaPartida, actionIdValido, type Resultado } from "../match/autoridade.js";
+import { registrarErroContido } from "./contencao.js";
 import { TEMPOS } from "../match/tempos.js";
 import {
   espelhoVazio, pausaDaLeitura, publicarNoEspelho, respiroDaLeitura, saltarEspelho, type EspelhoDaFila,
@@ -60,6 +61,17 @@ export const ASSENTOS = 4;
  * quer jogar sozinho contra bots usa "Jogar agora", que não passa por servidor nenhum.
  */
 export const MIN_HUMANOS = 2;
+
+/**
+ * Com que nome o SERVIDOR assina as ações que ele mesmo decide por um assento. A autoridade usa esse
+ * nome só para reconhecer ação repetida. É separado do nome do jogador, que escolhe os próprios
+ * `actionId`: nenhuma ação dele pode passar por uma do servidor. `:` não existe em conta nem em
+ * identificador sorteado.
+ */
+const assinaturaDoServidor = (playerId: string): string => `servidor:${playerId}`;
+
+/** Quantas vezes seguidas a sala tenta de novo depois de um erro dela mesma, e a espera entre elas. */
+export const NOVAS_TENTATIVAS = Object.freeze({ vezes: 5, esperaMs: 1_000 });
 
 /** Prefixo do identificador sintético de um assento de bot. Nunca colide com `generateId()`. */
 const PREFIXO_BOT = "bot:";
@@ -282,6 +294,13 @@ export class KingRoom extends Room<{
   /** Quando a mão corrente COMEÇOU, e qual é ela — origem do respiro da última mão. */
   #maoComecouEm = 0;
   #maoEmCurso = 0;
+  /**
+   * SERVER-ONLY. O último assento cujas cartas cada identidade viu, e em que mão. Numa mesma mão, quem
+   * já viu as cartas de um assento não senta em outro (ver `#assentoPermitido`).
+   */
+  #ultimaVisao = new Map<string, { seat: Seat; mao: number }>();
+  /** Erros seguidos da própria sala (distribuição ou relógio). Uma publicação bem-sucedida zera. */
+  #errosSeguidos = 0;
   /** Sala sem nenhuma conexão viva: se ninguém voltar, ela morre. */
   #timerOrfa: { clear(): void } | null = null;
 
@@ -774,7 +793,12 @@ export class KingRoom extends Room<{
     this.#timerDeChegada?.clear();
     this.#timerDeChegada = null;
     for (const a of humanos) if (!a.connected) a.assisted = true;
-    const r = this.autoridade.iniciar(this.state.seats.map((a) => a.nick), randomUUID());
+    let r: Resultado;
+    try {
+      r = this.autoridade.iniciar(this.state.seats.map((a) => a.nick), randomUUID());
+    } catch (e) {
+      return this.#tentarDeNovo("início da mesa", e, () => this.#iniciarMesaDoTorneio(true));
+    }
     if (!r.ok) return;
     this.#congelarElenco();
     this.state.status = "playing" satisfies StatusDaSala;
@@ -861,7 +885,12 @@ export class KingRoom extends Room<{
     // O ID DA PARTIDA é um UUID do servidor, gerado UMA vez aqui. É com ele que o progresso é
     // creditado uma vez só — retry, reconexão e reprocessamento reenviam o mesmo. Continua sendo
     // uma `string` no protocolo, e o cliente só o lê.
-    const r = this.autoridade.iniciar(nomes, randomUUID());
+    let r: Resultado;
+    try {
+      r = this.autoridade.iniciar(nomes, randomUUID());
+    } catch (e) {
+      return this.#tentarDeNovo("início da partida", e, () => this.#iniciarSePronto());
+    }
     if (!r.ok) return;
     this.#congelarElenco();
     this.state.status = "playing" satisfies StatusDaSala;
@@ -1032,12 +1061,12 @@ export class KingRoom extends Room<{
     if (p.tipo === "PLAY") {
       const cardId = this.autoridade.cartaAutomatica(seat);
       if (!cardId) return;
-      r = this.autoridade.jogarCarta(seat, playerId, { actionId: acao, cardId });
+      r = this.autoridade.jogarCarta(seat, assinaturaDoServidor(playerId), { actionId: acao, cardId });
       if (r.ok && !r.duplicada) this.#contarJogada(seat, false);
     } else {
       const trump = this.autoridade.trunfoAutomatico(seat);
       if (!trump) return;
-      r = this.autoridade.escolherTrunfo(seat, playerId, { actionId: acao, trump });
+      r = this.autoridade.escolherTrunfo(seat, assinaturaDoServidor(playerId), { actionId: acao, trump });
     }
     if (!r.ok) return;
 
@@ -1065,7 +1094,7 @@ export class KingRoom extends Room<{
       const limite = a.connected ? TEMPOS.autoReadyConectado : TEMPOS.autoReadyDesconectado;
       if (agora + 1 < Math.max(piso, base + limite)) continue;
       const seat = a.seat as Seat;
-      const r = this.autoridade.marcarPronto(seat, a.playerId, {
+      const r = this.autoridade.marcarPronto(seat, assinaturaDoServidor(a.playerId), {
         actionId: "auto:ready:" + seat + ":" + base,
       });
       if (r.ok) difundir(this, "AUTO_ACTION", { seat, tipo: "READY", assistido: !a.connected });
@@ -1097,11 +1126,47 @@ export class KingRoom extends Room<{
       }, falta));
       return true;
     }
-    const r = this.autoridade.avancarMao();
+    let r: Resultado;
+    try {
+      r = this.autoridade.avancarMao();
+    } catch (e) {
+      // Nada mudou: os quatro continuam prontos. A próxima tentativa sorteia de novo, pela mesma fonte.
+      this.#tentarDeNovo("distribuição da mão", e, () => { this.#tentarAvancar(); });
+      return true;
+    }
     if (!r.ok) return false;
     for (const a of this.state.seats) a.ready = false; // mão nova, consenso zerado
     this.#publicar("HAND_ADVANCED");
     return true;
+  }
+
+  /**
+   * Um erro da PRÓPRIA sala (distribuição ou relógio): tenta de novo, com espera e limite. No limite, só
+   * esta sala se desfaz. Numa mesa de torneio, isso gasta uma tentativa (`aoPerder`): nunca é sem fim.
+   */
+  #tentarDeNovo(onde: string, erro: unknown, acao: () => void): void {
+    registrarErroContido("mesa", erro, onde);
+    this.#errosSeguidos += 1;
+    if (this.#errosSeguidos > NOVAS_TENTATIVAS.vezes) {
+      void this.disconnect();
+      return;
+    }
+    this.clock.setTimeout(acao, NOVAS_TENTATIVAS.esperaMs);
+  }
+
+  /**
+   * ERRO INESPERADO, CONTIDO NESTA SALA (ver `contencao.ts`). Em gesto ou entrada de um cliente, só
+   * aquele pedido falha: quem manda pedido inválido não ganha novas tentativas nem desfaz a sala. Num
+   * temporizador, que é da sala, o relógio é rearmado, com limite.
+   */
+  onUncaughtException(erro: Error, metodo: string): void {
+    if (metodo !== "setTimeout" && metodo !== "setInterval") {
+      registrarErroContido("mesa", erro, metodo);
+      return;
+    }
+    this.#tentarDeNovo(metodo, erro, () => {
+      if (this.state?.status === "playing") this.#reagendar();
+    });
   }
 
   /**
@@ -1195,9 +1260,10 @@ export class KingRoom extends Room<{
     }
   }
 
-  #recusar(client: ClienteDoKing, actionId: string, code: string, message: string): void {
+  #recusar(client: ClienteDoKing, actionId: unknown, code: string, message: string): void {
     enviar(client, "ACTION_REJECTED", {
-      actionId,
+      // Só volta o que tem a forma de um id: conteúdo arbitrário recebido nunca é devolvido.
+      actionId: actionIdValido(actionId) ? actionId : "",
       code,
       message, // humano e curto: NUNCA stack trace, nunca informação de outro assento
       stateVersion: this.autoridade.stateVersion,
@@ -1255,6 +1321,7 @@ export class KingRoom extends Room<{
     this.#vazasFechadas = fechadas;
     for (const c of this.clients) this.#publicarPara(c as ClienteDoKing, causa);
     this.#reagendar();
+    this.#errosSeguidos = 0;
     // A mão pode ter acabado agora: os bots entram no consenso na hora, sem esperar prazo.
     if (this.#prontosDosBots()) this.#tentarAvancar();
   }
@@ -1264,6 +1331,7 @@ export class KingRoom extends Room<{
     if (!dados) return;
     const view = this.autoridade.visaoDe(dados.seat);
     if (view === null) return;
+    this.#ultimaVisao.set(dados.playerId, { seat: dados.seat, mao: view.handNumber });
     enviar(client, "STATE_UPDATE", {
       matchId: this.autoridade.matchId,
       stateVersion: this.autoridade.stateVersion,
@@ -1367,7 +1435,7 @@ export class KingRoom extends Room<{
       );
     }
 
-    const seat = this.primeiroAssentoLivre();
+    const seat = this.#assentoPermitido(identidade?.playerId);
     if (seat === null) {
       // Rede de segurança: o `maxClients` já barra o 5º antes de chegar aqui.
       throw new ServerError(CODIGO.SALA_CHEIA, "A sala já tem quatro jogadores");
@@ -1539,7 +1607,14 @@ export class KingRoom extends Room<{
    */
   onReconnect(client: ClienteDoKing): void {
     const dados = this.#sessoes.get(client.sessionId);
-    if (!dados) return; // sessão desconhecida: o framework já teria recusado o token
+    if (!dados) {
+      // A sessão foi substituída (a conta entrou por outro aparelho) ou encerrada, mas a credencial
+      // antiga ainda valia para o framework, que já copiou o `userData` dela. Sem ele, e fechada, esta
+      // conexão não joga nem recebe visão.
+      client.userData = undefined;
+      client.leave(CloseCode.CONSENTED);
+      return;
+    }
 
     // A conexão NOVA vence. A ORDEM importa: registrar a nova PRIMEIRO faz a guarda de
     // `onDrop`/`onLeave` já enxergar o socket anterior como obsoleto — se fosse ao contrário,
@@ -1691,7 +1766,7 @@ export class KingRoom extends Room<{
     let mudou = false;
     for (const a of this.state.seats) {
       if (!a.bot || a.ready) continue;
-      const r = this.autoridade.marcarPronto(a.seat as Seat, a.playerId, {
+      const r = this.autoridade.marcarPronto(a.seat as Seat, assinaturaDoServidor(a.playerId), {
         actionId: "bot:ready:" + a.seat + ":" + m.hand.handNumber,
       });
       if (r.ok) mudou = true;
@@ -1733,6 +1808,21 @@ export class KingRoom extends Room<{
     // a sala morreu: nada de estado autoritativo sobrevivendo ao processo
     this.autoridade = new AutoridadeDaPartida();
     liberarCodigo(this.state?.roomCode ?? "");
+  }
+
+  /**
+   * O assento de quem entra: o menor livre. Exceção: com uma mão em andamento, quem já viu as cartas de
+   * um assento NESTA mão só volta a ele. Se ele estiver ocupado, a entrada espera a mão seguinte, para
+   * a mesma pessoa não conhecer as cartas de dois assentos ao mesmo tempo.
+   */
+  #assentoPermitido(playerId: string | undefined): Seat | null {
+    const livre = this.primeiroAssentoLivre();
+    const visto = playerId === undefined ? undefined : this.#ultimaVisao.get(playerId);
+    const h = this.autoridade.estadoAutoritativo()?.hand;
+    if (!visto || !h || h.handScores !== null || visto.mao !== h.handNumber) return livre;
+    if (this.state.seats[visto.seat].playerId === ASSENTO_VAZIO) return visto.seat;
+    if (livre === null) return null;
+    throw new ServerError(CODIGO.SALA_CHEIA, "Seu lugar já foi ocupado. Tente de novo na próxima mão.");
   }
 
   /** Menor índice livre, ou `null` se os quatro estiverem ocupados. */

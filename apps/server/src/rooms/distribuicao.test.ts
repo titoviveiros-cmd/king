@@ -13,6 +13,8 @@ import { cardId, jogarMesaDeBots, type MatchState, type Seat } from "@king/engin
 import { configurarVerificador, restaurarVerificador } from "../auth/identidade.js";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { servidor } from "../app.js";
+import { PROTOCOL_VERSION } from "../protocol/index.js";
+import { AVATARES } from "./identidade.js";
 import type { KingRoom } from "./KingRoom.js";
 import {
   configurarCapacidade, marcarEncerramentoDoProcesso, recuperarTorneios, restaurarCapacidade, type TorneioRoom,
@@ -159,6 +161,16 @@ describe("o que é público não tem relação com a semente do torneio", () => 
       .not.toBe(refeito.participantes.filter((p) => !p.humano).map((p) => p.avatar).join());
   }, 30_000);
 
+  it("esquecer de escolher o sorteio usa o do sistema: mesma semente e mesmo elenco, chaves diferentes", () => {
+    const chaves = Array.from({ length: 3 }, () => {
+      const t = criarTorneio({ id: "x", codigo: "000000", formato: "copa32", agora: 0, semente: 7 });
+      for (const p of ["a", "b"]) { inscrever(t, { playerId: p }); confirmar(t, p, true); }
+      expect(iniciar(t, "a", 0).ok).toBe(true);
+      return t.mesas.map((m) => m.assentos.join()).join("|");
+    });
+    expect(new Set(chaves).size).toBe(3);
+  });
+
   it("o resultado das mesas só de bots também não é o que a semente daria", async () => {
     const { codigo } = await iniciado();
     const soDeBots = () => torneio(codigo).mesas.filter((m) => m.fase === 0 && !temHumano(torneio(codigo), m));
@@ -172,12 +184,20 @@ describe("o que é público não tem relação com a semente do torneio", () => 
 });
 
 describe("sala comum", () => {
-  it("duas salas abertas com o relógio e o Math.random travados recebem cartas diferentes", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.25);
+  it("duas salas iniciadas pelo caminho real, com o Math.random travado, recebem cartas diferentes", async () => {
+    vi.spyOn(Math, "random").mockImplementation(() => 0.25);
     const maos: string[] = [];
     for (let i = 0; i < 2; i++) {
-      const room = await colyseus.createRoom<KingRoom>("king");
-      room.autoridadeDaPartida().iniciar(["A", "B", "C", "D"], "mesmo-id");
+      const room = await colyseus.createRoom<KingRoom>("king", { roomCode: i });
+      const gente = [];
+      for (let k = 0; k < 4; k++) {
+        const sub = `00000000-0000-4000-9000-${String(++contas).padStart(12, "0")}`;
+        gente.push(await colyseus.connectTo(room, {
+          protocolVersion: PROTOCOL_VERSION, accessToken: await emissor.token(sub), nick: `S${k}`, avatar: AVATARES[k],
+        }));
+      }
+      for (const c of gente) c.send("CLIENT_SET_READY", { ready: true });
+      await ate(() => room.partidaIniciada(), 5_000, "partida iniciada");
       maos.push(cartas(room.autoridadeDaPartida().estadoAutoritativo()!).join("|"));
       await room.disconnect();
     }

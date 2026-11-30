@@ -20,6 +20,7 @@ import { CloseCode, Room, ServerError, matchMaker, type Client } from "colyseus"
 import { ArraySchema, schema } from "@colyseus/schema";
 import { partidaDeBots, type FatosDaMesa } from "@king/engine";
 import { baralhoSeguro } from "../match/baralho.js";
+import { registrarErroContido } from "./contencao.js";
 import { IdentidadeRecusada, verificadorEmUso, type IdentidadeVerificada } from "../auth/identidade.js";
 import {
   CODIGO, PROTOCOL_VERSION,
@@ -609,15 +610,26 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
    */
   async #simular(m: MesaOnline, chave: string): Promise<void> {
     const nomes = m.assentos.map((id) => this.#t.participantes[id].nome);
-    const partida = partidaDeBots(nomes, baralhoSeguro);
     let fatos: FatosDaMesa | null = null;
-    for (;;) {
-      const r = partida.next();
-      if (r.done) { fatos = r.value; break; }
-      await esperar();
-      if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) return;
+    try {
+      const partida = partidaDeBots(nomes, baralhoSeguro);
+      for (;;) {
+        const r = partida.next();
+        if (r.done) { fatos = r.value; break; }
+        await esperar();
+        if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) return;
+      }
+    } catch (e) {
+      // A simulação falhou: conta como mesa perdida, que tem limite de tentativas. Nada é inventado.
+      registrarErroContido("torneio", e, "mesa de bots");
+      return this.#mesaPerdida(m.id, chave);
     }
     this.#registrar(m.id, chave, `motor:${chave}`, fatos);
+  }
+
+  /** ERRO INESPERADO, CONTIDO NESTA SALA (ver `contencao.ts`): o torneio e as outras salas seguem. */
+  onUncaughtException(erro: Error, metodo: string): void {
+    registrarErroContido("torneio", erro, metodo);
   }
 
   /** A tentativa `chave` da mesa ainda é a atual, com o torneio em andamento? */

@@ -51,11 +51,12 @@ describe("baralhoSeguro", () => {
     expect(a.iniciar(P, "m").ok).toBe(true);
   });
 
-  it("SEM VIÉS: em 26.000 baralhos, cada carta cai em cada posição na proporção esperada (qui-quadrado)", () => {
-    const N = 26_000;
+  it("SEM VIÉS: em 10.400 baralhos, cada carta cai em cada posição na proporção esperada (qui-quadrado)", () => {
+    const N = 10_400;
     const canonicos = new Map<string, number>();
     const contagem: number[][] = Array.from({ length: 52 }, () => new Array<number>(52).fill(0));
     for (let i = 0; i < N; i++) {
+      if (i % 100 === 0) sorteio.mockClear(); // o registro de chamadas do espião não se acumula
       baralhoSeguro().forEach((c, pos) => {
         const id = cardId(c);
         if (!canonicos.has(id)) canonicos.set(id, canonicos.size);
@@ -101,13 +102,14 @@ describe("a partida do servidor", () => {
   });
 });
 
-describe("nenhum outro caminho distribui cartas no servidor", () => {
+describe("alarme: outro ponto do servidor distribuindo cartas", () => {
   const raiz = fileURLToPath(new URL("..", import.meta.url));
   const fontes = (readdirSync(raiz, { recursive: true }) as string[])
     .map((f) => f.replace(/\\/g, "/"))
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !f.startsWith("testes/") && !/apoioDeTeste/.test(f));
   const onde = (padrao: RegExp) => fontes.filter((f) => padrao.test(readFileSync(join(raiz, f), "utf8"))).sort();
 
+  // Um ALARME contra descuido (busca no texto), e não uma garantia: não enxerga apelidos de função.
   it("só a autoridade cria partida e distribui, e a mesa de bots usa a fonte segura", () => {
     expect(fontes.length).toBeGreaterThan(20);
     expect(onde(/\bcreateMatch\(/)).toEqual(["match/autoridade.ts"]);

@@ -22,7 +22,8 @@ import {
 } from "./TorneioRoom.js";
 import type { KingRoom } from "./KingRoom.js";
 import { armazemEmDisco, configurarArmazem } from "../torneio/armazem.js";
-import { confirmar, criarTorneio, iniciar, inscrever, mesasDaFase, type TorneioOnline } from "../torneio/coordenador.js";
+import { confirmar, criarTorneio, inscrever, mesasDaFase, type TorneioOnline } from "../torneio/coordenador.js";
+import { iniciar } from "../testes/torneioReproduzivel.js";
 import { Participante, ate, criarEmissor, lerEstado, type ClienteSdk, type Emissor, type SalaSdk } from "../torneio/apoioDeTeste.js";
 
 let emissor: Emissor;

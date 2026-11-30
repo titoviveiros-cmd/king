@@ -15,6 +15,12 @@ import {
 } from "@king/engine";
 import { baralhoSeguro } from "./baralho.js";
 
+/** Teto do `actionId`: o cliente usa um UUID (36). Cada id aceito fica na memória até o fim da partida. */
+export const TAMANHO_DO_ACTION_ID = 64;
+/** O `actionId` é um texto curto? Qualquer outra coisa é recusada e nunca é devolvida. */
+export const actionIdValido = (v: unknown): v is string =>
+  typeof v === "string" && v.length > 0 && v.length <= TAMANHO_DO_ACTION_ID;
+
 /** Códigos estáveis. O cliente recebe o código; a mensagem é humana e **nunca** carrega stack. */
 export const ERRO = {
   MATCH_NOT_STARTED: "MATCH_NOT_STARTED",
@@ -122,7 +128,7 @@ export class AutoridadeDaPartida {
   jogarCarta(seat: Seat, playerId: string, acao: Intencao & { cardId: string }): Resultado {
     const m = this.#match;
     if (m === null) return falha(ERRO.MATCH_NOT_STARTED, "A partida ainda não começou");
-    if (typeof acao?.actionId !== "string" || !acao.actionId) {
+    if (!actionIdValido(acao?.actionId)) {
       return falha(ERRO.INVALID_PAYLOAD, "actionId ausente");
     }
     if (typeof acao.cardId !== "string" || !acao.cardId) {
@@ -156,7 +162,7 @@ export class AutoridadeDaPartida {
   escolherTrunfo(seat: Seat, playerId: string, acao: Intencao & { trump: Trump }): Resultado {
     const m = this.#match;
     if (m === null) return falha(ERRO.MATCH_NOT_STARTED, "A partida ainda não começou");
-    if (typeof acao?.actionId !== "string" || !acao.actionId) {
+    if (!actionIdValido(acao?.actionId)) {
       return falha(ERRO.INVALID_PAYLOAD, "actionId ausente");
     }
     if (!trumpValido(acao.trump)) return falha(ERRO.INVALID_TRUMP, "Trunfo fora do domínio oficial");
@@ -187,7 +193,7 @@ export class AutoridadeDaPartida {
   marcarPronto(seat: Seat, playerId: string, acao: Intencao): ResultadoPronto {
     const m = this.#match;
     if (m === null) return falha(ERRO.MATCH_NOT_STARTED, "A partida ainda não começou");
-    if (typeof acao?.actionId !== "string" || !acao.actionId) {
+    if (!actionIdValido(acao?.actionId)) {
       return falha(ERRO.INVALID_PAYLOAD, "actionId ausente");
     }
 
