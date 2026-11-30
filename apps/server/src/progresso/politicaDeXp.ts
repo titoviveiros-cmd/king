@@ -14,8 +14,18 @@
 //   D3 3 ou mais humanos contam como "2 ou mais" (as modalidades `_2h` são "2+").
 //   D4 participação: última mesa jogada de verdade (≥ 60% das próprias jogadas, conectado no fim) e
 //      ≥ 50% das mesas em que foi escalado. Jogada automática não conta (`jogadasProprias`).
+//      (Desde 29/11/2026, "humanos" = humanos EFETIVOS: ver abaixo.)
 //   D5 individual: base 50 prevista, mas DESATIVADO (`individualValidado = false`) — o resultado é do
 //      cliente. Ligar exige o jogo individual rodar no servidor: pendência registrada, não inventada.
+//
+// ══ DECISÕES DO DONO (29/11/2026) — abandono e participação humana efetiva ══
+//   • HUMANO EFETIVO = conta que jogou de verdade ao menos UMA mesa concluída (`contaEfetiva`). Bot, conta
+//     que só entrou e conta cujas mesas foram todas jogadas pelo servidor NÃO contam.
+//   • A categoria (1 × 2 ou mais) e o limite diário vêm dos humanos efetivos, calculados pelo BANCO.
+//   • Quem abandona definitivamente ENQUANTO DISPUTAVA recebe zero. Sair depois de eliminado não é abandono.
+//   • Quem jogou uma mesa de verdade e só depois abandonou recebe zero, mas CONTA para a categoria dos
+//     outros. ESTA REGRA AINDA NÃO ESTÁ CONSOLIDADA (docs/xp-proporcional/FRAUDE-E-ABANDONO.md): ela mora
+//     só em `contaEfetiva` (TS) e em `king_private.conta_efetiva_v1` (SQL).
 //
 // ══ A ORDEM OBRIGATÓRIA (do maior para o menor, com o MESMO desempenho) ══
 //   1. torneio 32 com 2 humanos   2. torneio 16 com 2 humanos   3. torneio 32 com 1 humano
@@ -150,7 +160,7 @@ export function xpDaPartida(m: "tradicional_2h" | "individual", f: FatosDaPartid
 
 // ─────────────────────────────── o torneio ───────────────────────────────
 
-/** A modalidade pelo formato e pelos humanos do elenco fechado (D3: 3 ou mais contam como "2 ou mais"). */
+/** A modalidade pelo formato e pelos humanos EFETIVOS (D3: 3 ou mais contam como "2 ou mais"; 0 = nenhuma). */
 export function modalidadeDoTorneio(formato: "mini16" | "copa32", humanos: number): ModalidadeDeTorneio | null {
   if (!Number.isInteger(humanos) || humanos < 1) return null;
   if (humanos >= 2) return formato === "copa32" ? "torneio32_2h" : "torneio16_2h";
@@ -162,6 +172,8 @@ export interface FatosDoTorneioParaXp {
   status: "lobby" | "andamento" | "encerrado" | "interrompido";
   modalidade: ModalidadeDeTorneio | null;
   totalDeFases: number;
+  /** Abandonou de vez enquanto ainda disputava? Só `false` explícito libera o XP. */
+  abandonou: boolean;
   /** Cada mesa que ESTA conta jogou, em ordem de fase, com os fatos que o servidor decidiu. */
   mesas: { fase: number; posicao: Colocacao; participou: boolean }[];
   /** Torneios já creditados a esta conta hoje (Brasília), antes deste, na mesma faixa de humanos. */
@@ -206,11 +218,19 @@ export function mesasCoerentes(totalDeFases: number, mesas: FatosDoTorneioParaXp
   return !(mesas.length < totalDeFases && ultima.posicao <= 2);
 }
 
+/**
+ * HUMANO EFETIVO: mesas coerentes e participação real (a regra da sala) em ao menos UMA mesa concluída.
+ * Não depende de a conta receber XP. Dado ausente, mal tipado ou incoerente = não conta.
+ */
+export function contaEfetiva(totalDeFases: number, mesas: FatosDoTorneioParaXp["mesas"]): boolean {
+  return mesasCoerentes(totalDeFases, mesas) && mesas.some((m) => m.participou === true);
+}
+
 export interface XpDoTorneio {
   faixa: Faixa | null;
   bruto: number;
   liquido: number;
-  motivoZero: null | "nao_encerrado" | "sem_modalidade" | "incoerente" | "sem_participacao";
+  motivoZero: null | "nao_encerrado" | "sem_modalidade" | "incoerente" | "abandonou" | "sem_participacao";
 }
 
 export function xpDoTorneio(f: FatosDoTorneioParaXp, p: Politica = POLITICA_PROVISORIA): XpDoTorneio {
@@ -219,6 +239,7 @@ export function xpDoTorneio(f: FatosDoTorneioParaXp, p: Politica = POLITICA_PROV
   if (f.modalidade === null) return zero("sem_modalidade");
   if (!mesasCoerentes(f.totalDeFases, f.mesas)) return zero("incoerente");
   if (!Number.isInteger(f.torneiosNoDia) || f.torneiosNoDia < 0) return zero("incoerente");
+  if (f.abandonou !== false) return zero("abandonou");
   if (!participacaoElegivel(f.mesas)) return zero("sem_participacao");
   const faixa = faixaFinal(f.totalDeFases, f.mesas[f.mesas.length - 1]);
   const bruto = xpDaColocacao(f.modalidade, faixa, p);

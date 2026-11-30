@@ -58,6 +58,7 @@ export const CHAMADA_DE_CREDITO_DO_TORNEIO =
 export function parametrosDoCreditoDoTorneio(c: CreditoDoTorneio): unknown[] {
   const contas = c.contas.map((k) => ({
     player_id: k.playerId,
+    abandonou: k.abandonou,
     mesas: k.mesas.map((m) => ({ fase: m.fase, posicao: m.posicao, participou: m.participou })),
   }));
   return [c.torneioId, c.formato, c.humanos, c.encerradoEm, JSON.stringify(contas)];

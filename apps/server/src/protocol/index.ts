@@ -465,6 +465,12 @@ export interface VoceNoTorneio {
   anfitriao: boolean;
   /** Credencial de reconexão rápida desta sala (`roomId:token`). */
   recoveryToken: string;
+  /**
+   * O id do torneio, para a pessoa ler o PRÓPRIO crédito de XP (RLS). Aditivo e opcional (protocolo 3):
+   * só vem para participante do elenco, depois do início e com a política de XP LIGADA. Ausente, a
+   * tela não faz consulta nenhuma nem mostra XP de torneio.
+   */
+  torneioId?: string;
 }
 
 export interface SuaMesa {

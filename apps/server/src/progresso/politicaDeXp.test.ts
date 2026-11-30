@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  FAIXAS, faixaFinal, modalidadeDoTorneio, ORDEM_OBRIGATORIA, participacaoElegivel, POLITICA_PROVISORIA,
+  contaEfetiva, FAIXAS, faixaFinal, modalidadeDoTorneio, ORDEM_OBRIGATORIA, participacaoElegivel, POLITICA_PROVISORIA,
   politicaAtiva, violacoesDaOrdem, xpDaColocacao, xpDaPartida, xpDoTorneio,
   type FatosDaPartida, type FatosDoTorneioParaXp, type Politica,
 } from "./politicaDeXp.js";
@@ -17,11 +17,11 @@ const P = (posicao: 1 | 2 | 3 | 4, extra: Partial<FatosDaPartida> = {}): FatosDa
   ({ posicao, participou: true, sobreposta: false, anterioresNoDia: 0, capturouRei: false, ...extra });
 /** Um torneio de 32 em que a conta venceu tudo: campeã. */
 const campeao32 = (extra: Partial<FatosDoTorneioParaXp> = {}): FatosDoTorneioParaXp => ({
-  status: "encerrado", modalidade: "torneio32_2h", totalDeFases: 4,
+  status: "encerrado", modalidade: "torneio32_2h", totalDeFases: 4, abandonou: false,
   mesas: [0, 1, 2, 3].map((fase) => ({ fase, posicao: 1 as const, participou: true })), torneiosNoDia: 0, ...extra,
 });
 const campeao16 = (extra: Partial<FatosDoTorneioParaXp> = {}): FatosDoTorneioParaXp => ({
-  status: "encerrado", modalidade: "torneio16_2h", totalDeFases: 3,
+  status: "encerrado", modalidade: "torneio16_2h", totalDeFases: 3, abandonou: false,
   mesas: [0, 1, 2].map((fase) => ({ fase, posicao: 1 as const, participou: true })), torneiosNoDia: 0, ...extra,
 });
 
@@ -136,6 +136,37 @@ describe("o torneio", () => {
     expect(participacaoElegivel(m(false, false, false, true))).toBe(false); // só a final
     expect(participacaoElegivel([])).toBe(false);
     expect(xpDoTorneio(campeao32({ mesas: m(true, true, true, false) }))).toMatchObject({ liquido: 0, motivoZero: "sem_participacao" });
+  });
+
+  it("abandono definitivo = zero, mesmo campeão; só `false` explícito libera (ausente, nulo ou texto = zero)", () => {
+    expect(xpDoTorneio(campeao32({ abandonou: true }))).toMatchObject({ liquido: 0, motivoZero: "abandonou" });
+    for (const ruim of [undefined, null, "false", 0]) {
+      expect(xpDoTorneio(campeao32({ abandonou: ruim as unknown as boolean }))).toMatchObject({ liquido: 0, motivoZero: "abandonou" });
+    }
+  });
+
+  it("humano efetivo: uma mesa coerente jogada de verdade basta; nenhuma, incoerente ou mal tipada = não conta", () => {
+    const ms = (...x: [number, number, unknown][]) => x.map(([fase, posicao, participou]) => ({ fase, posicao, participou })) as FatosDoTorneioParaXp["mesas"];
+    expect(contaEfetiva(3, ms([0, 3, true]))).toBe(true);
+    expect(contaEfetiva(3, ms([0, 1, true], [1, 4, false]))).toBe(true); // jogou a 1ª e saiu: conta
+    expect(contaEfetiva(3, ms([0, 1, false], [1, 4, true]))).toBe(true);
+    expect(contaEfetiva(3, ms([0, 3, false]))).toBe(false); // só entrou
+    expect(contaEfetiva(3, ms([0, 1, false], [1, 1, false], [2, 1, false]))).toBe(false); // o servidor jogou tudo
+    for (const ruim of [ms(), ms([0, 3, null]), ms([0, 3, "true"]), ms([0, 3, 1]), ms([1, 3, true]), ms([0, 1, true]), ms([0, 3, true], [1, 3, true])]) {
+      expect(contaEfetiva(3, ruim)).toBe(false);
+    }
+  });
+
+  it("FRAUDE — perder a 1ª mesa de propósito vale o mesmo para o cúmplice que jogá-la e abandonar, e ainda paga a 2ª conta", () => {
+    // Por isso tirar quem abandona da contagem NÃO fecharia a fraude, e puniria quem ficou.
+    const umaMesa = [{ fase: 0, posicao: 3 as const, participou: true }];
+    const abandonoTardio = [{ fase: 0, posicao: 1 as const, participou: true }, { fase: 1, posicao: 4 as const, participou: false }];
+    expect([contaEfetiva(3, umaMesa), contaEfetiva(3, abandonoTardio)]).toEqual([true, true]); // o cúmplice ganha igual
+    expect(xpDoTorneio(campeao16({ mesas: umaMesa })).liquido).toBe(140);
+    expect(xpDoTorneio(campeao16({ mesas: abandonoTardio, abandonou: true })).liquido).toBe(0);
+    // o ganho do cúmplice campeão: 330 → 420 (16) e 375 → 480 (32)
+    expect([xpDoTorneio(campeao16({ modalidade: "torneio16_1h" })).liquido, xpDoTorneio(campeao16()).liquido]).toEqual([330, 420]);
+    expect([xpDoTorneio(campeao32({ modalidade: "torneio32_1h" })).liquido, xpDoTorneio(campeao32()).liquido]).toEqual([375, 480]);
   });
 
   it("anti-farm: 1 humano tem 2 torneios cheios por dia, 2 humanos têm 3; dali em diante ÷4", () => {

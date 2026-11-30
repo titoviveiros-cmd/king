@@ -4,10 +4,10 @@
 import { describe, expect, it } from "vitest";
 import { jogarMesaDeBots } from "@king/engine";
 import {
-  abrirMesa, confirmar, criarTorneio, desserializar, iniciar, inscrever, interromper, mesaPorId, mesasParaAbrir,
+  abandonarDeVez, abandonou, abrirMesa, aplicarPresenca, confirmar, criarTorneio, eliminado, LIMITES_DO_TORNEIO, participanteDe, desserializar, iniciar, inscrever, interromper, mesaPorId, mesasParaAbrir,
   registrarResultado, serializar, totalDeFases, type TorneioOnline,
 } from "./coordenador.js";
-import { creditoDoTorneio, fatosDeXpDoTorneio } from "./xpDoTorneio.js";
+import { abandonouDisputando, creditoDoTorneio, fatosDeXpDoTorneio, humanosEfetivos } from "./xpDoTorneio.js";
 import { creditoValido } from "../progresso/creditoDoTorneio.js";
 import { xpDoTorneio } from "../progresso/politicaDeXp.js";
 
@@ -85,7 +85,8 @@ describe("fatos de XP do torneio", () => {
   it("sem participação informada (mesa sem o campo, arquivo antigo): não participou → zero", () => {
     const t = jogado("mini16", 2);
     for (const m of t.mesas) if (m.resultado) delete m.resultado.participacao;
-    expect(xpDoTorneio(fatosDeXpDoTorneio(t, conta(0))!)).toMatchObject({ liquido: 0, motivoZero: "sem_participacao" });
+    // ninguém participou = 0 humanos efetivos = nenhuma modalidade
+    expect(xpDoTorneio(fatosDeXpDoTorneio(t, conta(0))!)).toMatchObject({ liquido: 0, motivoZero: "sem_modalidade" });
   });
 
   it("abandono (D4): quem foi assistido na última mesa não ganha", () => {
@@ -113,6 +114,180 @@ describe("fatos de XP do torneio", () => {
 
   it("quem não é participante humano não tem fatos", () => {
     expect(fatosDeXpDoTorneio(jogado("mini16", 2), "00000000-0000-4000-8000-999999999999")).toBeNull();
+  });
+});
+
+// ═════════════ ABANDONO, HUMANOS EFETIVOS E ELIMINADOS (29/11/2026) ═════════════
+
+/**
+ * Joga fase a fase, chamando `antes(fase)` antes de cada uma. Quem abandonou é jogado pelo bot (a sala
+ * reporta `false`). O relógio anda 1 h por fase, para a ordem dos fatos ser a de um torneio de verdade.
+ */
+function comRoteiro(humanos: number, semente: number, roteiro: {
+  formato?: "mini16" | "copa32"; quem?: Quem; antes?: (t: TorneioOnline, fase: number, agora: number) => void;
+}): TorneioOnline {
+  const t = comHumanos(roteiro.formato ?? "mini16", humanos, semente);
+  expect(iniciar(t, conta(0), AGORA + 1).ok).toBe(true);
+  for (let fase = 0; t.status === "andamento" && fase < 6; fase++) {
+    const agora = AGORA + (fase + 1) * 3_600_000;
+    roteiro.antes?.(t, fase, agora);
+    if (t.status !== "andamento") break;
+    for (const m of mesasParaAbrir(t)) {
+      abrirMesa(t, m.id, `chave-${m.id}`);
+      const mm = mesaPorId(t, m.id)!;
+      const fatos = jogarMesaDeBots(mm.assentos.map((id) => t.participantes[id].nome), mm.semente);
+      const participacao = mm.assentos.map((id) => {
+        const p = t.participantes[id];
+        return p.humano && !abandonou(t, p.playerId!) && (roteiro.quem ?? todos)(p.playerId!, mm.fase);
+      });
+      registrarResultado(t, { mesaId: m.id, chave: mm.chave!, partidaId: `p-${m.id}`, fatos, agora: agora + 60_000, participacao });
+    }
+  }
+  return t;
+}
+/** Uma semente em que a conta 1 passa da 1ª fase (`passa`) ou cai nela. Determinística: a busca é sempre a mesma. */
+function sementeEmQue(passa: boolean): number {
+  for (let s = 1; s < 400; s++) {
+    const t = comRoteiro(2, s, {});
+    // a conta 0 sempre passa da 1ª fase: é ela quem segue no torneio quando a conta 1 cai ou sai
+    if (fatosDeXpDoTorneio(t, conta(0))!.mesas.length > 1 && (fatosDeXpDoTorneio(t, conta(1))!.mesas.length > 1) === passa) return s;
+  }
+  throw new Error("nenhuma semente serve");
+}
+const PASSA = sementeEmQue(true);
+const CAI = sementeEmQue(false);
+const xpDe = (t: TorneioOnline, c: string) => xpDoTorneio(fatosDeXpDoTorneio(t, c)!);
+
+describe("abandono definitivo, humanos efetivos e eliminados", () => {
+  it("segunda conta que entra e não joga (ausente, inativa ou assistida) NÃO aumenta a categoria; fica nos fatos com zero", () => {
+    const t = comRoteiro(2, CAI, { quem: (c) => c === conta(0) });
+    expect(humanosEfetivos(t)).toBe(1);
+    expect(fatosDeXpDoTorneio(t, conta(0))!.modalidade).toBe("torneio16_1h");
+    expect(xpDe(t, conta(1)).liquido).toBe(0);
+    const c = creditoDoTorneio(t)!;
+    expect(c.humanos).toBe(2);
+    expect(c.contas.map((k) => k.playerId).sort()).toEqual([conta(0), conta(1)]);
+  });
+
+  it("segunda conta que abandona por escolha ANTES de terminar a 1ª mesa: zero, e a categoria continua a de 1 humano", () => {
+    const t = comRoteiro(2, PASSA, { antes: (x, fase, agora) => { if (fase === 0) expect(abandonarDeVez(x, conta(1), agora)).toBe("saiu"); } });
+    expect(humanosEfetivos(t)).toBe(1);
+    expect(xpDe(t, conta(1))).toMatchObject({ liquido: 0, motivoZero: "abandonou" });
+    expect(fatosDeXpDoTorneio(t, conta(0))!.modalidade).toBe("torneio16_1h");
+    expect(xpDe(t, conta(0)).liquido).toBeGreaterThan(0);
+    expect(creditoDoTorneio(t)!.contas.find((k) => k.playerId === conta(1))!.abandonou).toBe(true);
+  });
+
+  it("jogou a 1ª mesa de verdade e abandonou no INTERVALO: zero para quem saiu; os outros seguem com 2 humanos e o mesmo XP", () => {
+    const controle = comRoteiro(2, PASSA, {});
+    const t = comRoteiro(2, PASSA, { antes: (x, fase, agora) => { if (fase === 1) expect(abandonarDeVez(x, conta(1), agora)).toBe("saiu"); } });
+    expect(xpDe(controle, conta(1)).liquido).toBeGreaterThan(0);
+    expect(xpDe(t, conta(1))).toMatchObject({ liquido: 0, motivoZero: "abandonou" });
+    expect(humanosEfetivos(t)).toBe(2);
+    expect(xpDe(t, conta(0))).toEqual(xpDe(controle, conta(0)));
+  });
+
+  it("abandono no meio da mesa, DEPOIS de 60% das jogadas (participação `true`): continua zero", () => {
+    // pior caso: mesmo que a sala reportasse participação, o abandono declarado manda
+    const t = comRoteiro(2, PASSA, { antes: (x, fase, agora) => { if (fase === 1) abandonarDeVez(x, conta(1), agora); } });
+    for (const m of t.mesas) {
+      const i = m.assentos.indexOf(participanteDe(t, conta(1))!.id);
+      if (i >= 0 && m.resultado?.participacao) m.resultado.participacao[i] = true;
+    }
+    expect(fatosDeXpDoTorneio(t, conta(1))!.mesas.every((m) => m.participou)).toBe(true);
+    expect(xpDe(t, conta(1))).toMatchObject({ liquido: 0, motivoZero: "abandonou" });
+  });
+
+  it("abandono por AUSÊNCIA além do prazo, ainda disputando: zero; quem ficou não muda", () => {
+    const controle = comRoteiro(2, PASSA, {});
+    const t = comRoteiro(2, PASSA, { antes: (x, fase, agora) => {
+      if (fase !== 1) return;
+      aplicarPresenca(x, new Set([conta(0)]), agora - LIMITES_DO_TORNEIO.ausenciaMaxMs - 1);
+      expect(aplicarPresenca(x, new Set([conta(0)]), agora).abandonaram).toEqual([conta(1)]);
+    } });
+    expect(xpDe(t, conta(1))).toMatchObject({ liquido: 0, motivoZero: "abandonou" });
+    expect(xpDe(t, conta(0))).toEqual(xpDe(controle, conta(0)));
+  });
+
+  it("abandono NA FINAL (o finalista sai antes do fim): zero", () => {
+    let achou = false;
+    for (let s = 1; s < 800 && !achou; s++) {
+      const t = comRoteiro(2, s, { antes: (x, fase, agora) => {
+        if (fase === 2 && x.mesas.some((m) => m.fase === 2 && m.assentos.includes(participanteDe(x, conta(1))!.id))) {
+          achou = abandonarDeVez(x, conta(1), agora) === "saiu";
+        }
+      } });
+      if (!achou) continue;
+      expect(t.status).toBe("encerrado");
+      expect(fatosDeXpDoTorneio(t, conta(1))!.mesas).toHaveLength(3);
+      expect(xpDe(t, conta(1))).toMatchObject({ liquido: 0, motivoZero: "abandonou" });
+    }
+    expect(achou).toBe(true);
+  });
+
+  it("ELIMINADO que foi embora: a ronda o registra em `abandonos`, mas isso NÃO é abandono — o XP dele fica", () => {
+    const controle = comRoteiro(2, CAI, {});
+    const t = comRoteiro(2, CAI, { antes: (x, fase, agora) => {
+      if (fase !== 1) return;
+      expect(eliminado(x, participanteDe(x, conta(1))!.id)).toBe(true);
+      aplicarPresenca(x, new Set([conta(0)]), agora - LIMITES_DO_TORNEIO.ausenciaMaxMs - 1);
+      expect(aplicarPresenca(x, new Set([conta(0)]), agora).abandonaram).toEqual([conta(1)]);
+    } });
+    expect(t.abandonos?.[conta(1)]).toBeDefined(); // a armadilha existe de verdade
+    expect(abandonouDisputando(t, participanteDe(t, conta(1))!)).toBe(false);
+    expect(xpDe(t, conta(1)).liquido).toBe(140);
+    expect(xpDe(t, conta(1))).toEqual(xpDe(controle, conta(1)));
+    expect(humanosEfetivos(t)).toBe(2);
+    expect(abandonarDeVez(t, conta(1), AGORA)).toBe("fora"); // e o eliminado nem pode "abandonar de vez"
+  });
+
+  it("horário ilegível ou abandono anterior à queda: na dúvida, abandonou (zero)", () => {
+    const t = comRoteiro(2, CAI, {});
+    const eu = participanteDe(t, conta(1))!;
+    const queda = t.mesas.find((m) => m.assentos.includes(eu.id))!.resultado!;
+    t.abandonos = { [conta(1)]: queda.registradoEm - 1 };
+    expect(abandonouDisputando(t, eu)).toBe(true);
+    t.abandonos = { [conta(1)]: queda.registradoEm };
+    expect(abandonouDisputando(t, eu)).toBe(false);
+    queda.registradoEm = undefined as unknown as number;
+    expect(abandonouDisputando(t, eu)).toBe(true);
+  });
+
+  it("três contas, uma ausente: 2 efetivos (categoria de 2+); as três vão nos fatos", () => {
+    const t = comRoteiro(3, CAI, { quem: (c) => c !== conta(2) });
+    expect(humanosEfetivos(t)).toBe(2);
+    expect(creditoDoTorneio(t)!.contas).toHaveLength(3);
+    expect(fatosDeXpDoTorneio(t, conta(0))!.modalidade).toBe("torneio16_2h");
+  });
+
+  it("ninguém jogou de verdade: 0 efetivos, nenhuma modalidade, zero para todos (bots nunca contam)", () => {
+    const t = comRoteiro(2, CAI, { quem: () => false });
+    expect(humanosEfetivos(t)).toBe(0);
+    expect(xpDe(t, conta(0))).toMatchObject({ liquido: 0, motivoZero: "sem_modalidade" });
+  });
+
+  it("LIMITE CONHECIDO: se TODOS os que ainda disputavam somem, o torneio é interrompido — e o eliminado também fica sem XP", () => {
+    const t = comRoteiro(2, CAI, { antes: (x, fase, agora) => {
+      if (fase !== 1) return;
+      expect([0, 1].map((i) => eliminado(x, participanteDe(x, conta(i))!.id))).toEqual([false, true]);
+      aplicarPresenca(x, new Set(), agora - LIMITES_DO_TORNEIO.torneioSemHumanosMs - 1);
+      expect(aplicarPresenca(x, new Set(), agora).encerrado).toBe(true);
+    } });
+    expect(t.status).toBe("interrompido");
+    expect(creditoDoTorneio(t)).toBeNull();
+  });
+
+  it("sobrevive ao reinício: depois de serializar, o crédito (com abandono e eliminados) é idêntico", () => {
+    const t = comRoteiro(3, PASSA, { antes: (x, fase, agora) => { if (fase === 1) abandonarDeVez(x, conta(1), agora); } });
+    const volta = desserializar(serializar(t))!;
+    expect(creditoDoTorneio(volta)).toEqual(creditoDoTorneio(t));
+  });
+
+  it("humano do elenco sem nenhuma mesa registrada: incoerente, nenhum crédito", () => {
+    const t = comRoteiro(2, CAI, {});
+    const eu = participanteDe(t, conta(1))!;
+    t.mesas.find((m) => m.assentos.includes(eu.id))!.resultado = null;
+    expect(creditoDoTorneio(t)).toBeNull();
   });
 });
 

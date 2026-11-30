@@ -2,13 +2,13 @@
 //
 // Usado SÓ com a política ligada (ver `progresso/politicaDeXp.ts`, `politicaAtiva()`).
 //
-// O que vem do torneio: status oficial, formato, humanos do elenco fechado e, por mesa que a conta jogou,
-// a fase, a posição oficial e a PARTICIPAÇÃO que a sala da mesa decidiu (`resultado.participacao`, por
+// O que vem do torneio: status oficial, formato, humanos do elenco fechado e, por conta, se ela abandonou
+// de vez enquanto disputava e, por mesa que jogou, a fase, a posição oficial e a PARTICIPAÇÃO que a sala da mesa decidiu (`resultado.participacao`, por
 // assento: conectado no fim e ≥ 60% das próprias jogadas). Mesa sem participação informada (só de bots,
 // ou arquivo antigo) = NÃO participou: o padrão seguro.
-import { modalidadeDoTorneio, type Colocacao, type FatosDoTorneioParaXp } from "../progresso/politicaDeXp.js";
+import { contaEfetiva, modalidadeDoTorneio, type Colocacao, type FatosDoTorneioParaXp } from "../progresso/politicaDeXp.js";
 import type { CreditoDoTorneio, MesaDoCredito } from "../progresso/creditoDoTorneio.js";
-import { totalDeFases, type MesaOnline, type TorneioOnline } from "./coordenador.js";
+import { classificouNa, totalDeFases, type MesaOnline, type ParticipanteOnline, type TorneioOnline } from "./coordenador.js";
 
 /** A participação que a sala da mesa decidiu para o participante (pelo assento dele). */
 export function participouNaMesa(m: MesaOnline, participanteId: number): boolean {
@@ -33,32 +33,56 @@ function mesasDe(t: TorneioOnline, participanteId: number): MesaDoCredito[] {
     }));
 }
 
+/**
+ * ABANDONOU DE VEZ ENQUANTO AINDA DISPUTAVA? `t.abandonos` NÃO responde isso sozinho: a ronda da presença
+ * também registra ali quem já tinha sido ELIMINADO e simplesmente foi embora — e essa pessoa terminou a
+ * própria participação de forma legítima. Por isso vale a ORDEM dos fatos, pelo relógio do servidor:
+ *   • saída por escolha ("abandonar de vez") só existe para quem ainda disputa → abandonou;
+ *   • abandono declarado a partir da eliminação oficial → não é abandono;
+ *   • qualquer outro caso, inclusive horário ilegível → abandonou (na dúvida, zero).
+ * Quem caiu ANTES do fim da última mesa e só foi declarado depois já rende zero pela participação.
+ */
+export function abandonouDisputando(t: TorneioOnline, p: ParticipanteOnline): boolean {
+  const conta = p.playerId!;
+  const quando = t.abandonos?.[conta];
+  if (quando === undefined) return false;
+  if (t.saidasVoluntarias?.[conta] !== undefined) return true;
+  const queda = t.mesas.find((m) => m.resultado && m.assentos.includes(p.id) && m.fase < totalDeFases(t) - 1 && !classificouNa(m, p.id));
+  return !queda || !(quando >= queda.resultado!.registradoEm);
+}
+
+/** Quantas contas humanas jogaram de verdade ao menos uma mesa. O banco refaz esta conta no crédito. */
+export function humanosEfetivos(t: TorneioOnline): number {
+  return t.participantes.filter((p) => p.humano && contaEfetiva(totalDeFases(t), mesasDe(t, p.id))).length;
+}
+
 /** Os fatos de XP de UMA conta num torneio. `null` se a conta não é participante humano dele. */
 export function fatosDeXpDoTorneio(t: TorneioOnline, playerId: string, torneiosNoDia = 0): FatosDoTorneioParaXp | null {
   const eu = t.participantes.find((p) => p.humano && p.playerId === playerId);
   if (!eu) return null;
-  const humanos = t.participantes.filter((p) => p.humano).length;
   return {
     // Encerrado incoerente não paga: é tratado como interrompido.
     status: t.status === "encerrado" && !fimCoerente(t) ? "interrompido" : t.status,
-    modalidade: modalidadeDoTorneio(t.formato, humanos),
+    modalidade: modalidadeDoTorneio(t.formato, humanosEfetivos(t)),
     totalDeFases: totalDeFases(t),
+    abandonou: abandonouDisputando(t, eu),
     mesas: mesasDe(t, eu.id),
     torneiosNoDia,
   };
 }
 
 /**
- * O CRÉDITO a mandar ao banco no fim oficial: fatos de cada conta humana com mesa jogada. `null` se o
- * torneio não terminou de forma coerente (interrompido, expirado, em andamento) — esses nunca pagam.
+ * O CRÉDITO a mandar ao banco no fim oficial: os fatos de TODAS as contas humanas do elenco, inclusive
+ * as que vão receber zero (abandono, sem participação) — é com elas que o banco conta os humanos
+ * efetivos. `null` se o torneio não terminou de forma coerente (interrompido, expirado, em andamento, ou
+ * com humano sem nenhuma mesa registrada): esses nunca pagam.
  */
 export function creditoDoTorneio(t: TorneioOnline): CreditoDoTorneio | null {
   if (!fimCoerente(t) || t.encerradoEm === null) return null;
   const humanos = t.participantes.filter((p) => p.humano);
   const contas = humanos
-    .map((p) => ({ playerId: p.playerId!, mesas: mesasDe(t, p.id) }))
-    .filter((c) => c.mesas.length > 0);
-  if (contas.length === 0) return null;
+    .map((p) => ({ playerId: p.playerId!, abandonou: abandonouDisputando(t, p), mesas: mesasDe(t, p.id) }));
+  if (contas.length === 0 || contas.some((c) => c.mesas.length === 0)) return null;
   return {
     versao: 1,
     torneioId: t.id,

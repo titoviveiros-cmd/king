@@ -920,6 +920,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       participanteId: id,
       anfitriao: t.anfitriao === playerId,
       recoveryToken: `${this.roomId}:${(client as unknown as { reconnectionToken: string }).reconnectionToken}`,
+      ...(t.status !== "lobby" && politicaAtiva() ? { torneioId: t.id } : {}),
     });
   }
 

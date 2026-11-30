@@ -246,6 +246,7 @@ describe("torneio completo, com partidas reais", () => {
     expect(hs[0].estado.participantes.filter((p) => !p.eliminado).map((p) => p.id)).toEqual([t.campeao]);
     expect(creditos).toEqual([]); // nenhum XP
     expect(torneios).toEqual([]); // política desligada (o padrão): nenhum crédito de torneio
+    expect(hs.every((h) => h.voce && !("torneioId" in h.voce))).toBe(true); // e a tela nem tem o que consultar
   }, 180_000);
 
   it("XP POR MODALIDADE LIGADO: um crédito só, no fim oficial, com a participação que as MESAS reportaram", async () => {
@@ -262,11 +263,14 @@ describe("torneio completo, com partidas reais", () => {
     expect(creditoValido(c)).toBe(true);
     expect(c).toMatchObject({ torneioId: t.id, formato: "mini16", humanos: 2 });
     expect(c.contas).toHaveLength(2);
+    expect(c.contas.map((k) => k.abandonou)).toEqual([false, false]);
+    // política LIGADA: cada participante recebeu o id do torneio, para ler o PRÓPRIO crédito
+    expect(hs.map((h) => h.voce?.torneioId)).toEqual([t.id, t.id]);
     // os dois humanos jogaram de verdade as próprias mesas: a sala reportou participação
     for (const k of c.contas) expect(k.mesas.every((m) => m.participou)).toBe(true);
     // e o crédito dá XP pela política (o banco faz a mesma conta)
     for (const k of c.contas) {
-      const x = xpDoTorneio({ status: "encerrado", modalidade: "torneio16_2h", totalDeFases: 3, mesas: k.mesas, torneiosNoDia: 0 });
+      const x = xpDoTorneio({ status: "encerrado", modalidade: "torneio16_2h", totalDeFases: 3, abandonou: k.abandonou, mesas: k.mesas, torneiosNoDia: 0 });
       expect(x.liquido).toBeGreaterThan(0);
     }
     expect(creditos).toEqual([]); // a mesa de torneio continua SEM crédito de partida

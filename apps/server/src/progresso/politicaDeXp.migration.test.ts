@@ -10,10 +10,10 @@ const sql = readFileSync(new URL("supabase/migrations/20261124120000_xp_torneio.
 
 describe("migração 20261124120000_xp_torneio", () => {
   it("as bases das 4 modalidades de torneio são as da política", () => {
-    expect(sql).toContain(`p_formato = 'copa32' and p_humanos >= 2 then ${P.base.torneio32_2h}`);
-    expect(sql).toContain(`p_formato = 'mini16' and p_humanos >= 2 then ${P.base.torneio16_2h}`);
-    expect(sql).toContain(`p_formato = 'copa32' and p_humanos = 1 then ${P.base.torneio32_1h}`);
-    expect(sql).toContain(`p_formato = 'mini16' and p_humanos = 1 then ${P.base.torneio16_1h}`);
+    expect(sql).toContain(`p_formato = 'copa32' and p_efetivos >= 2 then ${P.base.torneio32_2h}`);
+    expect(sql).toContain(`p_formato = 'mini16' and p_efetivos >= 2 then ${P.base.torneio16_2h}`);
+    expect(sql).toContain(`p_formato = 'copa32' and p_efetivos = 1 then ${P.base.torneio32_1h}`);
+    expect(sql).toContain(`p_formato = 'mini16' and p_efetivos = 1 then ${P.base.torneio16_1h}`);
   });
 
   it("fatores de colocação, limite diário, divisor e teto iguais", () => {
@@ -22,7 +22,7 @@ describe("migração 20261124120000_xp_torneio", () => {
     expect(sql).toContain(`when v_restam = 1 then ${f.semifinal}`);
     expect(sql).toContain(`when v_restam = 2 and v_fases = 4 then ${f.quartas}`);
     expect(sql).toContain(`else ${f.primeira_fase}`);
-    expect(sql).toContain(`case when p_humanos = 1 then ${P.torneiosCheiosPorDia.umHumano} else ${P.torneiosCheiosPorDia.doisHumanos} end`);
+    expect(sql).toContain(`case when p_efetivos = 1 then ${P.torneiosCheiosPorDia.umHumano} else ${P.torneiosCheiosPorDia.doisHumanos} end`);
     expect(sql).toContain(`v_xp / ${P.divisor}`);
     expect(sql).toContain(`least(v_xp, ${P.tetoPorTorneio})`);
     expect(sql).toContain(`xp_delta between 0 and ${P.tetoPorTorneio}`);

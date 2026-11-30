@@ -36,6 +36,8 @@ begin
   -- Sem créditos: volta ao esquema da v2.
   drop function king_private.creditar_torneio_v1(uuid, text, smallint, timestamptz, jsonb);
   drop function king_private.xp_do_torneio_v1(text, smallint, jsonb, integer);
+  drop function king_private.conta_efetiva_v1(text, jsonb);
+  drop function king_private.mesas_coerentes_v1(text, jsonb);
   drop index public.xp_eventos_torneio_uma_vez;
   alter table public.xp_eventos drop constraint xp_eventos_delta, drop constraint xp_eventos_origem, drop constraint xp_eventos_motivo;
   alter table public.xp_eventos add constraint xp_eventos_motivo check (motivo in ('partida_concluida'));

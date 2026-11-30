@@ -144,10 +144,15 @@ let minuto = 0;
 const noDia = (dia = "2026-03-10", hora = 9) => new Date(Date.parse(`${dia}T${String(hora).padStart(2, "0")}:00:00-03:00`) + (minuto++) * 60_000).toISOString();
 const mesa = (fase, posicao, participou = true) => ({ fase, posicao, participou });
 const campeao = (fases) => Array.from({ length: fases }, (_, f) => mesa(f, 1));
+/** Manda o crédito. Conta sem `abandonou` vira `false` (o normal); passar explícito, até inválido, vale como está. */
 async function creditarTorneio(c, contas, { formato = "mini16", humanos = contas.length, quando = noDia(), torneio = randomUUID() } = {}) {
-  const { rows } = await c.query(CHAMADA_TORNEIO, [torneio, formato, humanos, quando, JSON.stringify(contas)]);
+  const fatos = contas.map((k) => (k && typeof k === "object" && !("abandonou" in k) ? { ...k, abandonou: false } : k));
+  const { rows } = await c.query(CHAMADA_TORNEIO, [torneio, formato, humanos, quando, JSON.stringify(fatos)]);
   return { torneio, linhas: rows };
 }
+/** Completa o elenco com contas novas que jogaram de verdade e caíram na 1ª fase (humanos efetivos). */
+const comElenco = async (b, contas, humanos) =>
+  [...contas, ...(await b.jogadores(humanos - contas.length)).map((id) => ({ player_id: id, mesas: [mesa(0, 4)] }))];
 const xpDe = (linhas, id) => linhas.find((l) => l.player_id === id)?.xp_delta;
 const total = async (admin, id) => (await admin.query("select xp_total from public.progresso where player_id = $1", [id])).rows[0]?.xp_total ?? 0;
 async function divergentes(admin) {
@@ -192,7 +197,8 @@ const TESTES = [
     const casos = [["copa32", 2, 4, 480], ["mini16", 2, 3, 420], ["copa32", 1, 4, 375], ["mini16", 1, 3, 330], ["mini16", 3, 3, 420], ["copa32", 3, 4, 480]];
     for (const [formato, humanos, fases, esperado] of casos) {
       const [a] = await b.jogadores(1);
-      const { linhas } = await creditarTorneio(s, [{ player_id: a, mesas: campeao(fases) }], { formato, humanos, quando: noDia("2026-03-1" + (minuto % 9)) });
+      const contas = await comElenco(b, [{ player_id: a, mesas: campeao(fases) }], humanos);
+      const { linhas } = await creditarTorneio(s, contas, { formato, quando: noDia("2026-03-1" + (minuto % 9)) });
       igual(xpDe(linhas, a), esperado, `${formato} ${humanos}h`);
     }
   } },
@@ -265,8 +271,12 @@ const TESTES = [
     const s = await b.servidor();
     const [a, c] = await b.jogadores(2);
     const contas = [{ player_id: a, mesas: campeao(3) }, { player_id: c, mesas: [mesa(0, 3)] }];
-    const r1 = await creditarTorneio(s, contas);
-    const r2 = await creditarTorneio(s, contas, { torneio: r1.torneio, quando: noDia() });
+    const quando = noDia();
+    const r1 = await creditarTorneio(s, contas, { quando });
+    // a ordem das contas, a caixa do id e o fuso do instante não mudam os FATOS: não é divergência
+    const r2 = await creditarTorneio(s, [contas[1], { ...contas[0], player_id: a.toUpperCase() }],
+      { torneio: r1.torneio, quando: new Date(quando).toISOString().replace("Z", "+00:00") });
+    igual((await b.admin.query("select reenvios_divergentes as n from king_private.torneios where id = $1", [r1.torneio])).rows[0].n, 0, "sem divergência");
     igual(r2.linhas.map((x) => x.novo).sort(), [false, false], "novo=false");
     igual([xpDe(r2.linhas, a), xpDe(r2.linhas, c)], [420, 140], "o mesmo valor");
     igual([await total(b.admin, a), await total(b.admin, c)], [420, 140], "saldo somado uma vez");
@@ -325,26 +335,27 @@ const TESTES = [
     const s = await b.servidor();
     const [a] = await b.jogadores(1);
     const val = [];
-    for (let h = 9; h <= 12; h++) val.push(xpDe((await creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { humanos: 2, quando: noDia("2026-04-01", h) })).linhas, a));
+    for (let h = 9; h <= 12; h++) val.push(xpDe((await creditarTorneio(s, await comElenco(b, [{ player_id: a, mesas: campeao(3) }], 2), { quando: noDia("2026-04-01", h) })).linhas, a));
     igual(val, [420, 420, 420, 105], "4º do dia reduzido");
     // 23:30 de 01/05 e 00:30 de 02/05 em Brasília caem no MESMO dia UTC (02/05) — e contam em dias diferentes
     const [c] = await b.jogadores(1);
     const ida = [];
     for (const t of ["2026-05-01T23:00:00-03:00", "2026-05-01T23:20:00-03:00", "2026-05-01T23:40:00-03:00", "2026-05-02T00:30:00-03:00"]) {
-      ida.push(xpDe((await creditarTorneio(s, [{ player_id: c, mesas: campeao(3) }], { humanos: 2, quando: t })).linhas, c));
+      ida.push(xpDe((await creditarTorneio(s, await comElenco(b, [{ player_id: c, mesas: campeao(3) }], 2), { quando: t })).linhas, c));
     }
     igual(ida, [420, 420, 420, 420], "a 4ª é de outro dia em Brasília");
     // 1 humano e 2+ contam em faixas separadas
     const [d] = await b.jogadores(1);
     const mix = [];
-    for (const [h, humanos] of [[9, 1], [10, 1], [11, 2], [12, 1]]) mix.push(xpDe((await creditarTorneio(s, [{ player_id: d, mesas: campeao(3) }], { humanos, quando: noDia("2026-06-01", h) })).linhas, d));
+    for (const [h, humanos] of [[9, 1], [10, 1], [11, 2], [12, 1]]) mix.push(xpDe((await creditarTorneio(s, await comElenco(b, [{ player_id: d, mesas: campeao(3) }], humanos), { quando: noDia("2026-06-01", h) })).linhas, d));
     igual(mix, [330, 330, 420, 82], "faixas separadas: o 3º de 1 humano é reduzido");
   } },
   { id: "T13", nome: "teto: nenhum lançamento de torneio acima de 500 (constraint) e o cálculo nunca passa de 480", fn: async (b) => {
     await b.ligar();
     const s = await b.servidor();
     const [a] = await b.jogadores(1);
-    const { torneio } = await creditarTorneio(s, [{ player_id: a, mesas: campeao(4) }], { formato: "copa32", humanos: 2 });
+    const { torneio } = await creditarTorneio(s, await comElenco(b, [{ player_id: a, mesas: campeao(4) }], 2), { formato: "copa32" });
+    igual((await b.admin.query("select xp_delta from public.xp_eventos where torneio_id = $1 and player_id = $2", [torneio, a])).rows[0].xp_delta, 480, "campeão 32·2+");
     await reprova(b.admin.query("update public.xp_eventos set xp_delta = 501 where torneio_id = $1", [torneio]), "23514", "teto 500");
     const [c] = await b.jogadores(1);
     await reprova(b.admin.query("insert into public.xp_eventos (player_id, torneio_id, motivo, posicao, xp_delta) values ($1, $2, 'torneio_concluido', 1, 10)", [c, randomUUID()]), "23503", "torneio inexistente");
@@ -372,7 +383,10 @@ const TESTES = [
       has_function_privilege('king_server', 'king_private.creditar_torneio_v1(uuid,text,smallint,timestamptz,jsonb)', 'execute') as srv,
       has_function_privilege('authenticated', 'king_private.creditar_torneio_v1(uuid,text,smallint,timestamptz,jsonb)', 'execute') as cli,
       has_function_privilege('anon', 'king_private.creditar_torneio_v1(uuid,text,smallint,timestamptz,jsonb)', 'execute') as anon,
-      has_function_privilege('king_server', 'king_private.xp_do_torneio_v1(text,smallint,jsonb,integer)', 'execute') as srv_calc,
+      has_function_privilege('king_server', 'king_private.xp_do_torneio_v1(text,smallint,jsonb,integer)', 'execute')
+        or has_function_privilege('king_server', 'king_private.conta_efetiva_v1(text,jsonb)', 'execute')
+        or has_function_privilege('king_server', 'king_private.mesas_coerentes_v1(text,jsonb)', 'execute')
+        or has_function_privilege('authenticated', 'king_private.conta_efetiva_v1(text,jsonb)', 'execute') as srv_calc,
       has_table_privilege('king_server', 'king_private.torneios', 'select') as srv_tab,
       has_table_privilege('authenticated', 'king_private.politica_xp', 'update') as cli_chave`)).rows[0];
     igual(priv, { srv: true, cli: false, anon: false, srv_calc: false, srv_tab: false, cli_chave: false }, "privilégios");
@@ -402,11 +416,18 @@ const TESTES = [
     await reprova(creditarTorneio(s, [{ player_id: c, mesas: campeao(3) }, { player_id: randomUUID(), mesas: [mesa(0, 4)] }], { humanos: 2 }), "23503", "inexistente");
     igual(await total(b.admin, c), 0, "nada gravado para a outra conta da chamada recusada");
   } },
-  { id: "T17", nome: "validação do crédito: contas > humanos, humanos > capacidade, conta repetida, formato inválido → recusado", fn: async (b) => {
+  { id: "T17", nome: "validação do crédito: contas ≠ humanos, campos exatos, fim no futuro, humanos > capacidade, conta repetida, formato inválido → recusado", fn: async (b) => {
     await b.ligar();
     const s = await b.servidor();
     const [a, c] = await b.jogadores(2);
     await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }, { player_id: c, mesas: [mesa(0, 3)] }], { humanos: 1 }), "22023", "contas > humanos");
+    await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { humanos: 2 }), "22023", "contas < humanos (o servidor não infla a categoria)");
+    for (const [nome, extra] of Object.entries({
+      "abandonou ausente": { abandonou: undefined }, "abandonou nulo": { abandonou: null }, "abandonou texto": { abandonou: "false" },
+      "abandonou número": { abandonou: 0 }, "campo a mais (xp)": { xp: 500 }, "campo a mais (efetivo)": { efetivo: true },
+    })) await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3), ...extra }]), "22023", nome);
+    for (const ruim of [null, "texto", 7, []]) await reprova(creditarTorneio(s, [ruim]), "22023", `conta ${JSON.stringify(ruim)}`);
+    await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { quando: new Date(Date.now() + 3_600_000).toISOString() }), "22023", "fim no futuro");
     await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { humanos: 17 }), "22023", "humanos > 16");
     await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }, { player_id: a, mesas: [mesa(0, 3)] }]), "22023", "conta repetida");
     await reprova(creditarTorneio(s, [{ player_id: a, mesas: campeao(3) }], { formato: "mini64" }), "22023", "formato");
@@ -496,12 +517,232 @@ const TESTES = [
     const s = await b.servidor();
     const [a, c] = await b.jogadores(2);
     const credito = { versao: 1, torneioId: randomUUID(), formato: "copa32", humanos: 2, encerradoEm: noDia("2026-09-01"),
-      contas: [{ playerId: a, mesas: campeao(4) }, { playerId: c, mesas: [mesa(0, 1), mesa(1, 3)] }] };
+      contas: [{ playerId: a, abandonou: false, mesas: campeao(4) }, { playerId: c, abandonou: false, mesas: [mesa(0, 1), mesa(1, 3)] }] };
     // o servidor manda `playerId`; o banco lê `player_id` — a porta precisa converter
     const r = await s.query(CHAMADA_DE_CREDITO_DO_TORNEIO, parametrosDoCreditoDoTorneio(credito));
     igual([xpDe(r.rows, a), xpDe(r.rows, c)], [480, 208], "via porta do servidor");
   } },
 ];
+
+// ═════════════ 29/11/2026: humanos efetivos, abandono, reenvio divergente ═════════════
+const registro = async (b, torneio) => (await b.admin.query(
+  "select humanos, humanos_efetivos as efetivos, efetivos_ate_o_fim as ate_o_fim, reenvios_divergentes as divergentes from king_private.torneios where id = $1", [torneio])).rows[0];
+const conta = (player_id, mesas, abandonou = false) => ({ player_id, mesas, abandonou });
+TESTES.push(
+  { id: "T25", nome: "2 contas e só 1 participou: o BANCO paga 220/250 (1 humano), com o limite de 2 por dia — o elenco de 2 não infla nada", fn: async (b) => {
+    await b.ligar();
+    const s = await b.servidor();
+    const [a, falsa] = await b.jogadores(2);
+    const vals = [];
+    for (let h = 9; h <= 11; h++) {
+      const r = await creditarTorneio(s, [conta(a, campeao(3)), conta(falsa, [mesa(0, 4, false)])], { quando: noDia("2026-10-01", h) });
+      vals.push(xpDe(r.linhas, a));
+      igual(xpDe(r.linhas, falsa), 0, "a conta que só entrou");
+      igual(await registro(b, r.torneio), { humanos: 2, efetivos: 1, ate_o_fim: 1, divergentes: 0 }, "registro");
+    }
+    igual(vals, [330, 330, 82], "base e limite de 1 humano");
+    const [c, falsa2] = await b.jogadores(2);
+    const r = await creditarTorneio(s, [conta(c, campeao(4)), conta(falsa2, [mesa(0, 1, false), mesa(1, 4, false)], true)], { formato: "copa32", quando: noDia("2026-10-02") });
+    igual([xpDe(r.linhas, c), xpDe(r.linhas, falsa2)], [375, 0], "32 com 1 efetivo");
+    // o limite é pelos EFETIVOS: elenco de 2 com 1 efetivo e elenco de 1 caem na MESMA faixa de 2 por dia;
+    // e um torneio com 2 efetivos no mesmo dia não gasta essa faixa
+    const [d] = await b.jogadores(1);
+    const mistos = [];
+    for (const [h, outros] of [[9, [false]], [10, []], [11, [true]], [12, [false]], [13, []]]) {
+      const extras = (await b.jogadores(outros.length)).map((id, i) => conta(id, [mesa(0, 4, outros[i])]));
+      mistos.push(xpDe((await creditarTorneio(s, [conta(d, campeao(3)), ...extras], { quando: noDia("2026-10-03", h) })).linhas, d));
+    }
+    igual(mistos, [330, 330, 420, 82, 82], "faixa pelos efetivos, não pelo elenco");
+  } },
+  { id: "T26", nome: "abandono definitivo = ZERO em qualquer fase (até campeão com 100% de participação); os outros não perdem nada", fn: async (b) => {
+    await b.ligar();
+    const s = await b.servidor();
+    for (const [nome, mesas] of [
+      ["no intervalo", [mesa(0, 1), mesa(1, 4, false)]], ["no meio da mesa, depois de 60%", [mesa(0, 2), mesa(1, 3, true)]],
+      ["na final", [mesa(0, 1), mesa(1, 1), mesa(2, 2, true)]], ["bot venceu no lugar dele", campeao(3)],
+    ]) {
+      const [a, saiu] = await b.jogadores(2);
+      const r = await creditarTorneio(s, [conta(a, [mesa(0, 2), mesa(1, 3)]), conta(saiu, mesas, true)]);
+      igual([xpDe(r.linhas, a), xpDe(r.linhas, saiu)], [224, 0], nome);
+      igual(await registro(b, r.torneio), { humanos: 2, efetivos: 2, ate_o_fim: 1, divergentes: 0 }, `registro ${nome}`);
+      igual([await total(b.admin, a), await total(b.admin, saiu)], [224, 0], `saldo ${nome}`);
+    }
+    igual(await divergentes(b.admin), 0, "livro íntegro");
+  } },
+  { id: "T27", nome: "3 contas, 2 efetivas = 2+; 3 contas, 1 efetiva = 1 humano; nenhuma efetiva = zero para todos", fn: async (b) => {
+    await b.ligar();
+    const s = await b.servidor();
+    const rodar = async (participou) => {
+      const ids = await b.jogadores(3);
+      const r = await creditarTorneio(s, [conta(ids[0], campeao(3).map((m) => ({ ...m, participou: participou[0] }))),
+        conta(ids[1], [mesa(0, 3, participou[1])]), conta(ids[2], [mesa(0, 4, participou[2])])]);
+      return [...ids.map((id) => xpDe(r.linhas, id)), (await registro(b, r.torneio)).efetivos];
+    };
+    igual(await rodar([true, true, false]), [420, 140, 0, 2], "2 de 3");
+    igual(await rodar([true, false, false]), [330, 0, 0, 1], "1 de 3");
+    igual(await rodar([false, false, false]), [0, 0, 0, 0], "0 de 3");
+  } },
+  { id: "T28", nome: "participação nula, mal tipada ou mesas incoerentes NÃO fazem um humano efetivo (nem NULL passa)", fn: async (b) => {
+    const efetiva = async (mesas, formato = "mini16") =>
+      (await b.admin.query("select king_private.conta_efetiva_v1($1, $2::jsonb) as v", [formato, mesas === undefined ? null : JSON.stringify(mesas)])).rows[0].v;
+    igual(await efetiva([mesa(0, 3)]), true, "controle");
+    igual(await efetiva([mesa(0, 1), mesa(1, 4, false)]), true, "jogou a primeira");
+    for (const [nome, mesas] of Object.entries({
+      nulo: [mesa(0, 3, null)], texto: [mesa(0, 3, "true")], "número": [mesa(0, 3, 1)], ausente: [{ fase: 0, posicao: 3 }], falso: [mesa(0, 3, false)],
+      vazia: [], "sem mesas": undefined, objeto: {}, "parou em 1º": [mesa(0, 1)], "3º e seguiu": [mesa(0, 3), mesa(1, 3)], "fase pulada": [mesa(1, 3)],
+      "elemento nulo": [null],
+    })) igual(await efetiva(mesas), false, nome);
+    igual(await efetiva([mesa(0, 3)], "mini64"), false, "formato");
+    igual(await efetiva([mesa(0, 3)], null), false, "formato nulo");
+    await b.ligar();
+    const s = await b.servidor();
+    const [a, ruim] = await b.jogadores(2);
+    const r = await creditarTorneio(s, [conta(a, campeao(3)), conta(ruim, [mesa(0, 3, null)])]);
+    igual([xpDe(r.linhas, a), xpDe(r.linhas, ruim), (await registro(b, r.torneio)).efetivos], [330, 0, 1], "no crédito");
+  } },
+  { id: "T29", nome: "reenvio com fatos DIFERENTES: recusado sem mudar crédito, categoria ou saldo; fica registrado e a auditoria alerta", fn: async (b) => {
+    await b.ligar();
+    const s = await b.servidor();
+    const [a, c] = await b.jogadores(2);
+    const quando = noDia();
+    const certos = [conta(a, campeao(3)), conta(c, [mesa(0, 3, false)])];
+    const r1 = await creditarTorneio(s, certos, { quando });
+    const antes = { saldo: [await total(b.admin, a), await total(b.admin, c)], reg: await registro(b, r1.torneio) };
+    igual(antes.saldo, [330, 0], "ponto de partida");
+    const alterados = [
+      [[conta(a, campeao(3)), conta(c, [mesa(0, 3, true)])], {}], // inflar a categoria
+      [[conta(a, campeao(3)), conta(c, [mesa(0, 3, false)], true)], {}], // trocar abandono
+      [certos, { quando: new Date(Date.parse(quando) + 86_400_000).toISOString() }], // mudar o dia (limite)
+    ];
+    for (const [contas, o] of alterados) {
+      const r = await creditarTorneio(s, contas, { quando, torneio: r1.torneio, ...o });
+      igual([xpDe(r.linhas, a), xpDe(r.linhas, c), r.linhas.some((l) => l.novo)], [330, 0, false], "devolve o que já valia");
+    }
+    igual([await total(b.admin, a), await total(b.admin, c)], antes.saldo, "saldos intocados");
+    igual(await registro(b, r1.torneio), { ...antes.reg, divergentes: 3 }, "só o contador mudou");
+    await creditarTorneio(s, certos, { quando, torneio: r1.torneio });
+    igual((await registro(b, r1.torneio)).divergentes, 3, "o reenvio idêntico não conta");
+    const item = (await soLeitura(b.admin, ROLLOUT.auditoria)).find((x) => x.item === "reenvios com fatos DIFERENTES dos gravados");
+    igual(item, { item: "reenvios com fatos DIFERENTES dos gravados", valor: "3", alerta: true }, "alerta");
+  } },
+  { id: "T30", nome: "créditos CONCORRENTES e divergentes do mesmo torneio: um só vale, o outro é registrado, nada duplica", fn: async (b) => {
+    await b.ligar();
+    const [s1, s2] = [await b.servidor(), await b.servidor()];
+    const [a, c] = await b.jogadores(2);
+    const torneio = randomUUID(), quando = noDia();
+    const [r1, r2] = await Promise.all([
+      creditarTorneio(s1, [conta(a, campeao(3)), conta(c, [mesa(0, 3, true)])], { torneio, quando }),
+      creditarTorneio(s2, [conta(a, campeao(3)), conta(c, [mesa(0, 3, false)])], { torneio, quando }),
+    ]);
+    igual([r1, r2].filter((r) => r.linhas[0].novo).length, 1, "um vencedor");
+    igual(xpDe(r1.linhas, a), xpDe(r2.linhas, a), "os dois veem o mesmo valor");
+    igual((await registro(b, torneio)).divergentes, 1, "divergência registrada");
+    igual(await divergentes(b.admin), 0, "livro íntegro");
+    igual(Number((await b.admin.query("select count(*)::int n from public.xp_eventos where torneio_id = $1", [torneio])).rows[0].n), 2, "um lançamento por conta");
+  } },
+  { id: "T31", nome: "torneios DISTINTOS e simultâneos com as mesmas contas NOVAS em ordem trocada: sem deadlock, tudo creditado", fn: async (b) => {
+    await b.ligar();
+    const conexoes = [];
+    for (let i = 0; i < 6; i++) conexoes.push(await b.servidor());
+    for (let rodada = 0; rodada < 5; rodada++) {
+      const ids = await b.jogadores(8);
+      const contas = ids.map((id) => conta(id, [mesa(0, 3)]));
+      const rs = await Promise.all(conexoes.map((s, i) => creditarTorneio(s, i % 2 ? [...contas].reverse() : contas, { quando: noDia("2026-10-1" + rodada) })));
+      afirmar(rs.every((r) => r.linhas.length === 8 && r.linhas.every((l) => l.novo)), "todos creditados");
+    }
+    igual(await divergentes(b.admin), 0, "livro íntegro");
+  } },
+  { id: "T32", nome: "conta EXCLUÍDA depois de jogar de verdade continua contando como humano efetivo (quem ficou não perde)", fn: async (b) => {
+    await b.ligar();
+    const s = await b.servidor();
+    const [a, excluida] = await b.jogadores(2);
+    await b.admin.query("delete from auth.users where id = $1", [excluida]);
+    const r = await creditarTorneio(s, [conta(a, campeao(3)), conta(excluida, [mesa(0, 3)])]);
+    igual([r.linhas.length, xpDe(r.linhas, a), (await registro(b, r.torneio)).efetivos], [1, 420, 2], "2 efetivos, 1 crédito");
+    const guardado = JSON.stringify((await b.admin.query("select * from king_private.torneios where id = $1", [r.torneio])).rows[0]);
+    afirmar(!guardado.includes(excluida), "nenhum id de conta fica em king_private.torneios");
+  } },
+  { id: "T33", nome: "PARIDADE: o TypeScript compilado e o banco dão o MESMO XP e o MESMO efetivo em todas as combinações", fn: async (b) => {
+    const P = await import(new URL("apps/server/dist/progresso/politicaDeXp.js", RAIZ).href);
+    const bools = [true, false];
+    let n = 0, efetivas = 0, positivos = 0;
+    for (const [formato, fases] of [["mini16", 3], ["copa32", 4]]) {
+      // toda trajetória possível (até 4 mesas), com toda combinação de participação — inclusive incoerentes
+      const trajetos = [[]];
+      for (let f = 0; f < fases; f++) {
+        for (const t of trajetos.filter((x) => x.length === f)) {
+          for (const pos of [1, 2, 3, 4]) for (const part of bools) if (f < 2 || pos !== 2 || part) trajetos.push([...t, mesa(f, pos, part)]);
+        }
+        if (f >= 1) break; // profundidade exaustiva nas 2 primeiras; as demais, pelos caminhos coerentes abaixo
+      }
+      for (let total = 3; total <= fases; total++) {
+        for (let mascara = 0; mascara < 2 ** total; mascara++) for (const pos of [1, 2, 3, 4]) {
+          trajetos.push(Array.from({ length: total }, (_, f) => mesa(f, f === total - 1 ? pos : 1, Boolean(mascara & (1 << f)))));
+        }
+      }
+      for (const mesas of trajetos) {
+        const sqlEfetiva = (await b.admin.query("select king_private.conta_efetiva_v1($1, $2::jsonb) as v", [formato, JSON.stringify(mesas)])).rows[0].v;
+        igual(sqlEfetiva, P.contaEfetiva(fases, mesas), `efetiva ${formato} ${JSON.stringify(mesas)}`);
+        efetivas += sqlEfetiva ? 1 : 0;
+        for (const efetivos of [0, 1, 2, 3]) for (const noDiaAntes of [0, 2, 3]) {
+          const ts = P.xpDoTorneio({ status: "encerrado", modalidade: P.modalidadeDoTorneio(formato, efetivos), totalDeFases: fases, abandonou: false, mesas, torneiosNoDia: noDiaAntes }).liquido;
+          igual(await xpDireto(b.admin, formato, efetivos, mesas, noDiaAntes), ts, `XP ${formato} ${efetivos} ${noDiaAntes} ${JSON.stringify(mesas)}`);
+          n++; positivos += ts > 0 ? 1 : 0;
+        }
+      }
+    }
+    afirmar(positivos > 100 && efetivas > 50, `a comparação não pode ser vazia (${positivos} positivos, ${efetivas} efetivas)`);
+    console.log(`      ${n} combinações de XP comparadas (${positivos} positivas)`);
+  } },
+  { id: "T34", nome: "SEQUÊNCIA (D6) e redução diária da tradicional não veem o torneio: regra operacional intocada", fn: async (b) => {
+    await b.ligar();
+    const s = await b.servidor();
+    const [a, c] = await b.jogadores(2);
+    const colunas = (await b.admin.query("select column_name from information_schema.columns where table_schema='public' and table_name='meu_progresso'")).rows.map((x) => x.column_name);
+    afirmar(colunas.includes("sequencia_atual"), "a sequência existe no banco de teste");
+    // O marco da sequência nasceu agora, com este banco, e só conta partida iniciada depois dele. SÓ neste
+    // banco descartável: recua um dia (o marco é imutável; o superusuário do teste suspende o gatilho).
+    await b.admin.query(`begin; set local session_replication_role = replica;
+      update king_private.sequencia_inicio set aplicado_em = aplicado_em - interval '1 day', partidas_a_partir_de = partidas_a_partir_de - interval '1 day';
+      commit;`);
+    const hoje = new Date();
+    for (let i = 0; i < 8; i++) await creditarTorneio(s, [conta(a, campeao(3)), conta(c, [mesa(0, 3)])], { quando: new Date(hoje.getTime() - i * 1000).toISOString() });
+    const eu = await b.como(a);
+    const p1 = (await eu.query("select sequencia_atual, sequencia_hoje, sequencia_partida from public.meu_progresso")).rows[0];
+    igual(p1, { sequencia_atual: 0, sequencia_hoje: false, sequencia_partida: null }, "torneio não conta para a sequência");
+    // 8 torneios com XP hoje NÃO reduzem a 1ª partida tradicional do dia (a v2 só conta partidas)
+    const partida = randomUUID();
+    const r = (await s.query(CHAMADA_V2, [partida, new Date(hoje.getTime() - 900_000).toISOString(), hoje.toISOString(), 2, 2,
+      JSON.stringify([{ player_id: a, posicao: 1, participou: true, capturou_rei: false }, { player_id: c, posicao: 2, participou: true, capturou_rei: false }])])).rows;
+    igual([xpDe(r, a), xpDe(r, c)], [150, 130], "tradicional cheia");
+    const p2 = (await eu.query("select sequencia_atual, sequencia_hoje, sequencia_partida from public.meu_progresso")).rows[0];
+    igual(p2, { sequencia_atual: 1, sequencia_hoje: true, sequencia_partida: partida }, "a partida tradicional conta como sempre");
+  } },
+  { id: "T36", nome: "a CURVA que a web usa para o nível anterior é a do banco (nível e começo de cada nível, 0 a 60.000 XP)", fn: async (b) => {
+    const ts = (await import("typescript")).default;
+    const fonte = ts.transpileModule(ler("apps/web/src/game/curvaDeNivel.ts"), { compilerOptions: { module: "ESNext", target: "ES2022" } }).outputText;
+    const { xpParaNivel, nivelAntesDoGanho } = await import("data:text/javascript;base64," + Buffer.from(fonte).toString("base64"));
+    const inicios = (await b.admin.query("select n, public.xp_para_nivel(n)::int as xp from generate_series(1, 60) as n")).rows;
+    for (const { n, xp } of inicios) igual(xpParaNivel(n), xp, `começo do nível ${n}`);
+    const saldos = (await b.admin.query(`select x, public.nivel_de(x) as nivel, (x - public.xp_para_nivel(public.nivel_de(x)))::int as no,
+      (public.xp_para_nivel(public.nivel_de(x) + 1) - public.xp_para_nivel(public.nivel_de(x)))::int as de,
+      public.nivel_de(greatest(x - 480, 0)) as antes from generate_series(480, 60000, 13) as x`)).rows;
+    for (const s of saldos) igual(nivelAntesDoGanho({ xpTotal: s.x, nivel: s.nivel, xpNoNivel: s.no, xpDoNivel: s.de }, 480), s.antes, `saldo ${s.x}`);
+    afirmar(saldos.length > 4000, "a comparação não pode ser vazia");
+  } },
+  { id: "T35", nome: "auditoria mede o risco sem expor conta: categoria que dependeu de quem saiu e dupla repetida (sem alerta)", fn: async (b) => {
+    await b.ligar();
+    const s = await b.servidor();
+    const [a, c] = await b.jogadores(2);
+    const recente = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
+    for (const h of [3, 2, 1]) await creditarTorneio(s, [conta(a, campeao(3)), conta(c, [mesa(0, 1), mesa(1, 4, false)], true)], { quando: recente(h) });
+    const r = await soLeitura(b.admin, ROLLOUT.auditoria);
+    const v = (trecho) => r.find((x) => x.item.includes(trecho));
+    igual([v("só por causa de quem abandonou").valor, v("MESMA dupla").valor], ["3", "3"], "medidas");
+    afirmar(r.every((x) => x.alerta === false), "é medida, não alarme");
+    afirmar(!JSON.stringify(r).includes(a) && !JSON.stringify(r).includes(c), "nenhuma conta na auditoria");
+  } },
+);
 
 let pgEmbutido = null, dir = "", falhou = false;
 async function main() {

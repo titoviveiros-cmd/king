@@ -17,8 +17,8 @@ const B = "33333333-3333-4333-8333-333333333333";
 const credito = (extra: Partial<CreditoDoTorneio> = {}): CreditoDoTorneio => ({
   versao: 1, torneioId: TORNEIO, formato: "mini16", humanos: 2, encerradoEm: "2026-11-23T23:00:00.000Z",
   contas: [
-    { playerId: A, mesas: [{ fase: 0, posicao: 1, participou: true }, { fase: 1, posicao: 2, participou: true }, { fase: 2, posicao: 1, participou: true }] },
-    { playerId: B, mesas: [{ fase: 0, posicao: 3, participou: true }] },
+    { playerId: A, abandonou: false, mesas: [{ fase: 0, posicao: 1, participou: true }, { fase: 1, posicao: 2, participou: true }, { fase: 2, posicao: 1, participou: true }] },
+    { playerId: B, abandonou: false, mesas: [{ fase: 0, posicao: 3, participou: true }] },
   ],
   ...extra,
 });
@@ -106,10 +106,15 @@ describe("crédito de torneio no serviço", () => {
     for (const ruim of [
       credito({ torneioId: "nao-e-uuid" }),
       credito({ humanos: 0 }),
-      credito({ contas: [{ playerId: A, mesas: [{ fase: 0, posicao: 5 as 1, participou: true }] }] }),
-      credito({ contas: [{ playerId: A, mesas: [{ fase: 0, posicao: 1, participou: true }] }, { playerId: A, mesas: [{ fase: 0, posicao: 2, participou: true }] }] }),
-      credito({ contas: [{ playerId: A, mesas: [{ fase: 1, posicao: 1, participou: true }, { fase: 0, posicao: 1, participou: true }] }] }),
+      credito({ contas: [{ playerId: A, abandonou: false, mesas: [{ fase: 0, posicao: 5 as 1, participou: true }] }] }),
+      credito({ contas: [{ playerId: A, abandonou: false, mesas: [{ fase: 0, posicao: 1, participou: true }] }, { playerId: A, abandonou: false, mesas: [{ fase: 0, posicao: 2, participou: true }] }] }),
+      credito({ contas: [{ playerId: A, abandonou: false, mesas: [{ fase: 1, posicao: 1, participou: true }, { fase: 0, posicao: 1, participou: true }] }] }),
       credito({ formato: "mini64" as "mini16" }),
+      credito({ humanos: 3 }), // falta um humano do elenco: o banco não saberia contar os efetivos
+      credito({ humanos: 1 }),
+      credito({ contas: credito().contas.map((k) => ({ ...k, abandonou: undefined as unknown as boolean })) }),
+      credito({ contas: credito().contas.map((k) => ({ ...k, abandonou: "false" as unknown as boolean })) }),
+      credito({ contas: [credito().contas[0], null as never] }),
     ]) {
       expect(creditoValido(ruim)).toBe(false);
       s.torneioEncerrado(ruim);
@@ -137,6 +142,22 @@ describe("crédito de torneio no serviço", () => {
     expect(existsSync(join(pastaDeTorneios(), "lixo.json"))).toBe(true);
   });
 
+  it("EXPURGO das lápides: a fila de torneios protege as contas dela; arquivo ilegível na fila adia tudo", async () => {
+    const outbox = new OutboxDeProgresso(dir);
+    const pedidos: string[][] = [];
+    const banco = bancoFalso([], false); // sem a porta: o crédito fica parado no disco
+    banco.repo.expurgarLapides = async (_m: string, protegidas: string[]) => { pedidos.push(protegidas); return { removidas: 0, retidas: 0 }; };
+    const s = new ServicoDeProgresso(outbox, banco.repo, opcoes);
+    await s.iniciar();
+    s.torneioEncerrado(credito());
+    await aguardar();
+    expect(await s.expurgarLapides()).toMatchObject({ desfecho: "expurgado" });
+    expect(pedidos).toEqual([[A, B]]);
+    writeFileSync(join(pastaDeTorneios(), "lixo.json"), "{nao json");
+    expect(await s.expurgarLapides()).toMatchObject({ desfecho: "adiado" });
+    expect(pedidos).toHaveLength(1);
+  });
+
   it("o trilho da partida (v2) não vê a pasta de torneios", async () => {
     const banco = bancoFalso([], false);
     const s = await servico(banco);
@@ -152,7 +173,7 @@ describe("a porta do banco", () => {
     const p = parametrosDoCreditoDoTorneio(credito());
     expect(p.slice(0, 4)).toEqual([TORNEIO, "mini16", 2, "2026-11-23T23:00:00.000Z"]);
     const contas = JSON.parse(p[4] as string) as Record<string, unknown>[];
-    expect(contas.map((k) => Object.keys(k).sort())).toEqual([["mesas", "player_id"], ["mesas", "player_id"]]);
+    expect(contas.map((k) => Object.keys(k).sort())).toEqual([["abandonou", "mesas", "player_id"], ["abandonou", "mesas", "player_id"]]);
     expect(contas[0].player_id).toBe(A);
     expect(JSON.stringify(contas)).not.toContain("playerId");
   });

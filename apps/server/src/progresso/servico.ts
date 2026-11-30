@@ -403,13 +403,25 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
     if (inventario.duvidosos.length) {
       return this.#adiarExpurgo(`${inventario.duvidosos.length} pendência(s) ilegível(is) no outbox`);
     }
+    // A fila de TORNEIOS é outro diretório e também protege: sem isto, um crédito parado além do prazo
+    // perderia a lápide da conta excluída e o banco passaria a recusar (23503) o torneio inteiro.
+    let torneios: ReturnType<OutboxDeTorneios["pendentes"]>;
+    try {
+      torneios = this.#outboxDeTorneios.pendentes();
+    } catch (e) {
+      return this.#adiarExpurgo(`a fila de torneios não pôde ser lida (${resumoSeguro(e)})`);
+    }
+    if (torneios.corrompidas.length) {
+      return this.#adiarExpurgo(`${torneios.corrompidas.length} pendência(s) de torneio ilegível(is)`);
+    }
     try {
       naSala = [...this.#salasVivas()];
     } catch (e) {
       return this.#adiarExpurgo(`as salas vivas não puderam ser lidas (${resumoSeguro(e)})`);
     }
     const ids = new Set<string>();
-    for (const id of [...inventario.jogadores, ...[...this.#creditosEmVoo.values()].flat(), ...naSala]) {
+    const nosTorneios = torneios.validos.flatMap((c) => c.contas.map((k) => k.playerId));
+    for (const id of [...inventario.jogadores, ...nosTorneios, ...[...this.#creditosEmVoo.values()].flat(), ...naSala]) {
       const normal = String(id).toLowerCase();
       if (UUID.test(normal)) ids.add(normal); // bot e id sorteado não têm lápide
     }
