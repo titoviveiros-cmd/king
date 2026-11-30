@@ -23,7 +23,9 @@ Uma mesa de torneio **reaberta** (a sala caiu ou o servidor reiniciou) agora rec
 - **Mensagem desconhecida:** nas salas comuns, a conexão é fechada, como antes, mas sem devolver nada do que chegou. O torneio responde com um texto fixo.
 - **`actionId`:** precisa ser um texto de até 64 caracteres. Qualquer outro valor é recusado e não é devolvido.
 - **Ações automáticas:** têm uma assinatura do servidor, separada dos ids que os jogadores escolhem. Cada pronto automático é uma ação nova.
-- **Assento vago (muda o comportamento de salas comuns):** quem sai de vez continua liberando o lugar. Antes, a partida podia parar quando chegasse a vez dele. Agora, o servidor joga e pede a próxima mão por esse lugar, com as mesmas regras de um jogador ausente, **até alguém sentar**. Quem senta recebe o prazo cheio. Participação, XP e elenco não mudam.
+- **Assento vago (muda o comportamento de salas comuns):** quem sai de vez continua liberando o lugar. Antes, a partida podia parar quando chegasse a vez dele. Agora, o servidor joga e pede a próxima mão por esse lugar, com as mesmas regras de um jogador ausente, **até alguém sentar**. Quem senta recebe o prazo cheio a partir da próxima decisão. Participação, XP e elenco não mudam.
+- **Desfazer o "pronto":** o pronto automático volta a contar com o mesmo prazo, e a mesa não fica parada.
+- **Sala comum vazia:** é encerrada no prazo de sempre (2 min), mesmo com um lugar reservado para quem caiu.
 - **Mesas de torneio que não abriram:** a ronda tenta abrir de novo.
 - **Um assento por mão:** numa sala comum, quem já viu as cartas de um assento não senta em outro na mesma mão. Volta para o seu ou espera a próxima. Isso vale por conta, e não impede alguém de usar outra conta.
 - **Credencial antiga:** depois que a conta entra por outro aparelho, a conexão antiga é fechada e não recebe visões.

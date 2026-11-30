@@ -4,10 +4,11 @@ import cryptoDoNode from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
-import { ServerError, matchMaker } from "colyseus";
+import { CloseCode, ServerError, matchMaker } from "colyseus";
 import { cardId, legalCardsFor, type PlayerView, type Seat } from "@king/engine";
 import { configurarVerificador, restaurarVerificador } from "../auth/identidade.js";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
+import { configurarProgresso, restaurarProgresso } from "../progresso/servico.js";
 import { TAMANHO_DO_ACTION_ID } from "../match/autoridade.js";
 import { CODIGO, PROTOCOL_VERSION, type AcaoAutomatica, type AcaoRecusada, type AtualizacaoDeEstado, type BoasVindas } from "../protocol/index.js";
 import { servidor } from "../app.js";
@@ -288,6 +289,37 @@ describe("assento vago com a partida em curso", () => {
   }, 90_000);
 });
 
+describe("sala comum sem ninguém conectado", () => {
+  it("um caiu e os outros saíram de vez: a sala acaba no prazo, o código é liberado e nada vai ao progresso", async () => {
+    const enviados: unknown[] = [];
+    configurarProgresso({ estado: "closed", partidaEncerrada: (p) => { enviados.push(p); } });
+    configurarTempos({ turno: 100, salaOrfa: 400 });
+    const { room, gente, codigo } = await iniciada();
+    await gente[0].sala.leave(false);
+    await ate(() => !room.state.seats[0].connected, 5_000, "queda");
+    for (const p of gente.slice(1)) await p.sala.leave(true);
+    await ate(() => matchMaker.getLocalRoomById(codigo) === undefined, 5_000, "sala encerrada no prazo");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(enviados).toEqual([]);
+    restaurarProgresso();
+  }, 60_000);
+
+  it("se alguém voltar antes do prazo, a partida continua", async () => {
+    configurarTempos({ salaOrfa: 1_000 });
+    const { room, gente, codigo } = await iniciada();
+    const credencial = gente[0].voce!.recoveryToken;
+    await gente[0].sala.leave(false);
+    await ate(() => !room.state.seats[0].connected, 5_000, "queda");
+    for (const p of gente.slice(1)) await p.sala.leave(true);
+    await ate(() => room.clients.length === 0, 5_000, "sala vazia");
+    const volta = escutar(await sdk().reconnect(credencial) as SalaSdk, gente[0]);
+    await ate(() => volta.view !== null, 5_000, "voltou");
+    await new Promise((r) => setTimeout(r, 1_300));
+    expect(matchMaker.getLocalRoomById(codigo)).toBeDefined();
+    expect(volta.saiu).toBeNull();
+  }, 60_000);
+});
+
 describe("ações automáticas do servidor", () => {
   it("desfazer o pronto automático não congela a mesa: no prazo seguinte, o servidor pede de novo", async () => {
     configurarTempos({ turno: 5, trunfo: 5, autoReadyConectado: 700, autoReadyDesconectado: 100 });
@@ -305,6 +337,56 @@ describe("ações automáticas do servidor", () => {
     for (const i of [1, 2]) gente[i].sala.send("CLIENT_READY_NEXT_HAND", { actionId: `p${i}` });
     await ate(() => estado(room).handNumber === 2, 5_000, "mão 2 pelo prazo de quem está conectado");
     expect(gente[1].automaticas.filter((a) => a.tipo === "READY" && a.seat === 0).length).toBeLessThanOrEqual(2); // sem laço
+  }, 60_000);
+
+  it("desfazer o pronto ANTES do piso do Placar, com os quatro prontos: a mão avança no prazo automático, sem outro gesto", async () => {
+    configurarTempos({ turno: 5, trunfo: 5, pisoDoPlacar: 1_200, autoReadyConectado: 2_000 });
+    const { room, gente } = await iniciada();
+    await ate(() => estado(room).hand!.handScores !== null, 30_000, "fim da mão 1");
+    const fim = Date.now();
+    configurarTempos({ turno: 3_600_000, trunfo: 3_600_000 });
+    for (const [i, p] of gente.entries()) p.sala.send("CLIENT_READY_NEXT_HAND", { actionId: `p${i}` });
+    await ate(() => room.autoridadeDaPartida().prontos.length === 4, 1_000, "os quatro prontos antes do piso");
+    gente[2].sala.send("CLIENT_READY_NEXT_HAND", { actionId: "desfaz", ready: false });
+    await ate(() => room.autoridadeDaPartida().prontos.length === 3, 1_000, "desfez antes do piso");
+    expect(Date.now() - fim).toBeLessThan(1_200);
+    await ate(() => estado(room).handNumber === 2, 4_000, "mão 2 no prazo automático");
+    expect(Date.now() - fim).toBeGreaterThanOrEqual(1_900); // desfazer não antecipou nem esticou o prazo dele
+    expect(Date.now() - fim).toBeLessThan(3_500);
+  }, 60_000);
+
+  it("o mesmo numa mesa de torneio com um humano e três bots", async () => {
+    const a = await conta();
+    const bilhete = depositarMesa({
+      torneioId: "t", mesaId: "f0m3", chave: "k",
+      assentos: [a.sub, null, null, null].map((playerId, i) => ({ playerId, nick: `N${i}`, avatar: AVATARES[i] })),
+      aoTerminar: () => {}, aoPerder: () => {},
+    });
+    configurarTempos({ turno: 5, trunfo: 5, cortesiaDoBotNoTorneio: 1, pisoDoPlacar: 1_200, autoReadyConectado: 2_000 });
+    const { roomId } = await matchMaker.createRoom("king", { mesaDoTorneio: bilhete });
+    const room = matchMaker.getLocalRoomById(roomId) as unknown as KingRoom;
+    const ana = await entrar(roomId, 0, a);
+    await ate(() => ana.view !== null && estado(room).hand!.handScores !== null, 30_000, "fim da mão 1");
+    configurarTempos({ turno: 3_600_000, trunfo: 3_600_000 });
+    ana.sala.send("CLIENT_READY_NEXT_HAND", { actionId: "p" });
+    await ate(() => room.autoridadeDaPartida().prontos.length === 4, 1_000, "os quatro prontos antes do piso");
+    ana.sala.send("CLIENT_READY_NEXT_HAND", { actionId: "desfaz", ready: false });
+    await ate(() => !room.autoridadeDaPartida().prontos.includes(0), 1_000, "desfez antes do piso");
+    await ate(() => estado(room).handNumber === 2, 4_000, "mão 2 sem outro gesto");
+  }, 60_000);
+
+  it("desfazer o pronto durante uma falha do gerador também não congela", async () => {
+    // O pronto automático dos quatro JÁ disparou quando o gerador falha: não sobra outro temporizador.
+    configurarTempos({ turno: 5, trunfo: 5, autoReadyConectado: 600 });
+    const { room, gente } = await iniciada();
+    await ate(() => estado(room).hand!.handScores !== null, 30_000, "fim da mão 1");
+    configurarTempos({ turno: 3_600_000, trunfo: 3_600_000 });
+    gerador(true);
+    await ate(() => logs.length === 1, 5_000, "falha contida");
+    gente[1].sala.send("CLIENT_READY_NEXT_HAND", { actionId: "desfaz", ready: false });
+    await ate(() => room.autoridadeDaPartida().prontos.length === 3, 1_000, "desfez");
+    gerador(false);
+    await ate(() => estado(room).handNumber === 2, 6_000, "mão 2 sem outro gesto");
   }, 60_000);
 
   it("nenhum id escolhido por um jogador impede o servidor de jogar por ele", async () => {
@@ -541,10 +623,18 @@ describe("credencial antiga numa mesa de torneio", () => {
     const ana2 = await entrar(roomId, 0, a);
     await ate(() => ana2.view !== null, 5_000, "2º aparelho na mesa");
 
-    const volta = vi.spyOn(room, "onReconnect");
+    // O Colyseus chama `onReconnect` por uma cópia feita na criação da sala: o que se observa é o efeito dele.
+    const recusada = vi.fn();
+    const clientes = room.clients as unknown as { push(c: { leave(code?: number): void; userData?: unknown }): number };
+    const incluir = clientes.push.bind(clientes);
+    clientes.push = (c) => {
+      const sair = c.leave.bind(c);
+      c.leave = (code) => { if (c.userData === undefined && code === CloseCode.CONSENTED) recusada(); sair(code); };
+      return incluir(c);
+    };
     const antiga = await sdk().reconnect(credencial).then((s) => escutar(s as SalaSdk, a), () => null);
     await ate(() => room.clients.length === 2, 5_000, "conexão antiga fechada");
-    if (volta.mock.calls.length > 0) expect((volta.mock.calls[0][0] as { userData?: unknown }).userData).toBeUndefined();
+    expect(recusada).toHaveBeenCalledTimes(1);
     expect(antiga?.view ?? null).toBeNull();
     expect(room.clients).toHaveLength(2);
     expect(room.state.seats[0].connected).toBe(true);

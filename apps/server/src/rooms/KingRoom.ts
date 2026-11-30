@@ -524,7 +524,9 @@ export class KingRoom extends Room<{
         handNumber: this.autoridade.estadoAutoritativo()?.hand?.handNumber ?? 0,
         ready: r.prontos,
       });
-      this.#tentarAvancar();
+      // Desfazer pode ter desmontado a espera do piso do Placar, que trocou o relógio do pronto automático:
+      // ele volta a contar. O prazo é o de sempre (do fim da mão): desfazer não rende tempo.
+      if (!this.#tentarAvancar() && !r.duplicada && msg?.ready === false) this.#reagendar();
     });
 
     // ── cosmético da sala ─────────────────────────────────────────────────────────────────────
@@ -1095,7 +1097,7 @@ export class KingRoom extends Room<{
     if (playerId === ASSENTO_VAZIO) this.#vagosAssistidos.add(seat);
     else if (!assento.connected) assento.assisted = true;
 
-    difundir(this, "AUTO_ACTION", { seat, tipo: p.tipo, assistido: this.#assistido(seat) });
+    difundir(this, "AUTO_ACTION", { seat, tipo: p.tipo, assistido: playerId === ASSENTO_VAZIO || assento.assisted });
     this.#publicar(p.tipo === "PLAY" ? "CARD_PLAYED" : "TRUMP_SELECTED");
   }
 
@@ -1138,7 +1140,7 @@ export class KingRoom extends Room<{
       this.#timers.push(this.clock.setTimeout(() => {
         if (!this.#pendencia || this.#pendencia.id !== id) return;
         if (this.autoridade.stateVersion !== versao) return;
-        this.#tentarAvancar();
+        if (!this.#tentarAvancar()) this.#reagendar();
       }, falta));
       return true;
     }
@@ -1147,7 +1149,7 @@ export class KingRoom extends Room<{
       r = this.autoridade.avancarMao();
     } catch (e) {
       // Nada mudou: os quatro continuam prontos. A próxima tentativa sorteia de novo, pela mesma fonte.
-      this.#tentarDeNovo("distribuição da mão", e, () => { this.#tentarAvancar(); });
+      this.#tentarDeNovo("distribuição da mão", e, () => { if (!this.#tentarAvancar()) this.#reagendar(); });
       return true;
     }
     if (!r.ok) return false;
@@ -1176,7 +1178,7 @@ export class KingRoom extends Room<{
 
   /** Depois de um erro: entrega a todos o que ficou sem publicar e rearma o relógio. */
   #retomar(): void {
-    if (!this.autoridade.iniciada) return;
+    if (!this.autoridade.iniciada) return this.#iniciarSePronto(); // confere tudo de novo
     if (this.#versaoPublicada !== this.autoridade.stateVersion) this.#publicar("RESYNC");
     else if (this.state.status === "playing") this.#reagendar();
   }
@@ -1527,7 +1529,9 @@ export class KingRoom extends Room<{
     const ocupado = this.#avataresEmUso(seat).includes(pedido);
     assento.avatar = ocupado ? AVATAR_PENDENTE : pedido;
     // Cosméticos começam DESLIGADOS e só acendem com a resposta do banco, depois de sentar.
-    this.#vagosAssistidos.delete(seat); // quem sentou decide com o prazo cheio
+    // Quem sentou tem o prazo cheio a partir da PRÓXIMA decisão. A que já está correndo não é rearmada:
+    // sair e voltar renderia tempo.
+    this.#vagosAssistidos.delete(seat);
     apagarCosmeticos(assento);
     if (dados.identidadePermanente) void this.#lerCosmeticos(dados.playerId, seat);
 
@@ -1702,6 +1706,8 @@ export class KingRoom extends Room<{
       return;
     }
     this.#liberarAssento(dados);
+    // Quem sai de vez pode ser a última conexão viva, com outro lugar reservado para quem só caiu.
+    this.#armarTimerDeSalaOrfa();
   }
 
   #liberarAssento(dados: DadosDaConexao): void {
