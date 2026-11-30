@@ -5,9 +5,10 @@
 // que a mudança de prazo está de fato em vigor no servidor (a autoridade), e não só nos textos.
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  aplicarPresenca, confirmar, criarTorneio, iniciar, inscrever, marcarAusente, podeVoltar, restaurarLimites,
+  aplicarPresenca, confirmar, criarTorneio, inscrever, marcarAusente, podeVoltar, restaurarLimites,
   type TorneioOnline,
 } from "./coordenador.js";
+import { iniciar } from "../testes/torneioReproduzivel.js";
 
 const T0 = 1_700_000_000_000;
 const MIN = 60_000;

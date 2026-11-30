@@ -1,7 +1,7 @@
 // Máquina de estado da partida KING — 100% simulável por código, sem renderizar tela.
 // Autoridade única sobre distribuição, vazas, turnos, trunfo e pontuação (multiplayer-first).
 import type { Card } from "./cards.js";
-import { createRng, deal, isKingOfHearts, makeDeck, sameCard, shuffle } from "./cards.js";
+import { baralhoCompleto, createRng, deal, isKingOfHearts, makeDeck, sameCard, shuffle } from "./cards.js";
 import {
   HAND_CONTRACTS,
   TRICKS_PER_HAND,
@@ -44,8 +44,17 @@ export interface HandHistoryEntry {
   handScores: number[];
 }
 
+/** Entrega um baralho completo e já embaralhado, um por mão. No servidor, a fonte é `match/baralho.ts`. */
+export type FonteDeBaralhos = () => readonly Card[];
+
 export interface MatchState {
+  /** Só distribui as partidas locais. Nas partidas com `baralhoExterno` é sempre 0 e não decide nada. */
   seed: number;
+  /**
+   * As cartas vêm de FORA do motor, um baralho por mão (partidas do servidor). Enquanto vale,
+   * `startNextHand` recusa distribuir sem baralho: esquecer de passá-lo nunca vira distribuição por semente.
+   */
+  baralhoExterno?: true;
   players: string[]; // ordem = assentos 0..3; players[0] é o P0
   startDealer: Seat;
   handNumber: number; // 0 antes de começar, depois 1..10
@@ -95,11 +104,15 @@ function allPenaltyResolved(kind: ContractKind, tricks: CompletedTrick[]): boole
  * players[0] = assento 0 = **P0**, players[1] = P1, etc. Essa ordem é determinística e
  * definida pela camada que cria a partida (servidor/matchmaking; fixa em solo com bots).
  * O dealer inicial é P0; a rotação de dealer e a de trunfo derivam disso.
+ *
+ * `seed` numérica: partida local, reproduzível. `null`: a partida não tem semente, e cada mão exige um
+ * baralho já embaralhado em `startNextHand`.
  */
-export function createMatch(players: string[], seed: number): MatchState {
+export function createMatch(players: string[], seed: number | null): MatchState {
   if (players.length !== 4) throw new Error("KING exige exatamente 4 jogadores");
   return {
-    seed: seed >>> 0,
+    seed: seed === null ? 0 : seed >>> 0,
+    ...(seed === null ? { baralhoExterno: true as const } : {}),
     players: players.slice(),
     startDealer: 0,
     handNumber: 0,
@@ -112,18 +125,28 @@ export function createMatch(players: string[], seed: number): MatchState {
   };
 }
 
-/** Inicia a próxima mão (1..10): embaralha de forma determinística e distribui 13 cartas. */
-export function startNextHand(m: MatchState): void {
+/** O baralho de uma mão de partida LOCAL: determinístico e reproduzível pela semente. */
+export function baralhoDaSemente(seed: number, handNumber: number): Card[] {
+  return shuffle(makeDeck(), createRng((seed ^ Math.imul(handNumber, 0x9e3779b1)) >>> 0));
+}
+
+/**
+ * Inicia a próxima mão (1..10) e distribui 13 cartas. Partida com semente: o baralho sai dela. Partida
+ * com `baralhoExterno`: `baralho` é obrigatório. Misturar os dois modos é recusado, e nada muda no estado.
+ */
+export function startNextHand(m: MatchState, baralho?: readonly Card[]): void {
   if (m.finished) throw new Error("Partida encerrada");
   if (m.hand && m.hand.handScores === null) throw new Error("Mão em andamento");
   const hn = m.handNumber + 1;
   if (hn > 10) throw new Error("Todas as 10 mãos já foram jogadas");
+  if (m.baralhoExterno !== true && baralho !== undefined) throw new Error("Partida com semente não recebe baralho de fora");
+  if (m.baralhoExterno === true && (baralho === undefined || !baralhoCompleto(baralho))) {
+    throw new Error("Esta partida exige um baralho completo a cada mão");
+  }
 
   const contract = HAND_CONTRACTS[hn];
   const dealer: Seat = (((m.startDealer + (hn - 1)) % 4) as Seat);
-  // Semente por mão: determinística e reproduzível (essencial para testes e autoridade).
-  const rng = createRng((m.seed ^ Math.imul(hn, 0x9e3779b1)) >>> 0);
-  const deck = shuffle(makeDeck(), rng);
+  const deck = baralho !== undefined ? baralho.map((c) => ({ suit: c.suit, rank: c.rank })) : baralhoDaSemente(m.seed, hn);
   const { hands } = deal(deck, 4, 13);
 
   const leader: Seat = (((dealer + 1) % 4) as Seat); // abre a 1ª vaza quem está à esquerda do dealer

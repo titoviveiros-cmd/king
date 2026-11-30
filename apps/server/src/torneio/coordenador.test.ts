@@ -5,10 +5,11 @@ import { describe, expect, it } from "vitest";
 import { classificar, jogarMesaDeBots, type FatosDaMesa } from "@king/engine";
 import {
   LIMITES_DO_TORNEIO, abrirMesa, avancar, capacidade, confirmar, criarTorneio, desinscrever, desserializar,
-  eliminado, expirarSeVencido, faseAtual, humanosAtivos, iniciar, inscrever, mesaAtualDe, mesaPorId,
+  eliminado, expirarSeVencido, faseAtual, humanosAtivos, inscrever, mesaAtualDe, mesaPorId,
   mesasDaFase, mesasParaAbrir, perderMesa, registrarResultado, serializar, situacaoDe, temHumano,
   totalDeFases, type TorneioOnline,
 } from "./coordenador.js";
+import { iniciar } from "../testes/torneioReproduzivel.js";
 
 const AGORA = 1_700_000_000_000;
 

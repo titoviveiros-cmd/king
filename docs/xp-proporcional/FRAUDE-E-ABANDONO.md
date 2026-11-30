@@ -1,6 +1,6 @@
 # XP dos torneios: abandono, humanos efetivos e fraude (29/11/2026)
 
-**Estado:** implementado e testado só localmente. **Política DESLIGADA.** A regra 4 ainda depende da decisão do titular.
+**Estado:** implementado e testado só localmente. **Política DESLIGADA.** **Regra 4 aprovada pelo titular em 30/11/2026 (opção A).**
 Bases mantidas: 320 / 280 / 250 / 220 / 100 / 50.
 
 ## 1. Regras implementadas

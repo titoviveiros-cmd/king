@@ -10,7 +10,7 @@
 // Nada daqui toca o motor da partida: só LÊ o `MatchState` (`cumulative`, `negatives`,
 // `matchStats`) e joga mesas de bots pelas mesmas funções públicas que a mesa usa.
 import { HAND_CONTRACTS, TOTAL_HANDS } from "./contracts.js";
-import { createMatch, startNextHand, selectTrump, playCard, type MatchState } from "./match.js";
+import { createMatch, startNextHand, selectTrump, playCard, type FonteDeBaralhos, type MatchState } from "./match.js";
 import { matchStats } from "./stats.js";
 import { buildBotView } from "./botView.js";
 import { chooseNormalCard, chooseNormalTrump } from "./botNormal.js";
@@ -228,8 +228,8 @@ export function fatosDoEstado(m: MatchState): FatosDaMesa {
 }
 
 /** Joga UMA mão inteira com o Bot Normal nos quatro assentos. */
-function jogarMaoDeBots(m: MatchState): void {
-  startNextHand(m);
+function jogarMaoDeBots(m: MatchState, novoBaralho?: FonteDeBaralhos): void {
+  startNextHand(m, novoBaralho?.());
   const h = m.hand!;
   if (h.awaitingTrumpFrom !== null) {
     const quem = h.awaitingTrumpFrom;
@@ -247,19 +247,22 @@ function jogarMaoDeBots(m: MatchState): void {
 /**
  * A partida de uma mesa de bots, em fatias. Cada `yield` devolve o número da mão que acabou de
  * terminar (1..10); o valor de retorno são os fatos da partida completa.
+ *
+ * `cartas`: a semente (torneio no aparelho) ou a fonte de baralhos do servidor (torneio online).
  */
-export function* partidaDeBots(nomes: readonly string[], semente: number): Generator<number, FatosDaMesa, void> {
-  const m = createMatch(nomes.slice(), semente);
+export function* partidaDeBots(nomes: readonly string[], cartas: number | FonteDeBaralhos): Generator<number, FatosDaMesa, void> {
+  const fonte = typeof cartas === "function" ? cartas : undefined;
+  const m = createMatch(nomes.slice(), typeof cartas === "function" ? null : cartas);
   while (!m.finished) {
-    jogarMaoDeBots(m);
+    jogarMaoDeBots(m, fonte);
     yield m.handNumber;
   }
   return fatosDoEstado(m);
 }
 
 /** A mesma partida, de uma vez. */
-export function jogarMesaDeBots(nomes: readonly string[], semente: number): FatosDaMesa {
-  const g = partidaDeBots(nomes, semente);
+export function jogarMesaDeBots(nomes: readonly string[], cartas: number | FonteDeBaralhos): FatosDaMesa {
+  const g = partidaDeBots(nomes, cartas);
   for (;;) {
     const r = g.next();
     if (r.done) return r.value;

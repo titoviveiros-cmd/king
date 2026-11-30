@@ -12,11 +12,12 @@ import { jogarMesaDeBots } from "@king/engine";
 import {
   LIMITES_DO_TORNEIO, abandonarDeVez, abandonou, abrirMesa, aplicarPresenca, confirmar, configurarLimites, criarTorneio,
   desserializar, elegiveisDoIntervalo, emIntervalo, expirarSeVencido, faseAtual, fecharIntervaloSeAcabou, humanosAtivos,
-  iniciar, inscrever, marcarAusente, marcarDecisaoAutomatica, marcarPresente, marcarPronto, mesaAtualDe, mesaPorId,
+  inscrever, marcarAusente, marcarDecisaoAutomatica, marcarPresente, marcarPronto, mesaAtualDe, mesaPorId,
   mesasDaFase, mesasParaAbrir, participanteDe, podeVoltar, prazoDeVolta, prepararPresencaNaRecuperacao,
   registrarResultado, restaurarLimites, restoDoIntervalo, resumoDeDuracao, serializar, tempoInativo,
   type MesaOnline, type TorneioOnline,
 } from "./coordenador.js";
+import { iniciar } from "../testes/torneioReproduzivel.js";
 
 const T0 = 1_700_000_000_000;
 const SEG = 1_000;

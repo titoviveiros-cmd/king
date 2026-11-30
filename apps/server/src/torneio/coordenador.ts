@@ -25,6 +25,7 @@ import {
   mesasDaFaseDoTorneio, mesmosFatos, shuffle,
   type Classificacao, type FatosDaMesa, type FormatoId,
 } from "@king/engine";
+import { embaralharSeguro, inteiroSeguro } from "../match/baralho.js";
 import { AVATARES, NOMES_DE_BOT, avatarValido } from "../rooms/identidade.js";
 
 /** Os limites operacionais. Decisões de produto, num lugar só. */
@@ -148,7 +149,7 @@ export interface MesaOnline {
   indice: number;
   /** Ids de participante por assento (0..3). */
   assentos: number[];
-  /** SERVER-ONLY. A semente da partida desta mesa. */
+  /** SERVER-ONLY. Só desempata (`classificar`) e confere o arquivo. NÃO distribui cartas. */
   semente: number;
   estado: EstadoDaMesa;
   /** Quantas vezes a mesa foi aberta. */
@@ -187,7 +188,10 @@ export interface TorneioOnline {
   inscritos: Inscrito[];
   participantes: ParticipanteOnline[];
   mesas: MesaOnline[];
-  /** SERVER-ONLY. A semente do torneio: o sorteio da chave e as sementes de cada mesa saem dela. */
+  /**
+   * SERVER-ONLY. Dela saem só as sementes de desempate das mesas. As cartas e o sorteio público
+   * (chave, nomes e avatares dos bots) NÃO saem dela: o que todos veem não tem relação com ela.
+   */
   semente: number;
   campeao: number | null;
   motivo: string | null;
@@ -346,6 +350,25 @@ export const confirmados = (t: TorneioOnline): Inscrito[] =>
 
 // ═══════════════════════════════ INÍCIO: O ELENCO FECHA ═══════════════════════════════
 
+/** Quem sorteia o que TODOS veem: a ordem da chave e os nomes e avatares dos bots. */
+export interface SorteioPublico {
+  embaralhar<T>(itens: readonly T[], uso: number): T[];
+  /** Um inteiro em [0, n). `rotulo` só importa ao sorteio reproduzível. */
+  inteiro(n: number, rotulo: number): number;
+}
+
+/** O da produção: gerador criptográfico, sem nenhuma relação com a semente do torneio. */
+export const sorteioSeguro: SorteioPublico = {
+  embaralhar: (itens) => embaralharSeguro(itens),
+  inteiro: (n) => inteiroSeguro(n),
+};
+
+/** O reproduzível, para testes: o mesmo elenco e a mesma semente dão a mesma chave. */
+export const sorteioDaSemente = (semente: number): SorteioPublico => ({
+  embaralhar: (itens, uso) => shuffle(itens, createRng(derivar(semente, uso))),
+  inteiro: (n, rotulo) => derivar(semente, USO.nomes, rotulo) % n,
+});
+
 /**
  * O anfitrião inicia. Regras:
  *   • só o anfitrião, só no lobby;
@@ -354,9 +377,12 @@ export const confirmados = (t: TorneioOnline): Inscrito[] =>
  *     ausente não pode travar o torneio dos outros;
  *   • as vagas restantes são bots; depois disso, o elenco não muda mais.
  *
- * O sorteio sai da semente do TORNEIO, que é do servidor e nunca sai dele.
+ * O sorteio é PÚBLICO (todos veem a chave e os nomes) e, por padrão, usa o gerador do sistema. O
+ * reproduzível (`sorteioDaSemente`) é só dos testes, que precisam pedi-lo.
  */
-export function iniciar(t: TorneioOnline, playerId: string, agora: number): Resposta<{ removidos: string[] }> {
+export function iniciar(
+  t: TorneioOnline, playerId: string, agora: number, sorteio: SorteioPublico = sorteioSeguro,
+): Resposta<{ removidos: string[] }> {
   if (t.status !== "lobby") return recusa("FORA_DA_FASE", "O torneio já começou");
   if (t.anfitriao !== playerId) return recusa("NAO_ANFITRIAO", "Só o anfitrião pode iniciar o torneio");
   const humanos = confirmados(t);
@@ -370,22 +396,22 @@ export function iniciar(t: TorneioOnline, playerId: string, agora: number): Resp
   const participantes: ParticipanteOnline[] = humanos.map((h, id) => ({
     id, nome: h.nick, avatar: h.avatar, humano: true, playerId: h.playerId,
   }));
-  // Nomes de bot: os da mesa + os do torneio, embaralhados pela semente, sem repetir o apelido de
+  // Nomes de bot: os da mesa + os do torneio, embaralhados, sem repetir o apelido de
   // nenhum humano (um bot chamado "Duquesa" ao lado da humana "Duquesa" seria uma pegadinha).
   const nicks = new Set(humanos.map((h) => h.nick.toLowerCase()));
-  const nomes = shuffle([...NOMES_DE_BOT, ...NOMES_EXTRAS_DO_TORNEIO], createRng(derivar(t.semente, USO.nomes)))
+  const nomes = sorteio.embaralhar([...NOMES_DE_BOT, ...NOMES_EXTRAS_DO_TORNEIO], USO.nomes)
     .filter((nome) => !nicks.has(nome.toLowerCase()));
   for (let id = humanos.length; id < n; id++) {
     participantes.push({ id, nome: nomes[id - humanos.length] ?? `Bot ${id + 1}`, avatar: "", humano: false, playerId: null });
   }
-  const ordem = shuffle(participantes.map((p) => p.id), createRng(derivar(t.semente, USO.sorteio)));
+  const ordem = sorteio.embaralhar(participantes.map((p) => p.id), USO.sorteio);
 
   // Avatares dos bots: distintos DENTRO de cada mesa inicial, desviando dos bichos dos humanos dela.
   // Oito bichos para quatro lugares: sempre cabe.
   for (let m = 0; m < ordem.length; m += ASSENTOS_POR_MESA) {
     const mesa = ordem.slice(m, m + ASSENTOS_POR_MESA);
     const usados = new Set(mesa.map((id) => participantes[id]).filter((p) => p.humano).map((p) => p.avatar));
-    let k = derivar(t.semente, USO.nomes, m) % AVATARES.length;
+    let k = sorteio.inteiro(AVATARES.length, m);
     for (const id of mesa) {
       const p = participantes[id];
       if (p.humano) continue;
@@ -868,8 +894,8 @@ export function abrirMesa(t: TorneioOnline, mesaId: string, chave: string, agora
 
 /**
  * A tentativa morreu sem resultado (a sala caiu, o servidor reiniciou). A mesa volta a pendente —
- * e será REINICIADA do começo, com a mesma semente (o mesmo baralho). Nenhum resultado parcial é
- * aproveitado ou inventado. Passou do teto de tentativas: o torneio é interrompido, honestamente.
+ * e será REINICIADA do começo, com CARTAS NOVAS: as da tentativa que morreu já foram vistas por quem
+ * jogava. Nenhum resultado parcial é aproveitado ou inventado. Passou do teto de tentativas: o torneio é interrompido, honestamente.
  *
  * `porReinicio`: a tentativa morreu porque o PROCESSO reiniciou (deploy, pm2 restart, reboot), não
  * porque a mesa falhou. Ela não consome o teto — senão três reinícios durante a mesma final

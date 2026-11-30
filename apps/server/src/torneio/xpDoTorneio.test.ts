@@ -4,9 +4,10 @@
 import { describe, expect, it } from "vitest";
 import { jogarMesaDeBots } from "@king/engine";
 import {
-  abandonarDeVez, abandonou, abrirMesa, aplicarPresenca, confirmar, criarTorneio, eliminado, LIMITES_DO_TORNEIO, participanteDe, desserializar, iniciar, inscrever, interromper, mesaPorId, mesasParaAbrir,
+  abandonarDeVez, abandonou, abrirMesa, aplicarPresenca, confirmar, criarTorneio, eliminado, LIMITES_DO_TORNEIO, participanteDe, desserializar, inscrever, interromper, mesaPorId, mesasParaAbrir,
   registrarResultado, serializar, totalDeFases, type TorneioOnline,
 } from "./coordenador.js";
+import { iniciar } from "../testes/torneioReproduzivel.js";
 import { abandonouDisputando, creditoDoTorneio, fatosDeXpDoTorneio, humanosEfetivos } from "./xpDoTorneio.js";
 import { creditoValido } from "../progresso/creditoDoTorneio.js";
 import { xpDoTorneio } from "../progresso/politicaDeXp.js";

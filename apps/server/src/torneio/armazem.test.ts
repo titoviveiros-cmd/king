@@ -10,9 +10,10 @@ import { jogarMesaDeBots } from "@king/engine";
 import { QUARENTENA_MS, TAMANHO_MAXIMO, armazemEmDisco } from "./armazem.js";
 import { ConfiguracaoDeTorneioInvalida, DIRETORIO_DE_PRODUCAO, resolverArmazemDeTorneios, verificarDiretorio } from "./configuracao.js";
 import {
-  abrirMesa, confirmar, criarTorneio, desserializar, iniciar, inscrever, mesasParaAbrir, registrarResultado, serializar,
+  abrirMesa, confirmar, criarTorneio, desserializar, inscrever, mesasParaAbrir, registrarResultado, serializar,
   type TorneioOnline,
 } from "./coordenador.js";
+import { iniciar } from "../testes/torneioReproduzivel.js";
 
 const POSIX = process.platform !== "win32";
 let dir: string;

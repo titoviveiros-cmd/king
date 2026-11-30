@@ -19,6 +19,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { CloseCode, Room, ServerError, matchMaker, type Client } from "colyseus";
 import { ArraySchema, schema } from "@colyseus/schema";
 import { partidaDeBots, type FatosDaMesa } from "@king/engine";
+import { baralhoSeguro } from "../match/baralho.js";
+import { registrarErroContido } from "./contencao.js";
 import { IdentidadeRecusada, verificadorEmUso, type IdentidadeVerificada } from "../auth/identidade.js";
 import {
   CODIGO, PROTOCOL_VERSION,
@@ -29,9 +31,9 @@ import {
   marcarPronto, prazoDeVolta, restoDoIntervalo, resumoDeDuracao, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar,
   desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, iniciar, inscrever, marcarAusente,
   marcarDecisaoAutomatica, marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa,
-  podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarResultado, temHumano,
-  totalDeFases,
-  type MesaOnline, type TorneioOnline,
+  podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarResultado,
+  sorteioDaSemente, sorteioSeguro, temHumano, totalDeFases,
+  type MesaOnline, type SorteioPublico, type TorneioOnline,
 } from "../torneio/coordenador.js";
 /** A frase da saída definitiva (escolha da pessoa, já confirmada na tela). */
 export const AVISO_DE_SAIDA_DEFINITIVA = "Você saiu do torneio. Um bot assumiu o seu lugar até o fim, e os demais seguem jogando.";
@@ -79,8 +81,8 @@ export function restaurarCapacidade(): void {
   criacoes.clear();
 }
 /**
- * SÓ PARA TESTE: fixa a semente do PRÓXIMO torneio criado (é o que permite provar "dois humanos na
- * mesma mesa" e "em mesas diferentes" de forma determinística). Produção nunca chama.
+ * SÓ PARA TESTE: fixa a semente e a chave do PRÓXIMO torneio criado (é o que permite provar "dois
+ * humanos na mesma mesa" e "em mesas diferentes"). Não fixa carta nenhuma. Produção nunca chama.
  */
 let sementeDeTeste: number | null = null;
 export function configurarSementeDoProximoTorneio(s: number | null): void { sementeDeTeste = s; }
@@ -207,6 +209,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
 
   /** SERVER-ONLY. O torneio inteiro, com semente, chaves e contas. NUNCA vai para o Schema. */
   #t!: TorneioOnline;
+  /** Quem sorteia o que TODOS veem (chave, nomes e avatares dos bots). Só um teste troca. */
+  #sorteio: SorteioPublico = sorteioSeguro;
   /** Conta → conexão ativa. A nova vence. */
   #conexoes = new Map<string, ClienteDoTorneio>();
   /** Mesa → roomId da KingRoom aberta para ela (tentativa atual). */
@@ -262,6 +266,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       id: randomUUID(), codigo, formato: options!.formato as "mini16" | "copa32",
       agora: Date.now(), semente: sementeDeTeste ?? randomBytes(4).readUInt32LE(),
     });
+    if (sementeDeTeste !== null && !recuperado) this.#sorteio = sorteioDaSemente(sementeDeTeste);
     sementeDeTeste = null;
     salasVivas.add(this);
     this.setMetadata({ torneio: true });
@@ -285,7 +290,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       this.autoDispose = false;
       if (this.#t.status === "andamento") {
         // As tentativas que estavam em jogo morreram com o processo anterior. Cada uma volta a
-        // pendente (e conta como tentativa) e é reaberta do início, mesma semente, chave NOVA — a
+        // pendente (e conta como tentativa) e é reaberta do início, cartas NOVAS, chave NOVA — a
         // sala antiga, se reaparecesse, não conseguiria registrar nada.
         for (const m of recuperado.mesas) if (m.estado === "jogando") perderMesa(recuperado, m.id, null, true);
       }
@@ -533,7 +538,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
 
   #iniciar(client: ClienteDoTorneio): void {
     const playerId = client.userData?.playerId ?? "";
-    const r = iniciar(this.#t, playerId, Date.now());
+    const r = iniciar(this.#t, playerId, Date.now(), this.#sorteio);
     if (!r.ok) return this.#recusar(client, r.code, r.message);
     // Só rende XP o torneio que COMEÇA com a política ligada (gravado no arquivo com o início).
     if (politicaAtiva()) this.#t.xpLigado = true;
@@ -571,7 +576,6 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
         torneioId: t.id,
         mesaId: m.id,
         chave,
-        semente: m.semente,
         // Quem ABANDONOU senta como bot desde o início desta mesa: ninguém espera por ele.
         assentos: m.assentos.map((id) => {
           const p = t.participantes[id];
@@ -615,15 +619,26 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
    */
   async #simular(m: MesaOnline, chave: string): Promise<void> {
     const nomes = m.assentos.map((id) => this.#t.participantes[id].nome);
-    const partida = partidaDeBots(nomes, m.semente);
     let fatos: FatosDaMesa | null = null;
-    for (;;) {
-      const r = partida.next();
-      if (r.done) { fatos = r.value; break; }
-      await esperar();
-      if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) return;
+    try {
+      const partida = partidaDeBots(nomes, baralhoSeguro);
+      for (;;) {
+        const r = partida.next();
+        if (r.done) { fatos = r.value; break; }
+        await esperar();
+        if (!this.#vivo || mesaPorId(this.#t, m.id)?.chave !== chave) return;
+      }
+    } catch (e) {
+      // A simulação falhou: conta como mesa perdida, que tem limite de tentativas. Nada é inventado.
+      registrarErroContido("torneio", e, "mesa de bots");
+      return this.#mesaPerdida(m.id, chave);
     }
     this.#registrar(m.id, chave, `motor:${chave}`, fatos);
+  }
+
+  /** ERRO INESPERADO, CONTIDO NESTA SALA (ver `contencao.ts`): o torneio e as outras salas seguem. */
+  onUncaughtException(erro: Error, metodo: string): void {
+    registrarErroContido("torneio", erro, metodo);
   }
 
   /** A tentativa `chave` da mesa ainda é a atual, com o torneio em andamento? */
@@ -735,7 +750,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#salvar();
     this.#mudou();
     if (r === "interrompido") return this.#aoTerminar();
-    // Reabre do início, com a mesma semente, depois de um respiro.
+    // Reabre do início, com cartas novas, depois de um respiro.
     this.clock.setTimeout(() => { void this.#abrirMesas(); }, 1_000);
   }
 
@@ -959,7 +974,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
  * servidor escutar. Lobby, encerrado e interrompido não são reabertos (e o arquivo é apagado).
  *
  * O que volta: a chave, o elenco, os resultados já confirmados e a fase. O que NÃO volta: as partidas
- * que estavam em curso — elas recomeçam do início, com a mesma semente. Os participantes voltam pelo
+ * que estavam em curso — elas recomeçam do início, com cartas novas. Os participantes voltam pelo
  * MESMO código, com a mesma conta.
  */
 export interface BalancoDaRecuperacao {
