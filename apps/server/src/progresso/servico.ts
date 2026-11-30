@@ -54,8 +54,11 @@ export type EstadoDoProgresso = "disabled" | "probing" | "closed" | "open_auth" 
 /** O que a sala conhece do progresso: um verbo, síncrono, que nunca lança. */
 export interface RegistradorDeProgresso {
   partidaEncerrada(p: PartidaEncerrada): void;
-  /** O fim oficial de um torneio, com a política de XP por modalidade LIGADA. Síncrono, nunca lança. */
-  torneioEncerrado?(c: CreditoDoTorneio): void;
+  /**
+   * O fim oficial de um torneio, com a política de XP por modalidade LIGADA. Síncrono, nunca lança.
+   * `false` = o crédito NÃO ficou guardado em disco: quem chama não pode apagar o torneio.
+   */
+  torneioEncerrado?(c: CreditoDoTorneio): boolean | void;
   readonly estado: EstadoDoProgresso;
 }
 
@@ -158,18 +161,20 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
    * O CRÉDITO DE UM TORNEIO — trilho próprio, para não tocar no da partida (v2). Grava no outbox de
    * torneios e, em `closed`, entrega. Idempotente no banco por (torneio, conta): reenviar é seguro.
    */
-  torneioEncerrado(c: CreditoDoTorneio): void {
+  torneioEncerrado(c: CreditoDoTorneio): boolean {
     if (!creditoValido(c)) {
       this.#log("[progresso] crédito de torneio inválido descartado");
-      return;
+      return false;
     }
+    let guardado = true;
     try {
       this.#outboxDeTorneios.gravar(c);
     } catch (e) {
+      guardado = false;
       this.#log(`[progresso] outbox de torneios indisponível para ${mascarar(c.torneioId)}: ${resumoSeguro(e)}`);
     }
-    if (this.#estado !== "closed") return;
-    this.#acompanhar(this.#entregarTorneio(c));
+    if (this.#estado === "closed") this.#acompanhar(this.#entregarTorneio(c));
+    return guardado;
   }
 
   async #entregarTorneio(c: CreditoDoTorneio, esperas = this.#esperas): Promise<boolean> {

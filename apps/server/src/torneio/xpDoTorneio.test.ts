@@ -32,6 +32,7 @@ function jogarFase(t: TorneioOnline, quem: Quem): void {
 
 function comHumanos(formato: "mini16" | "copa32", humanos: number, semente: number): TorneioOnline {
   const t = criarTorneio({ id: "00000000-0000-4000-8000-0000000000aa", codigo: "654321", formato, agora: AGORA, semente });
+  t.xpLigado = true; // como a sala marca ao iniciar com a política ligada
   for (let i = 0; i < humanos; i++) {
     inscrever(t, { playerId: conta(i), nick: `Humano ${i}`, avatar: "leao" });
     confirmar(t, conta(i), true);
@@ -281,6 +282,48 @@ describe("abandono definitivo, humanos efetivos e eliminados", () => {
     const t = comRoteiro(3, PASSA, { antes: (x, fase, agora) => { if (fase === 1) abandonarDeVez(x, conta(1), agora); } });
     const volta = desserializar(serializar(t))!;
     expect(creditoDoTorneio(volta)).toEqual(creditoDoTorneio(t));
+  });
+
+  it("INATIVIDADE que venceu antes de a ronda declarar (mesa ou final acabou primeiro): abandonou; um gesto a zera", () => {
+    const t = comRoteiro(2, CAI, {});
+    const eu = participanteDe(t, conta(1))!;
+    t.inatividadeAcumulada = { [conta(1)]: LIMITES_DO_TORNEIO.inatividadeMaxMs - 1 };
+    expect(abandonouDisputando(t, eu)).toBe(false);
+    t.inatividadeAcumulada = { [conta(1)]: LIMITES_DO_TORNEIO.inatividadeMaxMs };
+    expect(xpDe(t, conta(1))).toMatchObject({ liquido: 0, motivoZero: "abandonou" });
+    t.abandonos = { [conta(1)]: AGORA * 2 }; // declarado DEPOIS da eliminação: não vira "saída legítima"
+    expect(abandonouDisputando(t, eu)).toBe(true);
+  });
+
+  it("torneio que começou com a política DESLIGADA nunca rende, mesmo completo; marca estranha no arquivo some", () => {
+    const t = comRoteiro(2, CAI, {});
+    expect(creditoDoTorneio(t)).not.toBeNull();
+    delete t.xpLigado;
+    expect(creditoDoTorneio(t)).toBeNull();
+    const bruto = JSON.parse(serializar(t)) as Record<string, unknown>;
+    for (const ruim of [false, 1, "true", null]) {
+      const volta = desserializar(JSON.stringify({ ...bruto, xpLigado: ruim }))!;
+      expect(volta).not.toBeNull();
+      expect("xpLigado" in volta).toBe(false);
+      expect(creditoDoTorneio(volta)).toBeNull();
+    }
+    expect(creditoDoTorneio(desserializar(JSON.stringify({ ...bruto, xpLigado: true }))!)).not.toBeNull();
+  });
+
+  it("participação faltando em UMA mesa com humano (passou por servidor anterior): nenhum crédito, nunca um zero definitivo", () => {
+    const t = comRoteiro(2, PASSA, {});
+    const comHumano = t.mesas.filter((m) => m.assentos.some((id) => t.participantes[id].humano));
+    expect(comHumano.length).toBeGreaterThan(1);
+    for (const m of comHumano) {
+      const guardada = m.resultado!.participacao;
+      delete m.resultado!.participacao;
+      expect(creditoDoTorneio(t)).toBeNull();
+      m.resultado!.participacao = guardada;
+    }
+    expect(creditoDoTorneio(t)).not.toBeNull();
+    // mesas só de bots não têm participação de verdade: a falta dela não atrapalha
+    for (const m of t.mesas.filter((x) => !comHumano.includes(x))) delete m.resultado!.participacao;
+    expect(creditoDoTorneio(t)).not.toBeNull();
   });
 
   it("humano do elenco sem nenhuma mesa registrada: incoerente, nenhum crédito", () => {

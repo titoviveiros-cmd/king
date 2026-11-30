@@ -276,6 +276,68 @@ describe("torneio completo, com partidas reais", () => {
     expect(creditos).toEqual([]); // a mesa de torneio continua SEM crédito de partida
   }, 180_000);
 
+  // A PARTICIPAÇÃO FALSA, decidida pela sala de verdade no fim da mesa: sem isto, trocar a regra por
+  // "não é bot" passaria em todos os outros testes.
+  /** Espera a 1ª mesa da pessoa terminar e devolve o que a SALA decidiu para o assento dela. */
+  const participouNa1aMesa = async (codigo: string, h: Participante): Promise<boolean | undefined> => {
+    const id = salaDoTorneio(codigo).torneioParaTeste().participantes.find((p) => p.playerId === h.sub)!.id;
+    // `torneioParaTeste` devolve uma CÓPIA: precisa ser relida a cada consulta
+    const mesa = () => salaDoTorneio(codigo).torneioParaTeste().mesas.find((x) => x.fase === 0 && x.assentos.includes(id))!;
+    await ate(() => mesa().resultado !== null, 100_000, "fim da 1ª mesa");
+    const m = mesa();
+    return m.resultado!.participacao?.[m.assentos.indexOf(id)];
+  };
+
+  it("SALA REAL: quem só chega na 6ª mão joga 50% e está CONECTADO no fim, mas NÃO participa (60%); quem jogou tudo participa; bot nunca", async () => {
+    configurarTempos({ turno: 1_500, trunfo: 1_500, autoReadyConectado: 1_500, chegadaNaMesaDoTorneio: 500 });
+    configurarSementeDoProximoTorneio(sementeCom("mini16", 2, true)); // os dois na MESMA mesa: um vê em que mão ela está
+    const { hs, codigo } = await lobbyCom(2);
+    const [joga, atrasado] = hs;
+    atrasado.entraNaMesa = false;
+    hs[0].sala!.send("TORNEIO_INICIAR", {});
+    await ate(() => (joga.mesa?.view?.hand?.handNumber ?? 0) >= 6, 90_000, "6ª mão");
+    const chegou = await atrasado.entrarNaMesa(atrasado.mesas[0].codigo);
+    expect(await participouNa1aMesa(codigo, joga)).toBe(true);
+    expect(await participouNa1aMesa(codigo, atrasado)).toBe(false);
+    await ate(() => chegou.terminou, 5_000, "o fim chega à tela de quem está na mesa"); // estava na mesa no fim: o que faltou foi jogar
+    const t = salaDoTorneio(codigo).torneioParaTeste();
+    const mesasComHumano = t.mesas.filter((x) => x.fase === 0 && x.resultado?.participacao);
+    expect(mesasComHumano).toHaveLength(1);
+    mesasComHumano[0].assentos.forEach((id, i) => {
+      if (!t.participantes[id].humano) expect(mesasComHumano[0].resultado!.participacao![i]).toBe(false);
+    });
+  }, 150_000);
+
+  it("SALA REAL: quem joga 9 das 10 mãos mas não está conectado no fim NÃO participa; quem cai e volta participa; quem nunca entrou na mesa, não", async () => {
+    // com prazo curto, uma vez perdida na volta não para a mesa (o servidor joga UMA carta por ela)
+    configurarTempos({ turno: 1_500, trunfo: 1_500, autoReadyConectado: 1_500 });
+    configurarSementeDoProximoTorneio(sementeCom("mini16", 3, false));
+    const { hs, codigo } = await lobbyCom(3);
+    const [volta, some, fora] = hs;
+    fora.entraNaMesa = false;
+    hs[0].sala!.send("TORNEIO_INICIAR", {});
+    await ate(() => [volta, some].every((h) => h.mesa?.view), 15_000, "os dois sentados");
+    const [mesaDeQuemVolta, mesaDeQuemSome] = [volta.mesa!, some.mesa!];
+    expect(mesaDeQuemVolta.sala.roomId).not.toBe(mesaDeQuemSome.sala.roomId);
+    for (const h of hs) h.entraNaMesa = false;
+    const mao = (m: typeof mesaDeQuemVolta) => m.view?.hand?.handNumber ?? 0;
+    await Promise.all([
+      (async () => {
+        await ate(() => mao(mesaDeQuemVolta) >= 3, 60_000, "3ª mão");
+        await mesaDeQuemVolta.sala.leave(true);
+        const nova = await volta.entrarNaMesa(volta.mesas[0].codigo); // reconexão legítima, mesma conta
+        await ate(() => mao(nova) >= 4, 60_000, "seguiu jogando depois da volta");
+      })(),
+      (async () => {
+        await ate(() => mao(mesaDeQuemSome) >= 10, 90_000, "última mão");
+        await mesaDeQuemSome.sala.leave(true);
+      })(),
+    ]);
+    expect(await participouNa1aMesa(codigo, some)).toBe(false);
+    expect(await participouNa1aMesa(codigo, volta)).toBe(true);
+    expect(await participouNa1aMesa(codigo, fora)).toBe(false);
+  }, 150_000);
+
   it("D2 — 1 humano (KING_TORNEIO_UM_HUMANO=1) + 15 bots: inicia, termina e credita como 1 humano", async () => {
     process.env.KING_TORNEIO_UM_HUMANO = "1";
     configurarPoliticaDeXp({ ...POLITICA_PROVISORIA, aprovada: true });

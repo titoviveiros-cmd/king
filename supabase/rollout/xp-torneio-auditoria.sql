@@ -7,13 +7,14 @@ with dia as (
   where e.motivo = 'torneio_concluido'
   group by 1, 2, 3
 ),
--- Duplas de contas nos torneios de 2 humanos dos últimos 7 dias (só a contagem; nenhuma conta aparece).
+-- Duplas de contas nos torneios com 2 humanos EFETIVOS dos últimos 7 dias (só a contagem; nenhuma conta
+-- aparece). É triagem, não prova: com uma 3ª conta parada no elenco, os pares com ela também entram.
 duplas as (
   select a.player_id as x, b.player_id as y, count(*) as vezes
   from public.xp_eventos a
   join public.xp_eventos b on b.torneio_id = a.torneio_id and b.player_id > a.player_id
   join king_private.torneios t on t.id = a.torneio_id
-  where a.motivo = 'torneio_concluido' and b.motivo = 'torneio_concluido' and t.humanos = 2 and t.encerrado_em > now() - interval '7 days'
+  where a.motivo = 'torneio_concluido' and b.motivo = 'torneio_concluido' and t.humanos_efetivos = 2 and t.encerrado_em > now() - interval '7 days'
   group by 1, 2
 )
 select item, valor, alerta from (values
@@ -34,7 +35,7 @@ select item, valor, alerta from (values
   ('torneios com algum humano que não participou de verdade', (select count(*)::text from king_private.torneios where humanos_efetivos < humanos), false),
   ('torneios "2+ humanos" só por causa de quem abandonou depois de jogar', (select count(*)::text from king_private.torneios
       where humanos_efetivos >= 2 and efetivos_ate_o_fim < 2), false),
-  ('maior repetição da MESMA dupla em torneios de 2 humanos (7 dias)', (select coalesce(max(vezes), 0)::text from duplas), false),
+  ('maior repetição da MESMA dupla em torneios com 2 efetivos (7 dias)', (select coalesce(max(vezes), 0)::text from duplas), false),
   ('maior nº de torneios com XP de uma conta num dia', (select coalesce(max(positivos), 0)::text from dia), false),
   ('contas acima do anti-farm (créditos positivos no dia > limite + 3)', (select count(*)::text from dia where positivos > (case when um_humano then 2 else 3 end) + 3),
       exists (select 1 from dia where positivos > (case when um_humano then 2 else 3 end) + 3))

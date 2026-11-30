@@ -22,6 +22,8 @@ import {
   configurarCapacidade, marcarEncerramentoDoProcesso, recuperarTorneios, restaurarCapacidade, type TorneioRoom,
 } from "./TorneioRoom.js";
 import { armazemEmDisco, configurarArmazem, type ArmazemDeTorneios } from "../torneio/armazem.js";
+import type { CreditoDoTorneio } from "../progresso/creditoDoTorneio.js";
+import { configurarPoliticaDeXp, POLITICA_PROVISORIA, restaurarPoliticaDeXp } from "../progresso/politicaDeXp.js";
 import { configurarLimites, restaurarLimites, type TorneioOnline } from "../torneio/coordenador.js";
 import { Participante, ate, criarEmissor, type ClienteSdk, type Emissor } from "../torneio/apoioDeTeste.js";
 
@@ -29,6 +31,9 @@ let emissor: Emissor;
 let colyseus: ColyseusTestServer;
 let dir: string;
 const creditos: unknown[] = [];
+/** Créditos de TORNEIO (só com a política ligada) e se a fila "consegue" guardá-los. */
+const torneiosComXp: CreditoDoTorneio[] = [];
+let filaGuarda = true;
 
 beforeAll(async () => {
   emissor = await criarEmissor();
@@ -48,11 +53,18 @@ beforeEach(() => {
   });
   configurarCapacidade({ criacoesPorConta: 100 });
   creditos.length = 0;
-  configurarProgresso({ estado: "closed", partidaEncerrada: (p) => { creditos.push(p); } });
+  torneiosComXp.length = 0;
+  filaGuarda = true;
+  configurarProgresso({
+    estado: "closed", partidaEncerrada: (p) => { creditos.push(p); },
+    torneioEncerrado: (c) => { torneiosComXp.push(c); return filaGuarda; },
+  });
   dir = mkdtempSync(join(tmpdir(), "king-recupera-"));
   configurarArmazem(armazemEmDisco(dir));
 });
 afterEach(async () => {
+  restaurarPoliticaDeXp();
+  delete process.env.KING_XP_PROPORCIONAL;
   restaurarTempos();
   restaurarProgresso();
   restaurarCapacidade();
@@ -255,6 +267,69 @@ describe("reinício com o torneio ENCERRADO, e o que venceu com o servidor fora"
     expect((await recuperarTorneios()).reabertos).toBe(1);
     expect(torneio(codigo).id).toBe(id);
   }, 60_000);
+});
+
+describe("XP do torneio e o reinício do servidor", () => {
+  const ligar = () => { configurarPoliticaDeXp({ ...POLITICA_PROVISORIA, aprovada: true }); process.env.KING_XP_PROPORCIONAL = "1"; };
+  async function ateOFim(): Promise<{ hs: Participante[]; codigo: string }> {
+    const l = await lobby(2, "mini16");
+    l.hs[0].sala!.send("TORNEIO_INICIAR", {});
+    await ate(() => sala(l.codigo)?.torneioParaTeste().status === "encerrado", 120_000, "campeão");
+    return l;
+  }
+
+  it("LIGADA: reabrir o torneio encerrado reenvia o MESMO crédito; vencida a retenção, guarda antes de apagar", async () => {
+    ligar();
+    const { hs } = await ateOFim();
+    await ate(() => torneiosComXp.length === 1, 5_000, "crédito no fim");
+    expect((await reiniciar(hs)).reabertos).toBe(1);
+    expect(torneiosComXp).toHaveLength(2);
+    expect(torneiosComXp[1]).toEqual(torneiosComXp[0]); // os mesmos fatos: o banco não acusa divergência
+
+    // a fila não guarda: o arquivo FICA, e o próximo boot tenta de novo
+    configurarCapacidade({ retencaoAposFimMs: 1 });
+    filaGuarda = false;
+    expect(await reiniciar([])).toMatchObject({ reabertos: 0, descartados: 0, falhas: 1 });
+    expect(arquivos()).toHaveLength(1);
+    filaGuarda = true;
+    expect(await reiniciar([])).toMatchObject({ reabertos: 0, descartados: 1, falhas: 0 });
+    expect(arquivos()).toEqual([]);
+    expect(torneiosComXp).toHaveLength(4);
+    for (const c of torneiosComXp) expect(c).toEqual(torneiosComXp[0]);
+  }, 180_000);
+
+  it("LIGADA, mas a fila não guarda no fim: a sala some e o arquivo do torneio NÃO é apagado", async () => {
+    ligar();
+    filaGuarda = false;
+    configurarCapacidade({ retencaoAposFimMs: 300 });
+    const { codigo } = await lobby(2, "mini16").then(async (l) => { l.hs[0].sala!.send("TORNEIO_INICIAR", {}); return l; });
+    await ate(() => torneiosComXp.length > 0, 120_000, "tentativa de crédito");
+    await ate(() => !sala(codigo), 10_000, "sala desfeita depois da retenção");
+    expect(arquivos()).toHaveLength(1);
+  }, 180_000);
+
+  it("começou DESLIGADA: ligar a política e reiniciar NÃO paga o torneio (nem no descarte)", async () => {
+    const { hs } = await ateOFim();
+    expect(torneiosComXp).toEqual([]);
+    ligar();
+    expect((await reiniciar(hs)).reabertos).toBe(1);
+    configurarCapacidade({ retencaoAposFimMs: 1 });
+    expect(await reiniciar([])).toMatchObject({ descartados: 1, falhas: 0 });
+    expect(torneiosComXp).toEqual([]);
+  }, 180_000);
+
+  it("EM ANDAMENTO quando a política é ligada: termina sem XP e sem id para a tela", async () => {
+    const { hs, codigo } = await lobby(2, "mini16");
+    hs[0].sala!.send("TORNEIO_INICIAR", {});
+    await ate(() => torneio(codigo).status === "andamento", 5_000, "início");
+    ligar();
+    await reiniciar(hs);
+    const [volta] = await voltar([hs[0]], codigo);
+    await ate(() => !!volta.voce, 5_000, "quem sou eu");
+    expect("torneioId" in volta.voce!).toBe(false);
+    await ate(() => sala(codigo)?.torneioParaTeste().status === "encerrado", 120_000, "campeão");
+    expect(torneiosComXp).toEqual([]);
+  }, 180_000);
 });
 
 describe("disco que falha", () => {

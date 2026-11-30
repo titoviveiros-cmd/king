@@ -44,6 +44,7 @@ const ROLLOUT = {
   ativar: ler("supabase/rollout/xp-torneio-ativar.sql"),
   desativar: ler("supabase/rollout/xp-torneio-desativar.sql"),
   auditoria: ler("supabase/rollout/xp-torneio-auditoria.sql"),
+  reabrir: ler("supabase/rollout/xp-torneio-reativar-apos-rollback.sql"),
 };
 /** Roda um checkpoint/auditoria numa transação SÓ DE LEITURA (prova que não grava nada). */
 async function soLeitura(c, sql) {
@@ -718,6 +719,29 @@ TESTES.push(
     const p2 = (await eu.query("select sequencia_atual, sequencia_hoje, sequencia_partida from public.meu_progresso")).rows[0];
     igual(p2, { sequencia_atual: 1, sequencia_hoje: true, sequencia_partida: partida }, "a partida tradicional conta como sempre");
   } },
+  { id: "T37", nome: "PACOTE — depois do rollback COM créditos, só ativar NÃO basta (42501); reabrir + ativar volta a creditar, sem duplicar", fn: async (b) => {
+    await b.ligar();
+    const s = await b.servidor();
+    const sup = await b.supabase();
+    const [a] = await b.jogadores(1);
+    await reprova(sup.query(ROLLOUT.reabrir), null, "com a política ligada, reabrir é recusado");
+    await sup.query("rollback");
+    const quando = noDia("2026-10-05", 9);
+    const r1 = await creditarTorneio(s, [conta(a, campeao(3))], { quando });
+    await sup.query(ROLLBACK);
+    await sup.query(ROLLOUT.ativar);
+    await reprova(creditarTorneio(s, [conta(a, campeao(3))]), "42501", "só ativar não devolve a porta");
+    await sup.query(ROLLOUT.desativar);
+    await sup.query(ROLLOUT.reabrir);
+    await reprova(creditarTorneio(s, [conta(a, campeao(3))]), "55000", "reaberta, mas ainda desligada");
+    await sup.query(ROLLOUT.ativar);
+    const r2 = await creditarTorneio(s, [conta(a, campeao(3))], { quando, torneio: r1.torneio });
+    igual(r2.linhas, [{ player_id: a, xp_delta: 330, novo: false }], "o crédito antigo não duplica");
+    igual(xpDe((await creditarTorneio(s, [conta(a, campeao(3))], { quando: noDia("2026-10-05", 10) })).linhas, a), 330, "volta a creditar");
+    igual([await total(b.admin, a), await divergentes(b.admin)], [660, 0], "saldo = livro");
+    const b2 = await banco("modelo_v2");
+    try { await reprova((await b2.supabase()).query(ROLLOUT.reabrir), null, "sem a migração, recusa"); } finally { await b2.fechar(); }
+  } },
   { id: "T36", nome: "a CURVA que a web usa para o nível anterior é a do banco (nível e começo de cada nível, 0 a 60.000 XP)", fn: async (b) => {
     const ts = (await import("typescript")).default;
     const fonte = ts.transpileModule(ler("apps/web/src/game/curvaDeNivel.ts"), { compilerOptions: { module: "ESNext", target: "ES2022" } }).outputText;
@@ -736,9 +760,12 @@ TESTES.push(
     const [a, c] = await b.jogadores(2);
     const recente = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
     for (const h of [3, 2, 1]) await creditarTorneio(s, [conta(a, campeao(3)), conta(c, [mesa(0, 1), mesa(1, 4, false)], true)], { quando: recente(h) });
+    // uma 3ª conta que só entra não esconde a dupla: continuam 2 efetivos
+    const [parada] = await b.jogadores(1);
+    await creditarTorneio(s, [conta(a, campeao(3)), conta(c, [mesa(0, 3)]), conta(parada, [mesa(0, 4, false)])], { quando: recente(0.5) });
     const r = await soLeitura(b.admin, ROLLOUT.auditoria);
     const v = (trecho) => r.find((x) => x.item.includes(trecho));
-    igual([v("só por causa de quem abandonou").valor, v("MESMA dupla").valor], ["3", "3"], "medidas");
+    igual([v("só por causa de quem abandonou").valor, v("MESMA dupla").valor], ["3", "4"], "medidas");
     afirmar(r.every((x) => x.alerta === false), "é medida, não alarme");
     afirmar(!JSON.stringify(r).includes(a) && !JSON.stringify(r).includes(c), "nenhuma conta na auditoria");
   } },

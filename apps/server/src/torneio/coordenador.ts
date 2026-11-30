@@ -218,6 +218,11 @@ export interface TorneioOnline {
   intervalosMs?: number[];
   /** SERVER-ONLY. Conta → quando saiu DE VEZ por escolha própria (subconjunto de `abandonos`). */
   saidasVoluntarias?: Record<string, number>;
+  /**
+   * SERVER-ONLY. O torneio COMEÇOU com a política de XP ligada. Só estes podem render XP: ligar a política
+   * nunca alcança um torneio anterior (em andamento ou já encerrado). Ausente = não rende.
+   */
+  xpLigado?: true;
 }
 
 export type Recusa =
@@ -1021,6 +1026,8 @@ export function desserializar(texto: string): TorneioOnline | null {
     if (!Object.entries(v as Record<string, unknown>).every(([k, x]) => k !== "" && ehInteiro(x))) return null;
     if (campo === "inatividadeAcumulada" && Object.values(v as Record<string, number>).some((x) => x < 0)) return null;
   }
+  // Marca do XP: só `true` vale. Outra forma não condena o torneio: some (= não rende XP).
+  if (o.xpLigado !== undefined && o.xpLigado !== true) delete o.xpLigado;
   // Intervalo entre fases e telemetria (27/11/2026): opcionais; qualquer outra forma é recusada.
   if (o.intervalo !== undefined && o.intervalo !== null) {
     const iv = o.intervalo as Record<string, unknown>;

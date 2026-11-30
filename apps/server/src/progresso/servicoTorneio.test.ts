@@ -67,6 +67,19 @@ describe("crédito de torneio no serviço", () => {
     expect(pendente()).toBe(false);
   });
 
+  it("diz se o crédito ficou GUARDADO: sim em disco; não quando é inválido ou a fila não grava (mas ainda tenta entregar)", async () => {
+    const banco = bancoFalso();
+    const s = await servico(banco);
+    expect(s.torneioEncerrado(credito())).toBe(true);
+    expect(s.torneioEncerrado(credito({ humanos: 5 }))).toBe(false);
+    await aguardar();
+    rmSync(pastaDeTorneios(), { recursive: true, force: true });
+    writeFileSync(pastaDeTorneios(), "um arquivo no lugar da pasta: a fila não grava");
+    expect(s.torneioEncerrado(credito())).toBe(false);
+    await aguardar();
+    expect(banco.chamadas).toHaveLength(2);
+  });
+
   it("falha transitória: tenta de novo; esgotada, a pendência fica no disco e o boot seguinte entrega", async () => {
     const erro = Object.assign(new Error("conexão caiu"), { code: "ECONNRESET" });
     const banco = bancoFalso([erro, erro, erro]);

@@ -37,7 +37,7 @@ import {
 export const AVISO_DE_SAIDA_DEFINITIVA = "Você saiu do torneio. Um bot assumiu o seu lugar até o fim, e os demais seguem jogando.";
 import { armazemEmUso } from "../torneio/armazem.js";
 import { aceitaRetirada, depositarMesa } from "../torneio/mesasDoTorneio.js";
-import { creditoDoTorneio } from "../torneio/xpDoTorneio.js";
+import { creditoDoTorneio, fimCoerente } from "../torneio/xpDoTorneio.js";
 import { politicaAtiva } from "../progresso/politicaDeXp.js";
 import { progressoEmUso } from "../progresso/servico.js";
 import { SALA_KING } from "./nomesDasSalas.js";
@@ -218,6 +218,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   #encerrando = false;
   /** O torneio acabou de verdade (não foi só a sala derrubada): o arquivo pode sair. */
   #fimNatural = false;
+  /** `false` = havia crédito de XP e ele NÃO foi guardado: o arquivo fica, e o próximo boot tenta de novo. */
+  #creditoGuardado = true;
   /** A criação foi recusada: toda entrada recebe esta recusa (ver onCreate). */
   #recusa: ServerError | null = null;
 
@@ -523,7 +525,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     // arquivo — o próximo boot decide (reabre ou conta como expirado), nunca em silêncio.
     const acabou = this.#fimNatural
       || (!processoEncerrando() && (this.#t?.status === "encerrado" || this.#t?.status === "interrompido"));
-    if (this.#t && acabou) armazemEmUso().apagar(this.#t.id);
+    if (this.#t && acabou && this.#creditoGuardado) armazemEmUso().apagar(this.#t.id);
     for (const roomId of this.#salasDasMesas.values()) void matchMaker.getLocalRoomById(roomId)?.disconnect();
   }
 
@@ -533,6 +535,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     const playerId = client.userData?.playerId ?? "";
     const r = iniciar(this.#t, playerId, Date.now());
     if (!r.ok) return this.#recusar(client, r.code, r.message);
+    // Só rende XP o torneio que COMEÇA com a política ligada (gravado no arquivo com o início).
+    if (politicaAtiva()) this.#t.xpLigado = true;
     // O elenco fechou. A sala não morre mais por ficar vazia: o torneio vai até o fim (ou expira).
     this.autoDispose = false;
     for (const fora of r.removidos) {
@@ -762,20 +766,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.clock.setTimeout(() => this.#encerrarDeVez(), CAPACIDADE_DO_SERVIDOR.retencaoAposFimMs);
   }
 
-  /**
-   * XP DO TORNEIO — SÓ com a política de XP por modalidade LIGADA (aprovada no código + variável no
-   * servidor) e SÓ com o fim oficial coerente (`creditoDoTorneio` devolve `null` para interrompido,
-   * expirado ou incoerente). Desligada — o padrão —, nada acontece: torneio continua com zero XP.
-   * Nunca derruba a sala: qualquer falha fica no registrador (outbox de torneios + reenvio).
-   */
+  /** Ver `creditarTorneioSeLigado`. Guardado com sucesso (ou nada a guardar) libera apagar o arquivo. */
   #creditarSeLigado(): void {
-    if (!politicaAtiva()) return;
-    try {
-      const c = creditoDoTorneio(this.#t);
-      if (c) progressoEmUso().torneioEncerrado?.(c);
-    } catch (e) {
-      console.error(`[torneio] crédito do torneio não enviado (${(e as Error)?.name ?? "erro"})`);
-    }
+    this.#creditoGuardado = creditarTorneioSeLigado(this.#t);
   }
 
   /** De minuto em minuto: lobby esquecido e torneio além do teto são encerrados — honestamente. */
@@ -920,7 +913,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       participanteId: id,
       anfitriao: t.anfitriao === playerId,
       recoveryToken: `${this.roomId}:${(client as unknown as { reconnectionToken: string }).reconnectionToken}`,
-      ...(t.status !== "lobby" && politicaAtiva() ? { torneioId: t.id } : {}),
+      ...(t.xpLigado === true && politicaAtiva() ? { torneioId: t.id } : {}),
     });
   }
 
@@ -983,6 +976,25 @@ export interface BalancoDaRecuperacao {
 }
 
 /**
+ * XP DO TORNEIO — SÓ com a política de XP por modalidade LIGADA (aprovada no código + variável no
+ * servidor), SÓ se o torneio COMEÇOU com ela ligada e SÓ com o fim oficial coerente e os fatos completos
+ * (`creditoDoTorneio` devolve `null` no resto). Desligada — o padrão —, nada acontece: zero XP.
+ * Nunca lança. Devolve `false` só quando HAVIA crédito e ele não ficou guardado na fila em disco.
+ */
+function creditarTorneioSeLigado(t: TorneioOnline): boolean {
+  if (!politicaAtiva()) return true;
+  try {
+    const c = creditoDoTorneio(t);
+    if (c) return progressoEmUso().torneioEncerrado?.(c) !== false;
+    if (t.xpLigado === true && fimCoerente(t)) console.error(`[torneio] torneio ${t.codigo} encerrou com fatos de XP incompletos: nenhum crédito`);
+    return true;
+  } catch (e) {
+    console.error(`[torneio] crédito do torneio não enviado (${(e as Error)?.name ?? "erro"})`);
+    return false;
+  }
+}
+
+/**
  * Reabre os torneios gravados no armazém. Chamado UMA vez pelo `index.ts`, depois do listen.
  *
  *   • lobby no prazo      → reaberto com o MESMO código e as MESMAS inscrições (voltam pelo código);
@@ -1009,6 +1021,9 @@ export async function recuperarTorneios(): Promise<BalancoDaRecuperacao> {
     }
     if ((t.status === "encerrado" || t.status === "interrompido")
       && (t.encerradoEm ?? 0) + CAPACIDADE_DO_SERVIDOR.retencaoAposFimMs <= agora) {
+      // O processo pode ter caído entre gravar o fim e guardar o crédito: guarda agora (idempotente no
+      // banco) e só então apaga. Se não deu para guardar, o arquivo fica para o próximo boot.
+      if (!creditarTorneioSeLigado(t)) { b.falhas++; continue; }
       armazem.apagar(t.id);
       b.descartados++;
       continue;

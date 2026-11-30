@@ -236,6 +236,7 @@ describe("desligada por padrão", () => {
     expect(kingRoom).toContain("if (this.#torneio) return this.#reportarAoTorneio();");
     expect(kingRoom).not.toContain("politicaDeXp");
     const torneioRoom = readFileSync(new URL("../rooms/TorneioRoom.ts", import.meta.url), "utf8");
-    expect(torneioRoom).toMatch(/#creditarSeLigado\(\): void \{\s*if \(!politicaAtiva\(\)\) return;/);
+    expect(torneioRoom).toMatch(/function creditarTorneioSeLigado\(t: TorneioOnline\): boolean \{\s*if \(!politicaAtiva\(\)\) return true;/);
+    expect(torneioRoom.match(/torneioEncerrado/g)).toHaveLength(1); // um caminho só para o crédito
   });
 });
