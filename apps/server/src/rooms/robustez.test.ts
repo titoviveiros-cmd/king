@@ -221,6 +221,31 @@ describe("falha do gerador de cartas", () => {
     await salaNovaFunciona();
   }, 60_000);
 
+  it("no início de uma mesa de torneio: a mesa tenta de novo sozinha e começa quando ele volta", async () => {
+    const a = await conta();
+    let perdida = 0;
+    const bilhete = depositarMesa({
+      torneioId: "t", mesaId: "f0m1", chave: "k",
+      assentos: [
+        { playerId: a.sub, nick: "Ana", avatar: "leao" }, { playerId: null, nick: "Bot 1", avatar: "gato" },
+        { playerId: null, nick: "Bot 2", avatar: "lobo" }, { playerId: null, nick: "Bot 3", avatar: "coruja" },
+      ],
+      aoTerminar: () => {}, aoPerder: () => { perdida++; },
+    });
+    configurarTempos({ chegadaNaMesaDoTorneio: 3_600_000 });
+    const { roomId } = await matchMaker.createRoom("king", { mesaDoTorneio: bilhete });
+    const room = matchMaker.getLocalRoomById(roomId) as unknown as KingRoom;
+    gerador(true);
+    const ana = await entrar(roomId, 0, a); // a entrada da última pessoa dispara o início, que falha
+    await ate(() => logs.length >= 1, 5_000, "erro contido");
+    expect(logs[0]).toBe("[mesa] erro contido em início da mesa: Error");
+    expect(ana.saiu).toBeNull();
+    expect(room.partidaIniciada()).toBe(false);
+    gerador(false);
+    await ate(() => ana.view !== null, 5_000, "a mesa começou sozinha");
+    expect(perdida).toBe(0);
+  }, 30_000);
+
   it("no torneio: mesas de bots e de humanos gastam tentativas, e ele é interrompido sem inventar resultado", async () => {
     const hs: Participante[] = [];
     for (let i = 0; i < 2; i++) {
@@ -256,7 +281,10 @@ describe("falha do gerador de cartas", () => {
     const t = torneio();
     expect(t.campeao).toBeNull();
     expect(t.motivo).toMatch(/não terminou em 3 tentativas/);
-    expect(Math.max(...t.mesas.map((m) => m.tentativas))).toBe(LIMITES_DO_TORNEIO.tentativasPorMesa);
+    // Quem esgota primeiro são as mesas SÓ DE BOTS (as de humanos ainda estão na 1ª série de novas tentativas).
+    const esgotada = t.mesas.find((m) => t.motivo!.startsWith(`mesa ${m.id} `))!;
+    expect(temHumano(t, esgotada)).toBe(false);
+    expect(esgotada.tentativas).toBe(LIMITES_DO_TORNEIO.tentativasPorMesa);
     expect(t.mesas.filter((m) => temHumano(t, m)).every((m) => m.resultado === null)).toBe(true);
     expect(logs.some((l) => l.startsWith("[torneio] erro contido em mesa de bots"))).toBe(true);
     gerador(false);
