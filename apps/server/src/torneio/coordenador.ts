@@ -81,6 +81,14 @@ export const LIMITES_PADRAO = Object.freeze({
  * expiração sem esperar 30 minutos. Produção nunca chama `configurarLimites`.
  */
 export const LIMITES_DO_TORNEIO: { -readonly [K in keyof typeof LIMITES_PADRAO]: number } = { ...LIMITES_PADRAO };
+/**
+ * D2 (decisão do dono, 23/11/2026): torneio com UM humano autenticado e o resto bots — atrás de
+ * `KING_TORNEIO_UM_HUMANO=1` no servidor, DESLIGADO por padrão (vale o mínimo de sempre, 2).
+ */
+export function minHumanosParaIniciar(env: Record<string, string | undefined> = process.env): number {
+  return env.KING_TORNEIO_UM_HUMANO === "1" ? 1 : LIMITES_DO_TORNEIO.minHumanos;
+}
+
 /** Só para testes. */
 export function configurarLimites(p: Partial<typeof LIMITES_DO_TORNEIO>): void { Object.assign(LIMITES_DO_TORNEIO, p); }
 /**
@@ -125,6 +133,12 @@ export interface ResultadoOnline {
   fatos: FatosDaMesa;
   classificacao: Classificacao;
   registradoEm: number;
+  /**
+   * Participação de cada ASSENTO (ordem de `assentos`), decidida pela sala que jogou com a mesma regra
+   * do XP da partida: conectado no fim e ≥ 60% das próprias jogadas. Ausente (mesa só de bots, arquivo
+   * antigo) = não informada, e quem lê trata como NÃO participou.
+   */
+  participacao?: boolean[];
 }
 
 export interface MesaOnline {
@@ -341,8 +355,9 @@ export function iniciar(t: TorneioOnline, playerId: string, agora: number): Resp
   if (t.status !== "lobby") return recusa("FORA_DA_FASE", "O torneio já começou");
   if (t.anfitriao !== playerId) return recusa("NAO_ANFITRIAO", "Só o anfitrião pode iniciar o torneio");
   const humanos = confirmados(t);
-  if (humanos.length < LIMITES_DO_TORNEIO.minHumanos) {
-    return recusa("HUMANOS_INSUFICIENTES", "São precisos pelo menos dois jogadores confirmados");
+  const minimo = minHumanosParaIniciar();
+  if (humanos.length < minimo) {
+    return recusa("HUMANOS_INSUFICIENTES", minimo === 1 ? "É preciso pelo menos um jogador confirmado" : "São precisos pelo menos dois jogadores confirmados");
   }
   const n = capacidade(t);
   const removidos = t.inscritos.filter((i) => !i.confirmado).map((i) => i.playerId);
@@ -892,7 +907,7 @@ export type Registro =
  * os dois passos para alguém observar uma fase "meio avançada").
  */
 export function registrarResultado(
-  t: TorneioOnline, p: { mesaId: string; chave: string; partidaId: string; fatos: unknown; agora: number },
+  t: TorneioOnline, p: { mesaId: string; chave: string; partidaId: string; fatos: unknown; agora: number; participacao?: unknown },
 ): Registro {
   const m = mesaPorId(t, p.mesaId);
   if (!m) return { efeito: "mesa-desconhecida" };
@@ -908,6 +923,7 @@ export function registrarResultado(
     chave: p.chave, partidaId: p.partidaId, fatos,
     classificacao: classificar(m.assentos, fatos, m.semente),
     registradoEm: p.agora,
+    ...(participacaoValida(p.participacao) ? { participacao: p.participacao.slice() } : {}),
   };
   m.estado = "encerrada";
   // A mesa acabou: a inatividade de quem sentava nela PAUSA (esperar as outras mesas não acumula).
@@ -966,6 +982,10 @@ export function expirarSeVencido(t: TorneioOnline, agora: number): boolean {
 }
 
 // ═══════════════════════════════ PERSISTÊNCIA (formato) ═══════════════════════════════
+
+/** Uma participação por assento, booleana. */
+export const participacaoValida = (v: unknown): v is boolean[] =>
+  Array.isArray(v) && v.length === ASSENTOS_POR_MESA && v.every((x) => typeof x === "boolean");
 
 export function serializar(t: TorneioOnline): string {
   return JSON.stringify(t);
@@ -1035,6 +1055,8 @@ export function desserializar(texto: string): TorneioOnline | null {
       const refeita = classificar(m.assentos, r.fatos, m.semente);
       if (refeita.ordem.join() !== (r.classificacao?.ordem ?? []).join()) return null;
       r.classificacao = refeita;
+      // Participação malformada não condena o torneio: some (vira "não informada" = não participou).
+      if (r.participacao !== undefined && !participacaoValida(r.participacao)) delete r.participacao;
       if (m.estado !== "encerrada") return null;
     } else {
       if (m.estado === "encerrada") return null;
@@ -1064,7 +1086,9 @@ function consistente(t: TorneioOnline, n: number): boolean {
   }
   // Iniciado: humanos únicos, ao menos dois, e as mesas são EXATAMENTE as da chave.
   const humanos = t.participantes.filter((p) => p.humano).map((p) => p.playerId);
-  if (humanos.length < LIMITES_DO_TORNEIO.minHumanos || new Set(humanos).size !== humanos.length) return false;
+  // Recuperação aceita 1 humano: um torneio de 1 humano gravado com a D2 ligada não pode ser descartado
+  // se a flag for desligada depois (o arquivo seria condenado). Quem barra o INÍCIO é `iniciar`.
+  if (humanos.length < 1 || new Set(humanos).size !== humanos.length) return false;
   if (t.iniciadoEm === null) return false;
   const ids = new Set(t.mesas.map((m) => m.id));
   if (ids.size !== t.mesas.length) return false;

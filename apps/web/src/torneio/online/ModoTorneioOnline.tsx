@@ -40,6 +40,13 @@ import "./torneioOnline.css";
 
 const toque = (f: () => void) => () => { sfxTap(); f(); };
 
+/**
+ * Humanos confirmados para o anfitrião poder iniciar. D2 (torneio com UM humano) só com
+ * `VITE_KING_TORNEIO_UM_HUMANO=1` — e o SERVIDOR confere de novo (`KING_TORNEIO_UM_HUMANO`): sem as
+ * duas, vale o mínimo de sempre, 2. O botão nunca decide sozinho.
+ */
+export const MIN_HUMANOS_DO_TORNEIO = import.meta.env.VITE_KING_TORNEIO_UM_HUMANO === "1" ? 1 : 2;
+
 /** O parâmetro do convite de torneio na URL: `?torneio=123456`. */
 export const PARAMETRO_DO_TORNEIO = "torneio";
 export const linkDoTorneio = (codigo: string) => `${ORIGEM_DO_CONVITE}/?${PARAMETRO_DO_TORNEIO}=${codigo}`;
@@ -315,7 +322,7 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
           {eu_?.confirmado ? "Cancelar confirmação" : "✓ Confirmar participação"}
         </button>
         {souAnfitriao && (
-          <button className="btn gold" disabled={humanos < 2} onClick={toque(t.iniciar)}>
+          <button className="btn gold" disabled={humanos < MIN_HUMANOS_DO_TORNEIO} onClick={toque(t.iniciar)}>
             ▶ Iniciar torneio
           </button>
         )}
@@ -323,7 +330,7 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
       {humanos < 2 && <RegraDosHumanos detalhe={`confirmados agora: ${humanos}`} />}
       <p className="tn-sub">
         {souAnfitriao
-          ? humanos < 2 ? "Você pode iniciar com pelo menos 2 humanos confirmados." : "Ao iniciar, o elenco fecha: quem não confirmou fica de fora e as vagas viram bots."
+          ? humanos < MIN_HUMANOS_DO_TORNEIO ? (MIN_HUMANOS_DO_TORNEIO === 1 ? "Você pode iniciar quando confirmar a sua participação." : "Você pode iniciar com pelo menos 2 humanos confirmados.") : "Ao iniciar, o elenco fecha: quem não confirmou fica de fora e as vagas viram bots."
           : "O anfitrião inicia quando todos estiverem prontos."}
       </p>
     </>

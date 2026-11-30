@@ -38,7 +38,7 @@ import { placarLiberadoEm } from "../match/pisoDoPlacar.js";
 import { IdentidadeRecusada, verificadorEmUso, type IdentidadeVerificada } from "../auth/identidade.js";
 import { progressoEmUso } from "../progresso/servico.js";
 import { esquecerSala, registrarSala } from "../progresso/salasVivas.js";
-import type { AssentoAoFim } from "../progresso/resultado.js";
+import { participou, type AssentoAoFim } from "../progresso/resultado.js";
 import { capturadorDoRei } from "../progresso/capturaDoRei.js";
 import type { Posicao } from "../progresso/tipos.js";
 import {
@@ -835,8 +835,17 @@ export class KingRoom extends Room<{
     const m = this.autoridade.estadoAutoritativo();
     if (!cfg || !m?.finished || this.#resultadoReportado) return;
     this.#resultadoReportado = true;
+    // PARTICIPAÇÃO POR ASSENTO, com a MESMA regra do XP da partida (`participou`): o DONO do assento
+    // conectado no fim e ≥ 60% das próprias jogadas. Jogada automática (assistência, prazo) não conta;
+    // reconexão legítima conta, porque a jogada feita depois de voltar é do dono. Bot = false.
+    const participacao = this.#elenco.map((e, seat) => !e.bot && participou({
+      seat, playerId: e.playerId, bot: e.bot, permanente: e.permanente,
+      conectado: this.state.seats[seat].connected && this.state.seats[seat].playerId === e.playerId,
+      jogadasTotais: this.#jogadas[seat],
+      jogadasProprias: this.#jogadasProprias[seat],
+    }));
     try {
-      cfg.aoTerminar({ partidaId: this.autoridade.matchId, fatos: fatosDoEstado(m) });
+      cfg.aoTerminar({ partidaId: this.autoridade.matchId, fatos: fatosDoEstado(m), participacao });
     } catch (e) {
       console.error(`[torneio] mesa ${cfg.mesaId}: o coordenador recusou o fim da partida (${(e as Error)?.name ?? "erro"})`);
     }

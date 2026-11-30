@@ -40,6 +40,8 @@
 // do que está em aberto; (3) o banco tira só o que tem mais de 720 h e não está no retrato. Dúvida
 // sobre o outbox (ausente, ilegível, arquivo que não valida, marcador trocado) = nada sai. Quem liga
 // isto é o boot de produção (`index.ts`); a sonda, nunca.
+import { join } from "node:path";
+import { creditoValido, OutboxDeTorneios, type CreditoDoTorneio } from "./creditoDoTorneio.js";
 import { classificarFalha, resumoSeguro } from "./falhas.js";
 import type { InventarioDoOutbox, OutboxDeProgresso } from "./outbox.js";
 import type { RepositorioDeProgresso } from "./repositorio.js";
@@ -52,6 +54,8 @@ export type EstadoDoProgresso = "disabled" | "probing" | "closed" | "open_auth" 
 /** O que a sala conhece do progresso: um verbo, síncrono, que nunca lança. */
 export interface RegistradorDeProgresso {
   partidaEncerrada(p: PartidaEncerrada): void;
+  /** O fim oficial de um torneio, com a política de XP por modalidade LIGADA. Síncrono, nunca lança. */
+  torneioEncerrado?(c: CreditoDoTorneio): void;
   readonly estado: EstadoDoProgresso;
 }
 
@@ -102,6 +106,7 @@ const agendarDeVerdade = (fn: () => void, ms: number) => { setTimeout(fn, ms).un
 
 export class ServicoDeProgresso implements RegistradorDeProgresso {
   readonly #outbox: OutboxDeProgresso;
+  readonly #outboxDeTorneios: OutboxDeTorneios;
   readonly #repositorio: RepositorioDeProgresso;
   readonly #esperas: number[];
   readonly #log: (m: string) => void;
@@ -121,6 +126,7 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
 
   constructor(outbox: OutboxDeProgresso, repositorio: RepositorioDeProgresso, opcoes: OpcoesDoServico = {}) {
     this.#outbox = outbox;
+    this.#outboxDeTorneios = new OutboxDeTorneios(join(outbox.diretorio, "torneios"));
     this.#repositorio = repositorio;
     this.#esperas = opcoes.esperas ?? [2_000, 10_000, 30_000];
     this.#log = opcoes.log ?? ((m) => console.log(m));
@@ -146,6 +152,53 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
     // `this.estado` (e não o campo): a sonda MUDA o estado durante o await.
     const balanco = this.estado === "closed" ? await this.reprocessar() : null;
     return { estado: this.estado, balanco };
+  }
+
+  /**
+   * O CRÉDITO DE UM TORNEIO — trilho próprio, para não tocar no da partida (v2). Grava no outbox de
+   * torneios e, em `closed`, entrega. Idempotente no banco por (torneio, conta): reenviar é seguro.
+   */
+  torneioEncerrado(c: CreditoDoTorneio): void {
+    if (!creditoValido(c)) {
+      this.#log("[progresso] crédito de torneio inválido descartado");
+      return;
+    }
+    try {
+      this.#outboxDeTorneios.gravar(c);
+    } catch (e) {
+      this.#log(`[progresso] outbox de torneios indisponível para ${mascarar(c.torneioId)}: ${resumoSeguro(e)}`);
+    }
+    if (this.#estado !== "closed") return;
+    this.#acompanhar(this.#entregarTorneio(c));
+  }
+
+  async #entregarTorneio(c: CreditoDoTorneio, esperas = this.#esperas): Promise<boolean> {
+    const creditar = this.#repositorio.creditarTorneio?.bind(this.#repositorio);
+    if (!creditar) return false; // sem a porta (sem migration): fica pendente no disco
+    const emVoo = Symbol(c.torneioId);
+    this.#creditosEmVoo.set(emVoo, c.contas.map((k) => k.playerId));
+    try {
+      for (let tentativa = 0; tentativa <= esperas.length; tentativa++) {
+        if (this.#estado !== "closed") return false;
+        try {
+          await creditar(c);
+        } catch (e) {
+          const classe = classificarFalha(e);
+          if (classe === "autenticacao") { this.#abrirAutenticacao(e); return false; }
+          if (classe === "disjuntor") { this.#abrirCircuito(e); return false; }
+          this.#log(`[progresso] crédito do torneio ${mascarar(c.torneioId)} falhou (tentativa ${tentativa + 1}): ${resumoSeguro(e)}`);
+          if (tentativa < esperas.length) await this.#esperar(esperas[tentativa]);
+          continue;
+        }
+        try { this.#outboxDeTorneios.remover(c.torneioId); } catch (e) {
+          this.#log(`[progresso] torneio ${mascarar(c.torneioId)} creditado, pendência não removida: ${resumoSeguro(e)}`);
+        }
+        return true;
+      }
+      return false;
+    } finally {
+      this.#creditosEmVoo.delete(emVoo);
+    }
   }
 
   partidaEncerrada(p: PartidaEncerrada): void {
@@ -176,7 +229,23 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
       if (this.#estado !== "closed") break;
       if (await this.#entregar(r, umaTentativa ? [] : this.#esperas)) entregues += 1;
     }
-    return { entregues, pendentes: validas.length - entregues, corrompidas };
+    const pendentesDePartida = validas.length - entregues;
+    // Torneios pendentes (trilho próprio). Mesmo critério: só em `closed`, para no disjuntor.
+    let torneiosPendentes = 0;
+    let torneiosCorrompidos: string[] = [];
+    try {
+      const t = this.#outboxDeTorneios.pendentes();
+      torneiosCorrompidos = t.corrompidas;
+      for (const nome of t.corrompidas) this.#log(`[progresso] crédito de torneio ilegível mantido para análise: ${nome}`);
+      for (const c of t.validos) {
+        if (this.#estado !== "closed") { torneiosPendentes += 1; continue; }
+        if (await this.#entregarTorneio(c, umaTentativa ? [] : this.#esperas)) entregues += 1;
+        else torneiosPendentes += 1;
+      }
+    } catch (e) {
+      this.#log(`[progresso] outbox de torneios não pôde ser lido: ${resumoSeguro(e)}`);
+    }
+    return { entregues, pendentes: pendentesDePartida + torneiosPendentes, corrompidas: [...corrompidas, ...torneiosCorrompidos] };
   }
 
   /** Liga o expurgo das lápides: uma rodada agora e uma a cada hora. Chamar de novo não duplica. */

@@ -28,7 +28,7 @@ export interface ConfigDaMesaDoTorneio {
   assentos: AssentoDaMesaDoTorneio[];
   semente: number;
   /** A partida terminou: os fatos, do motor. Chamado UMA vez, pela própria sala. */
-  aoTerminar(r: { partidaId: string; fatos: FatosDaMesa }): void;
+  aoTerminar(r: { partidaId: string; fatos: FatosDaMesa; participacao?: boolean[] }): void;
   /** A sala morreu sem reportar (descartada, derrubada). O coordenador decide reabrir. */
   aoPerder(): void;
   /**
