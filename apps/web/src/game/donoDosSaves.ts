@@ -72,19 +72,6 @@ export function donoDosSaves(local: Armazenamento | null = localDoAparelho()): s
   }
 }
 
-/** A conta a anotar numa VOLTA ONLINE (sala ou torneio). Sem conta conhecida, nada é anotado. */
-export function donoDaVolta(): string | null {
-  const dono = donoDosSaves();
-  return dono === CONTA_DESCONHECIDA ? null : dono;
-}
-
-/**
- * Esta volta online pode ser mostrada à conta em uso? (01/12/2026: as voltas ficam na Home.) A de outra conta
- * é só ESCONDIDA, nunca apagada. Sem conta anotada (versão anterior, ou jogo sem contas), vale como antes:
- * esconder faria alguém perder uma volta boa.
- */
-export const voltaDestaConta = (anotada: string | null): boolean => anotada === null || anotada === donoDosSaves();
-
 /**
  * O armazenamento visto pela conta `dono`. Quem joga o captura UMA vez, no começo: se a conta mudar no
  * meio, a partida em curso continua sendo gravada para quem a começou.
@@ -93,13 +80,57 @@ export function armazenamentoDoDono(
   dono: string | null = donoDosSaves(), local: Armazenamento | null = localDoAparelho(),
 ): Armazenamento | null {
   if (dono === CONTA_DESCONHECIDA) return null;
-  if (!local || !dono) return local;
-  const minha = (k: string) => `${k}:${dono}`;
+  return local && dono ? comSufixo(local, dono) : local;
+}
+
+function comSufixo(local: Armazenamento, sufixo: string): Armazenamento {
+  const minha = (k: string) => `${k}:${sufixo}`;
   return {
     getItem(k) { return local.getItem(minha(k)); },
     setItem(k, v) { local.setItem(minha(k), v); },
     removeItem(k) { local.removeItem(minha(k)); },
   };
+}
+
+/** As contas existem nesta publicação? Sem elas, não há de quem separar nada. */
+function temContas(): boolean {
+  try { return identidadeConfigurada().configurado; } catch { return false; }
+}
+
+/**
+ * ONDE FICAM AS VOLTAS ONLINE (sala e torneio) da conta em uso (01/12/2026): cada conta tem as próprias chaves,
+ * uma por modalidade, e a entrada de uma nunca toca na volta da outra. Numa entrada nova, vale a conta que o
+ * servidor confirmou (`cofreDaConta`). Daí em diante, se a conta mudar, a volta continua de quem entrou.
+ *   • sem conta agora: uma chave só de quem está sem conta;
+ *   • há sessão, mas não se sabe de quem: nada é lido nem gravado;
+ *   • publicação sem contas: a chave de sempre.
+ * A chave SEM SUFIXO, onde há contas, é de versão anterior: não diz de quem é (ver `voltasSemDono`).
+ */
+export function cofreDaVolta(local: Armazenamento | null = localDoAparelho()): Armazenamento | null {
+  if (!local || !temContas()) return local;
+  const dono = donoDosSaves(local);
+  return dono === CONTA_DESCONHECIDA ? null : comSufixo(local, dono ?? "sem-conta");
+}
+
+/**
+ * O armazenamento da conta que DE FATO ENTROU: a que o servidor confirmou, e não a que estiver neste aparelho
+ * quando a conexão terminar. As duas podem ser diferentes, se a conta mudar durante a conexão.
+ */
+export function cofreDaConta(id: string, local: Armazenamento | null = localDoAparelho()): Armazenamento | null {
+  if (!local || !temContas()) return local;
+  const dono = idValido(id);
+  return dono ? comSufixo(local, dono) : null;
+}
+
+/** A conta de um token de acesso (o `sub`), ou `null`. Quem confere o token é o servidor. */
+export const idDoToken = (token: string): string | null => idDaSessao(JSON.stringify({ access_token: token }));
+
+/**
+ * As voltas online de versão anterior, que não dizem de que conta são. SOMENTE LEITURA, e só para saber que
+ * existem: nunca são usadas, passadas a ninguém nem apagadas. `null` = publicação sem contas.
+ */
+export function voltasSemDono(local: Armazenamento | null = localDoAparelho()): Pick<Armazenamento, "getItem"> | null {
+  return local && temContas() ? { getItem: (k) => local.getItem(k) } : null;
 }
 
 /** Os saves SEM DONO, só para quem tem conta conhecida (é quem pode recuperá-los). Somente leitura. */

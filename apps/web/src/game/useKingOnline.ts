@@ -39,15 +39,17 @@ import {
   SAIDA_PEDIDA, type AbridorDeSessao, type EstadoDaSalaLido, type SessaoKing,
 } from "../net/clienteKing.js";
 import { servidorConfigurado } from "../net/servidor.js";
+import { cofreDaConta, cofreDaVolta, type Armazenamento } from "./donoDosSaves.js";
+import { anotarEntradaOnline } from "../net/voltaAntiga.js";
 import { codigoDaRecuperacao, esquecerSeFor, guardarRecuperacao, lerRecuperacao, trocarRecuperacao } from "../net/recuperacao.js";
 import { credencialVencida, ocuparSala, pegarAVezDaVolta, voltaRecusadaDeVez } from "../net/salaParaVoltar.js";
 import type { AcaoAutomatica, AtualizacaoDeEstado, RelogioDaDecisao } from "../net/protocolo.js";
 
 
 /** Ausenta-se e guarda a credencial final, se a desta sessão (`conhecida`) ainda for a guardada neste aparelho. */
-async function ausentarGuardando(s: SessaoKing, conhecida: string | null): Promise<void> {
+async function ausentarGuardando(s: SessaoKing, conhecida: string | null, cofre: Armazenamento | null): Promise<void> {
   const final = await s.ausentar();
-  if (final) trocarRecuperacao(conhecida, final);
+  if (final) trocarRecuperacao(conhecida, final, cofre);
 }
 
 /**
@@ -258,13 +260,15 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
   const soltarTrava = useCallback(() => { trava.current?.(); trava.current = null; }, []);
   /** A última credencial DESTA sessão: só ela pode ser trocada ou apagada por esta sessão. */
   const credencialDaSessao = useRef<string | null>(null);
+  /** Onde mora a volta de QUEM ENTROU nesta sessão. Trocar de conta no meio não muda isto. */
+  const cofreDaSessao = useRef<Armazenamento | null>(null);
   /** A sessão em que a pessoa confirmou o abandono, até o servidor responder ou outra coisa tomar o lugar. */
   const abandonoPedido = useRef<SessaoKing | null>(null);
   /** O servidor confirmou o abandono: é isto que leva à Home, e não a promessa de quem pediu. */
   const [saiuDeVez, setSaiuDeVez] = useState(false);
   const concluirAbandono = useCallback(() => {
     abandonoPedido.current = null;
-    if (guardaRecuperacao) esquecerSeFor(credencialDaSessao.current);
+    if (guardaRecuperacao) esquecerSeFor(credencialDaSessao.current, cofreDaSessao.current);
     sessao.current = null;
     soltarTrava();
     setConexao("encerrada");
@@ -293,8 +297,13 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
       // A PRIMEIRA desta sessão é a entrada que a pessoa pediu. As seguintes são voltas automáticas, e só trocam
       // a credencial desta sessão: outra aba pode ter entrado em outra sala nesse meio-tempo.
       if (guardaRecuperacao) {
-        if (primeiraBoasVindas) guardarRecuperacao(w.you.recoveryToken);
-        else trocarRecuperacao(credencialDaSessao.current, w.you.recoveryToken);
+        if (primeiraBoasVindas) {
+          // ENTRADA NOVA: a volta é da conta que o SERVIDOR confirmou, mesmo que a deste aparelho tenha mudado (ou
+          // nascido) durante a conexão. Sem conta confirmada, é de quem pediu a entrada.
+          if (credencialDaSessao.current === null && w.you.identidadePermanente) cofreDaSessao.current = cofreDaConta(w.you.playerId);
+          guardarRecuperacao(w.you.recoveryToken, cofreDaSessao.current);
+          anotarEntradaOnline(cofreDaSessao.current);
+        } else trocarRecuperacao(credencialDaSessao.current, w.you.recoveryToken, cofreDaSessao.current);
         primeiraBoasVindas = false;
         credencialDaSessao.current = w.you.recoveryToken;
       }
@@ -428,7 +437,7 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     trava.current = null;
     if (!guardaRecuperacao) { void s.ausentar(); soltarSala?.(); return; }
     const vez = pegarAVezDaVolta(PRAZO_DA_ENTRADA_MS); // entra na fila antes de qualquer "Voltar"
-    void ausentarGuardando(s, credencialDaSessao.current).finally(() => {
+    void ausentarGuardando(s, credencialDaSessao.current, cofreDaSessao.current).finally(() => {
       soltarSala?.();
       void vez.then((soltar) => soltar?.());
     });
@@ -459,9 +468,10 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     const soltarTudo = () => { clearTimeout(teto); soltarVez?.(); soltarSala(); };
     if (minha !== tentativa.current) { soltarTudo(); return; }
     let p = pedido;
+    const cofre = cofreDaVolta(); // a volta é a desta conta, do começo ao fim
     if (pedido.tipo === "voltar") {
       // Lida AGORA: quem estava com a vez antes pode ter trocado a credencial.
-      const atual = lerRecuperacao();
+      const atual = lerRecuperacao(cofre);
       if (!soltarVez || !atual) {
         soltarTudo();
         entrando.current = false;
@@ -477,7 +487,7 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     // VOLTA, o lugar já era dela: só se ausenta e guarda a credencial, que acabou de trocar.
     const largar = (s: SessaoKing) => {
       if (daVolta === null) { s.sair(); soltarTudo(); return; }
-      void ausentarGuardando(s, daVolta).finally(soltarTudo);
+      void ausentarGuardando(s, daVolta, cofre).finally(soltarTudo);
     };
     const abrirESoltar: AbridorDeSessao = (q) => { const r = abrir(q); r.catch(soltarTudo); return r; };
     teto = setTimeout(soltarTudo, TETO_DAS_TRAVAS_MS);
@@ -489,7 +499,8 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
       // A VOLTA JÁ TROCOU A CREDENCIAL: guarda a nova ANTES de passar a vez. Esperar o SERVER_WELCOME deixaria
       // outra aba usar a velha, receber a recusa e apagá-la.
       const nova = daVolta !== null ? s.credencial() : null;
-      credencialDaSessao.current = nova !== null && trocarRecuperacao(daVolta, nova) ? nova : daVolta;
+      cofreDaSessao.current = cofre; // numa entrada nova, as boas-vindas dizem de que conta é
+      credencialDaSessao.current = nova !== null && trocarRecuperacao(daVolta, nova, cofre) ? nova : daVolta;
       soltarVez?.();
       soltarTrava();
       trava.current = soltarSala; // agora é desta sessão
@@ -511,7 +522,7 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
       // fora ou servidor reiniciando não são recusa: a partida pode estar viva (30/11/2026; antes, qualquer
       // falha que não fosse o prazo custava a volta).
       const acabou = daVolta !== null && voltaRecusadaDeVez(e);
-      if (acabou) esquecerSeFor(daVolta);
+      if (acabou) esquecerSeFor(daVolta, cofre);
       // Credencial vencida com a sala viva: o lugar pode estar guardado para a conta, e a porta é o código.
       const pelo = acabou && credencialVencida(e) ? codigoDaRecuperacao(daVolta) : null;
       setCodigoDaVolta(pelo);
@@ -577,7 +588,7 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     sfxTap();
     limparSessao();
     // Só a credencial desta sessão: desistir de criar ou de entrar não apaga a volta de outra sala.
-    if (guardaRecuperacao) esquecerSeFor(credencialDaSessao.current);
+    if (guardaRecuperacao) esquecerSeFor(credencialDaSessao.current, cofreDaSessao.current);
     setConexao("ocioso");
     setScreen("home");
   }, [limparSessao, guardaRecuperacao]);

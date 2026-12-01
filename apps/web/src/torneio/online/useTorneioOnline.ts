@@ -3,6 +3,8 @@
 // Tudo que decide o torneio está no servidor. O hook só abre a sessão, espelha o estado sincronizado,
 // guarda o que o servidor contou SÓ para esta pessoa (`TORNEIO_VOCE`, `TORNEIO_SUA_MESA`) e manda as
 // três intenções que existem: escolher bicho, confirmar presença e (anfitrião) iniciar.
+import { cofreDaConta, cofreDaVolta, type Armazenamento } from "../../game/donoDosSaves.js";
+import { anotarEntradaOnline } from "../../net/voltaAntiga.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormatoDoTorneio, SuaMesa, VoceNoTorneio } from "@king/protocol";
 import { servidorConfigurado } from "../../net/servidor.js";
@@ -85,6 +87,8 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
   );
 
   const sessao = useRef<SessaoDoTorneio | null>(null);
+  /** Onde mora a volta de QUEM ENTROU nesta sessão. Trocar de conta no meio não muda isto. */
+  const cofreDaSessao = useRef<Armazenamento | null>(null);
   const [conexao, setConexao] = useState<ConexaoDoTorneio>("fora");
   const [erro, setErro] = useState<string | null>(null);
   const [estado, setEstado] = useState<EstadoDoTorneio | null>(null);
@@ -105,7 +109,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
   useEffect(() => {
     const pulso = () => {
       const s = sessao.current;
-      if (s && conexao === "conectado") { renovarUltimoTorneio(s.codigo); return; }
+      if (s && conexao === "conectado") { renovarUltimoTorneio(s.codigo, undefined, cofreDaSessao.current); return; }
       if (s) return; // reconectando: o servidor ainda decide
       const vencido = ultimoTorneioExpirado();
       if (vencido) {
@@ -130,12 +134,17 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     setIntervalo(null);
     limparAvisos();
     setConexao("conectando");
+    const antes = cofreDaVolta();
     try {
       const s = await abrirTorneioComPrazo(abrir, pedido);
       sessao.current = s;
-      guardarUltimoTorneio(s.codigo);
+      // A conta que ENTROU, mesmo que a deste aparelho tenha mudado (ou nascido) durante a conexão.
+      const cofre = s.conta ? cofreDaConta(s.conta) : antes;
+      cofreDaSessao.current = cofre;
+      guardarUltimoTorneio(s.codigo, undefined, undefined, cofre);
       setUltimo(s.codigo);
-      guardarQuemNoTorneio(s.codigo, { nick: pedido.nick, avatar: pedido.avatar });
+      guardarQuemNoTorneio(s.codigo, { nick: pedido.nick, avatar: pedido.avatar }, cofre);
+      anotarEntradaOnline(cofre);
       s.aoMudarEstado((e) => setEstado(e));
       s.ao("TORNEIO_VOCE", (v) => setVoce(v));
       s.ao("TORNEIO_SUA_MESA", (m) => setMinhaMesa(m));
@@ -143,13 +152,13 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
       // (`prazoAte`) para o "Voltar ao torneio" saber até quando — sem nunca renovar sozinho.
       s.ao("TORNEIO_PRAZO", (p) => {
         setPrazo(p.restaMs === null || p.motivo === null ? null : { ate: performance.now() + p.restaMs, motivo: p.motivo });
-        gravarPrazoDoServidor(s.codigo, p.restaMs);
+        gravarPrazoDoServidor(s.codigo, p.restaMs, undefined, cofre);
         esperaDoPrazo.current?.();
       });
       s.ao("TORNEIO_PRESENCA", receberPresenca);
       s.ao("TORNEIO_INTERVALO", (iv) => setIntervalo({ fase: iv.fase, ate: performance.now() + iv.restaMs }));
       s.ao("TORNEIO_SAIU", (r) => {
-        esquecerUltimoTorneio();
+        esquecerUltimoTorneio(cofre);
         setUltimo(null);
         setSaiuDeVez(r.message);
         setPrazo(null);
@@ -158,7 +167,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
         // RETIRADO PELO SERVIDOR (ausência ou inatividade além do prazo, com a conexão ainda aberta): a
         // volta já está fechada — o "Voltar ao torneio" sai e fica só o aviso discreto.
         if (r.code === "TORNEIO_ABANDONADO") {
-          esquecerUltimoTorneio();
+          esquecerUltimoTorneio(cofre);
           setUltimo(null);
           setAviso(AVISO_DE_PRAZO_ESGOTADO);
           return;
@@ -166,16 +175,16 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
         setRecusa(r.message);
       });
       // A queda é o último instante em que a conexão foi vista: o prazo de volta conta dali.
-      s.aoCair(() => { renovarUltimoTorneio(s.codigo); setConexao("reconectando"); });
+      s.aoCair(() => { renovarUltimoTorneio(s.codigo, undefined, cofre); setConexao("reconectando"); });
       s.aoVoltar(() => setConexao("conectado"));
-      s.aoSair(() => { renovarUltimoTorneio(s.codigo); sessao.current = null; setConexao("encerrada"); });
+      s.aoSair(() => { renovarUltimoTorneio(s.codigo, undefined, cofre); sessao.current = null; setConexao("encerrada"); });
       setEstado(s.estado());
       setConexao("conectado");
     } catch (e) {
       // O "Voltar ao torneio" some SÓ quando o servidor confirma que aquele torneio não existe mais
       // (ver `deveEsquecerOUltimo`). Prazo, rede, 5xx ou recusa: a retomada fica para a próxima.
-      if (deveEsquecerOUltimo(pedido, e, codigoGuardado())) {
-        esquecerUltimoTorneio();
+      if (deveEsquecerOUltimo(pedido, e, codigoGuardado(antes))) {
+        esquecerUltimoTorneio(antes);
         setUltimo(null);
         if (prazoDeVoltaEsgotado(e)) setAviso(AVISO_DE_PRAZO_ESGOTADO);
         else setErro(AVISO_DO_TORNEIO_ANTERIOR);
@@ -196,8 +205,9 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     ? estado.participantes.find((x) => x.id === voce.participanteId)?.avatar : undefined;
   useEffect(() => {
     const codigo = sessao.current?.codigo;
-    const quem = codigo ? quemNoTorneio(codigo) : null;
-    if (codigo && quem && meuAvatar && meuAvatar !== quem.avatar) guardarQuemNoTorneio(codigo, { ...quem, avatar: meuAvatar });
+    const cofre = cofreDaSessao.current;
+    const quem = codigo ? quemNoTorneio(codigo, cofre) : null;
+    if (codigo && quem && meuAvatar && meuAvatar !== quem.avatar) guardarQuemNoTorneio(codigo, { ...quem, avatar: meuAvatar }, cofre);
   }, [meuAvatar]);
 
   const enviar = sessao.current;

@@ -73,6 +73,8 @@ export interface OnlineDaHome {
    * confirmar a volta: é ela que a entrada em outra sala substituiria.
    */
   salaGuardada?: () => string | null;
+  /** Uma orientação para o lugar de avisos do painel, lida quando ele abre. `null` = nada a dizer. */
+  avisoAoAbrir?: () => string | null;
   /**
    * O avatar já escolhido NESTE fluxo de amigos (30/11/2026), até a partida começar. Só em memória, e só para
    * as entradas deste painel: "Jogar agora" e o mini-torneio individual têm a própria escolha.
@@ -360,7 +362,11 @@ export function Home({
         )}
         {online && (
           <div className="hm-modalidade">
-            <button className="btn violet" onClick={() => { sfxTap(); setPainel((v) => !v); }}>
+            <button className="btn violet" onClick={() => {
+              sfxTap();
+              if (!painel) setAviso((atual) => atual ?? online.avisoAoAbrir?.() ?? null);
+              setPainel((v) => !v);
+            }}>
               Jogar com amigos
             </button>
             {(voltaASala || voltaAoTorneio) && (

@@ -13,10 +13,6 @@ import { jogosSemConta } from "./recuperacaoDeSaves.js";
 import { CHAVE_DO_TORNEIO, gravarTorneio, haTorneioParaContinuar } from "../torneio/persistencia.js";
 import { criarTorneio } from "../torneio/orquestrador.js";
 import { haPartidaParaContinuar, gravarPartida, PartidaIndividual } from "./partidaIndividual.js";
-import { conferirEAplicar } from "./useSalaParaVoltar.js";
-import { esquecerRecuperacao, guardarRecuperacao, lerRecuperacao, lerRecuperacaoDaConta, trocarRecuperacao } from "../net/recuperacao.js";
-import { torneioParaVoltar } from "../torneio/online/useTorneioParaVoltar.js";
-import { gravarPrazoDoServidor, guardarQuemNoTorneio, guardarUltimoTorneio, lerUltimoTorneio } from "../torneio/online/registro.js";
 
 const URL_SUPABASE = "https://abcdefgh.supabase.co";
 const CHAVE = "sb-abcdefgh-auth-token";
@@ -144,62 +140,5 @@ describe("app: a sessão mora no cofre", () => {
     expect(donoDosSaves()).toBe(A);
     local.set(MARCA_DA_CONTA, "lixo");
     expect(donoDosSaves()).toBe(CONTA_DESCONHECIDA);
-  });
-});
-
-describe("as voltas ONLINE da Home (01/12/2026): cada conta só vê as dela, e nada é apagado", () => {
-  const entrar = (id: string | null) => { if (id) local.set(CHAVE, sessao(id)); else local.delete(CHAVE); };
-  const entrarNosDois = () => {
-    guardarRecuperacao("0315:t1");
-    guardarUltimoTorneio("123456");
-    guardarQuemNoTorneio("123456", { nick: "Ana", avatar: "coruja" });
-  };
-  const visiveis = () => [lerRecuperacaoDaConta(), torneioParaVoltar()?.codigo ?? null];
-
-  it("a outra conta, ou ninguém, não vê nem pergunta ao servidor; a dona reencontra as duas", async () => {
-    entrar(A);
-    entrarNosDois();
-    expect(visiveis()).toEqual(["0315:t1", "123456"]);
-    for (const outra of [B, null]) {
-      entrar(outra);
-      expect(visiveis()).toEqual([null, null]);
-      const conferir = vi.fn(async () => "encerrada" as const);
-      expect(await conferirEAplicar(conferir)).toBe(false);
-      expect(conferir, "perguntou pela sala de outra conta").not.toHaveBeenCalled();
-      expect(lerRecuperacao(), "apagou a volta de outra conta").toBe("0315:t1");
-    }
-    local.set(CHAVE, "sessão ilegível"); // há sessão, mas não se sabe de quem
-    expect(visiveis()).toEqual([null, null]);
-    entrar(A);
-    expect(visiveis()).toEqual(["0315:t1", "123456"]);
-    expect([...local.values()].join(), "nenhum token fica na marca").not.toMatch(/"dono":"[^"]*SECRETO/);
-  });
-
-  it("a credencial renovada e o prazo novo continuam da mesma conta; uma entrada nova passa a ser de quem entrou", () => {
-    entrar(A);
-    entrarNosDois();
-    entrar(null); // a sessão se perdeu no meio da partida
-    expect(trocarRecuperacao("0315:t1", "0315:t2")).toBe(true);
-    gravarPrazoDoServidor("123456", 120_000);
-    expect(visiveis()).toEqual([null, null]);
-    entrar(A);
-    expect(visiveis()).toEqual(["0315:t2", "123456"]);
-    entrar(B);
-    entrarNosDois(); // o mesmo torneio e a mesma sala, agora por outra conta
-    expect(visiveis()).toEqual(["0315:t1", "123456"]);
-    entrar(A);
-    expect(visiveis()).toEqual([null, null]);
-    esquecerRecuperacao();
-    expect([...local.keys()].filter((k) => k.startsWith("king:recovery"))).toEqual([]);
-  });
-
-  it("referência de versão anterior, sem conta anotada, continua valendo: ninguém perde a volta ao atualizar", () => {
-    entrar(A);
-    guardarRecuperacao("0777:antiga-da-a");
-    local.set("king:recovery", "0315:de-aba-antiga"); // a marca que sobrou é de OUTRA credencial
-    local.set("king:torneio-online", JSON.stringify({ codigo: "654321", vistoEm: Date.now() }));
-    entrar(B);
-    expect(lerRecuperacaoDaConta()).toBe("0315:de-aba-antiga");
-    expect(lerUltimoTorneio()).toBe("654321");
   });
 });

@@ -320,6 +320,8 @@ export class KingRoom extends Room<{
   #encerrando = false;
   /** As conexões que pediram o abandono. É da CONEXÃO: se ela cair antes de sair, o pedido morre com ela. */
   #pediuAbandono = new WeakSet<ClienteDoKing>();
+  /** Quem está fora com a credencial ainda valendo (a espera do framework), por conta. `assumida`: voltou pelo código. */
+  #reservas = new Map<string, { espera: ReturnType<Room["allowReconnection"]>; assumida: boolean }>();
   /** SERVER-ONLY. Quem abandonou ESTA partida: um bot ficou com o lugar, e a conta não entra mais nela. */
   #abandonaram = new Set<string>();
   /** Quem está fora e já virou notícia na mesa (só a volta dessas pessoas é contada), e as quedas a contar. */
@@ -971,6 +973,9 @@ export class KingRoom extends Room<{
     if (!r.ok) return;
     this.#congelarElenco();
     this.state.status = "playing" satisfies StatusDaSala;
+    // FOLGA SÓ DE CONEXÃO, como nas mesas de torneio: o lugar reservado conta como conexão, e com quatro pessoas o
+    // framework barraria até o dono dele. Os lugares continuam quatro, e quem não tem um é recusado no `onJoin`.
+    this.maxClients = ASSENTOS * 2;
     // O ready do LOBBY cumpriu o papel dele. Entre mãos a mesma flag passa a significar
     // "pedi a próxima mão" — deixá-la ligada faria o consenso nascer satisfeito.
     for (const a of this.state.seats) a.ready = false;
@@ -1526,18 +1531,19 @@ export class KingRoom extends Room<{
      * `if` que nunca dá verdadeiro. Guardar na identidade permanente deixa escrito que o risco
      * nasceu com ela.
      */
-    if (identidade && this.#conexaoAtiva.has(identidade.playerId)) {
+    const guardado = identidade ? this.state.seats.findIndex((a) => !a.bot && a.playerId === identidade.playerId) : -1;
+    if (identidade && this.#conexaoAtiva.has(identidade.playerId) && !this.#assumirReserva(identidade.playerId, guardado)) {
       throw new ServerError(
         CODIGO.JA_ESTA_NA_MESA,
         "Esta conta já está nesta mesa — para continuar noutro aparelho, reconecte.",
       );
     }
 
-    // O LUGAR GUARDADO (`#guardarLugar`): a conta volta a ele pelo código da sala, e a nenhum outro.
-    const guardado = identidade ? this.state.seats.findIndex((a) => !a.bot && a.playerId === identidade.playerId) : -1;
+    // O LUGAR DA CONTA (guardado por `#guardarLugar`, ou assumido da reserva): ela volta a ele pelo código da
+    // sala, e a nenhum outro.
     const seat = guardado >= 0 ? guardado as Seat : this.#assentoPermitido(identidade?.playerId);
     if (seat === null) {
-      // Rede de segurança: o `maxClients` já barra o 5º antes de chegar aqui.
+      // No lobby, o `maxClients` já barra o 5º antes de chegar aqui. Em partida, quem barra é esta linha.
       throw new ServerError(CODIGO.SALA_CHEIA, "A sala já tem quatro jogadores");
     }
 
@@ -1647,6 +1653,8 @@ export class KingRoom extends Room<{
     this.#marcarQueda(dados, code);
 
     const espera = this.allowReconnection(client, "manual");
+    const reserva = { espera, assumida: false };
+    this.#reservas.set(dados.playerId, reserva);
 
     // No LOBBY o assento é reservado por um prazo: ninguém está no meio de uma partida, e um
     // assento preso para sempre travaria a sala dos amigos. Em PARTIDA a reserva não expira —
@@ -1665,10 +1673,30 @@ export class KingRoom extends Room<{
       prazo?.clear();
     } catch {
       prazo?.clear();
+      if (reserva.assumida) return; // a conta já está de volta ao lugar, por outra conexão
       // Em partida, a espera só falha sozinha quando a conexão cai antes de confirmar uma volta: não é abandono.
       if (this.state.status === "playing") this.#guardarLugar(dados);
       else this.#liberarAssento(dados);
+    } finally {
+      if (this.#reservas.get(dados.playerId) === reserva) this.#reservas.delete(dados.playerId);
     }
+  }
+
+  /**
+   * A CONTA VOLTA PELO CÓDIGO, sem a credencial (01/12/2026): outro aparelho, dados apagados, ou uma volta antiga
+   * que não diz de que conta é. Quem prova de quem é o lugar é a conta VERIFICADA, e só vale com a partida em
+   * curso e NINGUÉM conectado no lugar: uma conexão viva nunca é derrubada por aqui. A reserva acaba, e a
+   * credencial antiga deixa de valer. Nenhum prazo de jogada muda. Devolve se o lugar pode ser retomado.
+   */
+  #assumirReserva(playerId: string, seat: number): boolean {
+    if (this.state.status !== "playing" || seat < 0 || this.state.seats[seat].connected) return false;
+    const reserva = this.#reservas.get(playerId);
+    if (!reserva) return false;
+    reserva.assumida = true;
+    this.#reservas.delete(playerId);
+    this.#esquecerConexoes(playerId);
+    reserva.espera.reject(new Error("a conta voltou pelo código"));
+    return true;
   }
 
   /** A conexão caiu: o lugar continua da pessoa, e o resto da mesa fica sabendo. */

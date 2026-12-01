@@ -619,3 +619,163 @@ describe("o lugar de quem NÃO abandonou continua dele", () => {
     expect(resumo(ana)).toEqual(["caiu:Beto", "voltou:Beto"]);
   }, 30_000);
 });
+
+// Sem a credencial (outro aparelho, dados apagados, ou uma volta antiga que não diz de que conta é), a porta é o
+// CÓDIGO, e quem prova de quem é o lugar é a conta verificada (01/12/2026).
+describe("VOLTA PELO CÓDIGO com o lugar ainda reservado: só a conta dona, e só com o lugar sem ninguém conectado", () => {
+  it.each([
+    [2, "ausência", (p: Pessoa) => { p.sala.connection.close(FECHAMENTO_POR_AUSENCIA); }],
+    [3, "queda", (p: Pessoa) => { p.sala.connection.close(4_100); }],
+    [4, "ausência", (p: Pessoa) => { p.sala.connection.close(FECHAMENTO_POR_AUSENCIA); }],
+    [4, "queda", (p: Pessoa) => { p.sala.connection.close(4_100); }],
+  ] as const)("com %i pessoas, depois de %s: mesmo lugar, cartas e pontos; estranho e conta conectada são recusados", async (n, tipo, sair) => {
+    const { room, gente, codigo } = await partida(n);
+    const [ana, beto] = gente;
+    const antiga = beto.voce!.recoveryToken;
+    const [antes, v] = [doJogo(room), versao(room)];
+    const cartas = JSON.stringify(motor(room).hand!.hands[1]);
+    // CONECTADO: nem a própria conta toma o lugar
+    await expect(sdk().joinById(codigo, opcoes(beto, 1))).rejects.toMatchObject({ code: CODIGO.JA_ESTA_NA_MESA });
+    expect(room.state.seats[1].connected).toBe(true);
+
+    sair(beto);
+    await ate(() => !room.state.seats[1].connected, 3_000, "fora");
+    await ate(() => ana.noticias.length === 1, AVISO + 2_000, "saída avisada");
+    await expect(sdk().joinById(codigo, opcoes(await conta(), 5))).rejects.toMatchObject({ code: CODIGO.SALA_CHEIA });
+    expect(room.state.seats[1]).toMatchObject({ playerId: beto.sub, bot: false, connected: false, nick: "Beto" });
+
+    const avatar = room.state.seats[1].avatar;
+    ligar(beto, await sdk().joinById(codigo, { ...opcoes(beto, 1), nick: "Outro", avatar: AVATARES[6] }) as SalaSdk);
+    await ate(() => beto.view !== null && room.state.seats[1].connected, 5_000, "de volta pela conta");
+    expect(beto.voce!.seat).toBe(1);
+    expect(room.state.seats[1]).toMatchObject({ playerId: beto.sub, nick: "Beto", avatar, bot: false });
+    expect(JSON.stringify(beto.view!.hand!.hands[1])).toBe(cartas);
+    expect(beto.view!.hand!.hands[0]).toEqual([]);
+    expect([doJogo(room), versao(room)]).toEqual([antes, v]);
+    await ate(() => ana.noticias.length === 2, 3_000, "volta avisada");
+    await pausa(AVISO + 100);
+    expect(resumo(ana)).toEqual([tipo === "queda" ? "caiu:Beto" : "ausente:Beto", "voltou:Beto"]);
+
+    // a credencial ANTIGA não abre mais nada, e a nova conexão não cai por causa dela
+    await expect(sdk().reconnect(antiga)).rejects.toBeTruthy();
+    expect([room.state.seats[1].connected, beto.saiu, room.clients.length]).toEqual([true, null, n]);
+    // a credencial NOVA vale, e a volta pela conta também vale de novo
+    for (let i = 0; i < 2; i++) {
+      beto.sala.connection.close(FECHAMENTO_POR_AUSENCIA);
+      await ate(() => !room.state.seats[1].connected, 3_000, "ausente de novo");
+      if (i === 0) await voltar(beto);
+      else ligar(beto, await sdk().joinById(codigo, opcoes(beto, 1)) as SalaSdk);
+      await ate(() => beto.view !== null && room.state.seats[1].connected, 5_000, "de volta de novo");
+      expect(beto.voce!.seat).toBe(1);
+    }
+    // e quem abandona depois disso continua sem volta
+    await abandonar(beto);
+    await ate(() => room.state.seats[1].bot, 3_000, "bot no lugar");
+    await expect(sdk().joinById(codigo, opcoes(beto, 1))).rejects.toMatchObject({ code: CODIGO.PARTIDA_ABANDONADA });
+  }, 40_000);
+
+  it("sair e voltar pelo código, sem parar e sem confirmar, não adia a própria jogada nem perde o lugar", async () => {
+    configurarTempos({ turno: 4_000, trunfo: 4_000 });
+    const { room, gente, codigo } = await partida(4);
+    const beto = gente[1];
+    expect(motor(room).hand!.turn).toBe(1);
+    const [inicio, v] = [Date.now(), versao(room)];
+    let ciclos = 0;
+    beto.sala.connection.close(4_100);
+    while (versao(room) === v && Date.now() - inicio < 9_000) {
+      await ate(() => !room.state.seats[1].connected, 2_000, "fora");
+      if (ciclos % 2) await semConfirmar((c) => c.joinById(codigo, opcoes(beto, 1)));
+      else {
+        ligar(beto, await sdk().joinById(codigo, opcoes(beto, 1)) as SalaSdk);
+        await ate(() => beto.voce !== null, 2_000, "dentro");
+        beto.sala.connection.close(4_100);
+      }
+      ciclos++;
+    }
+    expect(ciclos).toBeGreaterThanOrEqual(2);
+    expect(versao(room)).toBeGreaterThan(v);
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(3_000);
+    expect(Date.now() - inicio).toBeLessThan(6_000);
+    expect(room.state.seats[1]).toMatchObject({ playerId: beto.sub, bot: false });
+  }, 30_000);
+
+  it("todos fora: dá para voltar pelo código no prazo da sala vazia, e ela ainda fecha no prazo de sempre", async () => {
+    const { room, gente, codigo } = await partida(2);
+    configurarTempos({ salaOrfa: 1_500 });
+    for (const p of gente) p.sala.connection.close(FECHAMENTO_POR_AUSENCIA);
+    await ate(() => room.clients.length === 0, 3_000, "ninguém conectado");
+    await pausa(700);
+    const beto = gente[1];
+    ligar(beto, await sdk().joinById(codigo, opcoes(beto, 1)) as SalaSdk);
+    await ate(() => beto.view !== null && room.state.seats[1].connected, 3_000, "Beto voltou");
+    await pausa(1_800);
+    expect(matchMaker.getLocalRoomById(codigo)).toBe(room);
+    const saida = Date.now();
+    beto.sala.connection.close(FECHAMENTO_POR_AUSENCIA);
+    await ate(() => matchMaker.getLocalRoomById(codigo) === undefined, 5_000, "sala fechada");
+    expect(Date.now() - saida).toBeGreaterThanOrEqual(1_200);
+  }, 30_000);
+
+  it("a ÚNICA reserva da sala vazia é assumida e cai sem confirmar, várias vezes: a sala fica, o lugar também, e ela fecha no prazo", async () => {
+    const { room, gente, codigo } = await partida(2);
+    const [ana, beto] = gente;
+    await abandonar(ana);
+    await ate(() => room.state.seats[0].bot, 3_000, "Ana abandonou");
+    configurarTempos({ salaOrfa: 2_500 });
+    const antes = doJogo(room);
+    beto.sala.connection.close(4_100);
+    await ate(() => room.clients.length === 0 && !room.state.seats[1].connected, 3_000, "ninguém conectado");
+    for (let i = 0; i < 2; i++) {
+      await semConfirmar((c) => c.joinById(codigo, opcoes(beto, 1)));
+      await ate(() => room.clients.length === 0 && !room.state.seats[1].connected, 3_000, "fora de novo");
+      await pausa(1_300); // mais do que o framework espera para desfazer uma sala vazia sem reserva
+      expect(matchMaker.getLocalRoomById(codigo)).toBe(room);
+      expect(room.state.seats[1]).toMatchObject({ playerId: beto.sub, bot: false });
+    }
+    expect(doJogo(room)).toBe(antes);
+    ligar(beto, await sdk().joinById(codigo, opcoes(beto, 1)) as SalaSdk);
+    await ate(() => beto.view !== null && room.state.seats[1].connected, 3_000, "Beto voltou");
+    expect(beto.voce!.seat).toBe(1);
+    const saida = Date.now();
+    beto.sala.connection.close(4_100);
+    await ate(() => matchMaker.getLocalRoomById(codigo) === undefined, 6_000, "sala fechada");
+    expect(Date.now() - saida).toBeGreaterThanOrEqual(2_200);
+  }, 30_000);
+
+  it("no LOBBY nada muda: só quatro entram, e o lugar reservado não é assumido pelo código", async () => {
+    const gente: Pessoa[] = [];
+    for (let i = 0; i < 4; i++) {
+      const p = nova(await conta(), i);
+      gente.push(ligar(p, await (i === 0 ? sdk().create("king", opcoes(p, 0)) : sdk().joinById(gente[0].sala.roomId, opcoes(p, i))) as SalaSdk));
+    }
+    await ate(() => gente.every((p) => p.voce !== null), 5_000, "boas-vindas");
+    const codigo = gente[0].sala.roomId;
+    const room = matchMaker.getLocalRoomById(codigo) as unknown as KingRoom;
+    expect(room.maxClients).toBe(4);
+    await expect(sdk().joinById(codigo, opcoes(await conta(), 5))).rejects.toThrow(/locked/);
+    gente[3].sala.connection.close(4_100);
+    await ate(() => !room.state.seats[3].connected, 3_000, "caiu no lobby");
+    await expect(sdk().joinById(codigo, opcoes(gente[3], 3))).rejects.toThrow(/locked/);
+    await voltar0(gente[3]);
+    expect(gente[3].voce!.seat).toBe(3);
+
+    // com vaga na sala, quem recusa é a própria regra, e a reserva do lobby continua valendo para a credencial
+    const [ana, beto] = [nova(await conta(), 0), nova(await conta(), 1)];
+    ligar(ana, await sdk().create("king", opcoes(ana, 0)) as SalaSdk);
+    const outra = ana.sala.roomId;
+    ligar(beto, await sdk().joinById(outra, opcoes(beto, 1)) as SalaSdk);
+    await ate(() => beto.voce !== null, 5_000, "Beto no lobby");
+    beto.sala.connection.close(4_100);
+    const lobby = matchMaker.getLocalRoomById(outra) as unknown as KingRoom;
+    await ate(() => !lobby.state.seats[1].connected, 3_000, "Beto caiu no lobby");
+    await expect(sdk().joinById(outra, opcoes(beto, 1))).rejects.toMatchObject({ code: CODIGO.JA_ESTA_NA_MESA });
+    await voltar0(beto);
+    expect(beto.voce!.seat).toBe(1);
+  }, 30_000);
+});
+
+/** A volta pela credencial no lobby, em que ainda não há mesa. */
+async function voltar0(p: Pessoa): Promise<void> {
+  ligar(p, await sdk().reconnect(p.voce!.recoveryToken) as SalaSdk);
+  await ate(() => p.voce !== null, 5_000, `${p.nick} de volta ao lobby`);
+}

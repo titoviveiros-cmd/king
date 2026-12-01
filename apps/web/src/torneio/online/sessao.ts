@@ -9,6 +9,7 @@ import type {
 } from "@king/protocol";
 import type { ProvedorDeIdentidade } from "../../auth/identidade.js";
 import { credencialPara, PrazoDaEntradaEsgotado, PRAZO_DA_ENTRADA_MS } from "../../net/clienteKing.js";
+import { idDoToken } from "../../game/donoDosSaves.js";
 import { lerEstadoDoTorneio, type EstadoDoTorneio } from "./estado.js";
 import { provedorDeTeste } from "./provedorDeTeste.js";
 import { provedorConfigurado } from "../../auth/identidade.js";
@@ -23,6 +24,8 @@ export type PedidoDeTorneio =
 
 export interface SessaoDoTorneio {
   readonly codigo: string;
+  /** A conta com que o servidor aceitou esta entrada (a do token enviado). */
+  readonly conta?: string | null;
   estado(): EstadoDoTorneio | null;
   aoMudarEstado(fn: (e: EstadoDoTorneio) => void): void;
   ao<T extends keyof ServidorParaClienteTorneio>(tipo: T, fn: (p: ServidorParaClienteTorneio[T]) => void): void;
@@ -43,11 +46,12 @@ export function provedorDoTorneio(): ProvedorDeIdentidade | null {
   return provedorDeTeste() ?? provedorConfigurado();
 }
 
-export function envolverTorneio(sala: Room): SessaoDoTorneio {
+export function envolverTorneio(sala: Room, conta: string | null = null): SessaoDoTorneio {
   let ultimo = lerEstadoDoTorneio(sala.state);
   sala.onStateChange((s) => { ultimo = lerEstadoDoTorneio(s); });
   return {
     get codigo() { return sala.roomId; },
+    conta,
     estado: () => ultimo,
     aoMudarEstado(fn) { sala.onStateChange((s) => { const e = lerEstadoDoTorneio(s); if (e) fn(e); }); },
     ao(tipo, fn) { sala.onMessage(tipo as string, fn as (p: unknown) => void); },
@@ -71,7 +75,7 @@ export function abridorDeTorneio(url: string, identidade: ProvedorDeIdentidade |
     const sala = pedido.tipo === "criar"
       ? await client.create(SALA_TORNEIO, opcoes)
       : await client.joinById(pedido.codigo, opcoes);
-    return envolverTorneio(sala);
+    return envolverTorneio(sala, accessToken ? idDoToken(accessToken) : null);
   };
 }
 

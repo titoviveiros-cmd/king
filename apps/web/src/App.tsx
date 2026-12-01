@@ -14,7 +14,8 @@ import { RotateGate } from "./ui/RotateGate.js";
 import { useBotaoVoltar } from "./ui/useBotaoVoltar.js";
 import { servidorConfigurado } from "./net/servidor.js";
 import { useSalaParaVoltar } from "./game/useSalaParaVoltar.js";
-import { codigoDaRecuperacao, lerRecuperacaoDaConta } from "./net/recuperacao.js";
+import { codigoDaRecuperacao, lerRecuperacao } from "./net/recuperacao.js";
+import { orientacaoDaVoltaAntiga } from "./net/voltaAntiga.js";
 import { useTorneioParaVoltar } from "./torneio/online/useTorneioParaVoltar.js";
 import { identidadeConfigurada } from "./auth/identidade.js";
 import { torneioOnlineLigado, type AmbienteDoTorneio } from "./torneio/online/disponibilidade.js";
@@ -300,7 +301,8 @@ function ModoLocal({
     indisponivel: servidor.ok ? null : servidor.motivo,
     podeVoltar: salaParaVoltar,
     avatarEscolhido: avatarDosAmigos,
-    salaGuardada: () => { const c = lerRecuperacaoDaConta(); return c && codigoDaRecuperacao(c); },
+    salaGuardada: () => { const c = lerRecuperacao(); return c && codigoDaRecuperacao(c); },
+    avisoAoAbrir: () => orientacaoDaVoltaAntiga(),
     torneioParaVoltar: abreTorneio ? torneioParaVoltar : null,
     onVoltarAoTorneio: abreTorneio && ((codigo, nick, avatar) => abreTorneio(nick, avatar, codigo)),
     onCriar: (nick, avatar) => onIrParaOnline({ tipo: "criar", nick, avatar }),

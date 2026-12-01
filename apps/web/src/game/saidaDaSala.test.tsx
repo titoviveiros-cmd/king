@@ -423,9 +423,14 @@ describe("o botão da Home: só com o que retomar", () => {
     expect(aberto.querySelectorAll(".tn-continuar")).toHaveLength(2);
     expect(home({ ...online({}), preparo: { codigo: "" } }).text).not.toMatch(/Voltar/);
   });
-  it("trocar ou excluir a conta apaga a volta à sala E a do torneio, que guarda o apelido e o avatar", () => {
+  it("excluir a conta apaga as voltas DELA; trocar de conta não apaga a de ninguém (ver voltasPorConta.test.ts)", () => {
     const f = ler("../auth/servicosDaConta.ts");
-    expect(f.match(/esquecerRecuperacao\(\);\s+esquecerUltimoTorneio\(\);/g)).toHaveLength(2);
+    expect(f.match(/apagarSavesDaConta\(dono, \[\.\.\.CHAVES_DOS_JOGOS_SALVOS, \.\.\.CHAVES_DAS_VOLTAS\]\);/g)).toHaveLength(1);
+    expect(f).not.toMatch(/esquecerRecuperacao|esquecerUltimoTorneio/);
+  });
+  it("o painel mostra a orientação da volta antiga só no lugar de avisos, e só quando há uma", () => {
+    expect(ler("../ui/Home.tsx")).toContain("if (!painel) setAviso((atual) => atual ?? online.avisoAoAbrir?.() ?? null);");
+    expect(ler("../App.tsx")).toContain("avisoAoAbrir: () => orientacaoDaVoltaAntiga(),");
   });
 });
 
