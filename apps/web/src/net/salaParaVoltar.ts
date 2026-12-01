@@ -1,4 +1,4 @@
-// A SALA GUARDADA AINDA PODE SER RETOMADA? (30/11/2026) — para o "Voltar para a minha sala" só aparecer
+// A SALA GUARDADA AINDA PODE SER RETOMADA? (30/11/2026) — para o "Voltar à sala" só aparecer
 // quando há para onde voltar. Sem o SDK: a Home usa este módulo sem baixar o cliente Colyseus.
 //
 // QUEM RESPONDE É O SERVIDOR, pela mesma rota da volta (`/matchmake/reconnect`). Ela diz se a credencial

@@ -81,8 +81,7 @@ test("ausência e F5 voltam com o MESMO avatar e sem perguntar; depois de uma pa
     const antes = await meuNaMesa(p).getAttribute("aria-label");
     expect(antes).toBe("Panda");
     const voltar = async () => {
-      await amigos(p);
-      await p.getByRole("button", { name: "Voltar para a minha sala" }).click({ timeout: 10_000 });
+      await p.getByRole("button", { name: "Voltar à sala" }).click({ timeout: 15_000 });
       await expect(p.locator(".mesa")).toBeVisible({ timeout: 20_000 });
       await expect(seletor(p)).toHaveCount(0);
       await expect(meuNaMesa(p)).toHaveAttribute("aria-label", "Panda");

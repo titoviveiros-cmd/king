@@ -1,4 +1,4 @@
-// O "VOLTAR AO TORNEIO" DA HOME (30/11/2026), no painel de amigos. Só lê o registro do torneio online, com as
+// O "VOLTAR AO TORNEIO" DA HOME (30/11/2026; desde 01/12/2026, fora do painel). Só lê o registro do torneio online, com as
 // MESMAS regras do botão da tela do torneio: some no fim do prazo, e quem decide se a volta vale é o servidor.
 // Nada aqui toca na sala, na partida individual nem no mini-torneio contra bots.
 import { useEffect, useState } from "react";

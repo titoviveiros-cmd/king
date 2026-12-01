@@ -128,7 +128,7 @@ export default function ModoOnline({
         <div className="home">
           <div className="kw">KING</div>
           <p className="tg" role="status">
-            {semConexao || g.conexao === "erro" ? "A conexão com a partida terminou. Volte por Jogar com amigos."
+            {semConexao || g.conexao === "erro" ? "A conexão com a partida terminou. Toque em Sair e depois em Voltar à sala."
               : g.conexao === "reconectando" ? "Reconectando à partida…"
               : "Entrando na partida… A mesa aparece na próxima jogada."}
           </p>

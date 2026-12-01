@@ -9,7 +9,8 @@
 // Nível de segurança: credencial *bearer* de MVP. Quem tiver a string, tem o assento. É coerente
 // com o estágio do produto (sala privada entre amigos, código de 4 dígitos) e está registrado
 // como dívida — não como descuido.
-import { CHAVE_RECUPERACAO, CHAVE_RECUPERACAO_CONFERIVEL } from "./constantes.js";
+import { CHAVE_RECUPERACAO, CHAVE_RECUPERACAO_CONFERIVEL, CHAVE_RECUPERACAO_DONO } from "./constantes.js";
+import { donoDaVolta, voltaDestaConta } from "../game/donoDosSaves.js";
 
 /** `localStorage` pode lançar (Safari privado, storage cheio). Nunca derrubar o jogo por isso. */
 function cofre(): Storage | null {
@@ -20,8 +21,11 @@ function cofre(): Storage | null {
   }
 }
 
-export function guardarRecuperacao(token: string): void {
+export function guardarRecuperacao(token: string, dono: string | null = donoDaVolta()): void {
   try {
+    // O dono vai ANTES: a credencial nova nunca fica guardada sem ele.
+    if (dono) cofre()?.setItem(CHAVE_RECUPERACAO_DONO, `${dono} ${token}`);
+    else cofre()?.removeItem(CHAVE_RECUPERACAO_DONO);
     cofre()?.setItem(CHAVE_RECUPERACAO, token);
     cofre()?.setItem(CHAVE_RECUPERACAO_CONFERIVEL, token);
   } catch { /* sem persistência: só perde o retorno automático */ }
@@ -36,8 +40,25 @@ export function lerRecuperacao(): string | null {
   }
 }
 
+/** A conta que guardou a credencial ATUAL. `null` = não anotada (ou a marca é de outra credencial). */
+function donoDaRecuperacao(): string | null {
+  try {
+    const [dono, ...resto] = (cofre()?.getItem(CHAVE_RECUPERACAO_DONO) ?? "").split(" ");
+    return dono && resto.join(" ") === lerRecuperacao() ? dono : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A credencial que a HOME pode oferecer: só a da conta em uso. A de outra conta fica guardada, sem aparecer. */
+export function lerRecuperacaoDaConta(): string | null {
+  const credencial = lerRecuperacao();
+  return credencial !== null && voltaDestaConta(donoDaRecuperacao()) ? credencial : null;
+}
+
 export function esquecerRecuperacao(): void {
   try {
+    cofre()?.removeItem(CHAVE_RECUPERACAO_DONO);
     cofre()?.removeItem(CHAVE_RECUPERACAO);
     cofre()?.removeItem(CHAVE_RECUPERACAO_CONFERIVEL);
   } catch { /* idem */ }
@@ -58,7 +79,7 @@ export function recuperacaoConferivel(): boolean {
  */
 export function trocarRecuperacao(de: string | null, para: string): boolean {
   if (de === null || lerRecuperacao() !== de) return false;
-  guardarRecuperacao(para);
+  guardarRecuperacao(para, donoDaRecuperacao()); // a mesma volta, com a credencial nova: o dono não muda
   return true;
 }
 

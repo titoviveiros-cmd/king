@@ -187,7 +187,7 @@ test("abandonar de vez: duas confirmações, sem volta, e o outro segue até o c
   }
 });
 
-test("VOLTAR AO TORNEIO PELA HOME (30/11/2026): no painel de amigos, com o prazo do servidor; o toque volta direto ao mesmo torneio", async ({ browser }) => {
+test("VOLTAR AO TORNEIO PELA HOME (30/11/2026; desde 01/12/2026, fora do painel): com o prazo do servidor; o toque volta direto ao mesmo torneio", async ({ browser }) => {
   test.skip(test.info().project.name !== "800x360", "comportamento, não geometria");
   test.setTimeout(120_000);
   const a = await pessoa(browser, { width: 800, height: 360 });
@@ -198,8 +198,7 @@ test("VOLTAR AO TORNEIO PELA HOME (30/11/2026): no painel de amigos, com o prazo
     await a.page.getByRole("button", { name: /Ausentar-me/ }).click();
     await expect(a.page.getByRole("button", { name: new RegExp(`Voltar ao torneio ${codigo}`) })).toBeVisible({ timeout: 20_000 });
     await a.page.getByRole("button", { name: /Início/ }).first().click();
-    await a.page.getByRole("button", { name: "Jogar com amigos" }).click();
-    const volta = a.page.locator(".hm-online").getByRole("button", { name: new RegExp(`Voltar ao torneio ${codigo}: prazo de [0-4]:\\d\\d, contado pelo servidor`) });
+    const volta = a.page.locator(".home .row").getByRole("button", { name: new RegExp(`Voltar ao torneio ${codigo}: prazo de [0-4]:\\d\\d, contado pelo servidor`) });
     await expect(volta).toBeVisible();
     await foto(a.page, "home-voltar-ao-torneio-800x360");
     await volta.click();

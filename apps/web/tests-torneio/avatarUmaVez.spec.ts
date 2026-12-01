@@ -92,8 +92,7 @@ for (const formato of [/Criar Mini-torneio online: 16/, /Criar Copa Completa onl
       await p.getByRole("button", { name: /Início/ }).first().click();
       for (const recarregar of [false, true]) {
         if (recarregar) await p.reload();
-        await p.getByRole("button", { name: "Jogar com amigos" }).click({ timeout: 15_000 });
-        await p.locator(".hm-online").getByRole("button", { name: /Voltar ao torneio/ }).click();
+        await p.locator(".home .row").getByRole("button", { name: /Voltar ao torneio/ }).click({ timeout: 15_000 });
         await expect(seletor(p)).toHaveCount(0);
         // a mesa, ou a chave se a partida dela já acabou: nas duas, o avatar é o mesmo
         await expect(meuNaMesa(p).or(p.locator(".tn-eu .tn-av").first()).first()).toHaveAttribute("aria-label", "Tucano", { timeout: 25_000 });

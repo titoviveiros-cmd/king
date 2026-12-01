@@ -80,7 +80,7 @@ export interface AutoAcaoRecebida extends AcaoAutomatica {
 
 /**
  * `guardarRecuperacao: false` — a MESA DO TORNEIO ONLINE: a volta a ela é pela conta (o torneio
- * reabre a mesa certa), e a credencial dela não pode ocupar o "Voltar para a minha sala" da Home,
+ * reabre a mesa certa), e a credencial dela não pode ocupar o "Voltar à sala" da Home,
  * que é da sala privada.
  */
 export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecuperacao?: boolean } = {}) {

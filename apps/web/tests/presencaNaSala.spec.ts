@@ -22,8 +22,7 @@ const abandonar = async (p: Page) => {
   await dialogo(p).getByRole("button", { name: "Sim, abandonar de vez" }).click();
 };
 const voltar = async (p: Page) => {
-  await p.getByRole("button", { name: "Jogar com amigos" }).click();
-  await p.getByRole("button", { name: "Voltar para a minha sala" }).click({ timeout: 10_000 });
+  await p.getByRole("button", { name: "Voltar à sala" }).click({ timeout: 15_000 });
   await expect(p.locator(".mesa")).toBeVisible({ timeout: 20_000 });
 };
 
@@ -110,7 +109,7 @@ test("ausência, volta, queda e abandono: cada um pelo nome, sem cobrir a jogada
     // quem abandonou: sem volta pela Home, e o código não abre a partida
     await raiza.getByRole("button", { name: "Jogar com amigos" }).click();
     await raiza.waitForTimeout(1_500);
-    await expect(raiza.getByRole("button", { name: "Voltar para a minha sala" })).toHaveCount(0);
+    await expect(raiza.getByRole("button", { name: "Voltar à sala" })).toHaveCount(0);
     await raiza.locator(".hm-online input").last().fill(codigo);
     await raiza.getByRole("button", { name: "Entrar na sala" }).click();
     if (await raiza.locator(".hm-avdialogo").count()) await raiza.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();

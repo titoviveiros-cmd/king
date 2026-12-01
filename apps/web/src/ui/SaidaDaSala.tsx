@@ -16,7 +16,7 @@ export const MINUTOS_DA_SALA_VAZIA = 2;
 export const PORCENTAGEM_PARA_XP = 60;
 
 export const EXPLICACAO_DA_SAIDA_DA_SALA =
-  "Ausentar-me: o servidor joga por você, e o seu lugar fica guardado até o fim da partida. Para voltar, use Jogar com amigos. "
+  "Ausentar-me: o servidor joga por você, e o seu lugar fica guardado até o fim da partida. Para voltar, use Voltar à sala na tela inicial. "
   + `Se ninguém ficar conectado, a sala fecha em ${MINUTOS_DA_SALA_VAZIA} minutos. Abandonar: um bot fica com o seu lugar, sem volta. `
   + `Para ganhar XP, esteja na mesa no fim e jogue pelo menos ${PORCENTAGEM_PARA_XP}% das suas cartas.`;
 

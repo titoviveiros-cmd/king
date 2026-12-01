@@ -13,10 +13,15 @@
 .home .hm-modalidade{display:flex;flex-direction:column;align-items:center;gap:14px;}
 /* O jogo salvo SEM CONTA: tracejado, porque ainda não é de ninguém (e recuperar pede confirmação). */
 .home .tn-continuar.hm-recuperar{border-style:dashed;}
+/* AS VOLTAS ONLINE (01/12/2026): até duas, uma embaixo da outra. */
+.home .hm-voltas{display:flex;flex-direction:column;align-items:center;gap:8px;}
 .home .hm-utilidades{display:contents;}
 .home .row.hm-com-salvos{align-items:flex-start;row-gap:12px;}
 .home .row.hm-com-salvos .hm-modalidade{align-self:stretch;justify-content:space-between;}
 .home .row.hm-com-salvos .hm-utilidades{display:flex;gap:10px;align-items:center;}
+/* Com as duas voltas online, as outras colunas da MESMA linha guardam o espaço da segunda (36px + 8px): a
+   primeira volta de cada modalidade fica logo embaixo do botão dela, e todas na mesma altura. */
+@media (min-width:660px){.home .row.hm-duas-voltas .hm-modalidade>.tn-continuar{margin-bottom:44px;}}
 .tn-continuar:focus-visible,.tn-voltar:focus-visible,.tn-formato:focus-visible{outline:2px solid var(--gold);outline-offset:3px;}
 
 /* Aviso DISCRETO do prazo: o torneio salvo expirou (mais de 3 min sem ninguém). Texto pequeno, sem cor de alerta. */

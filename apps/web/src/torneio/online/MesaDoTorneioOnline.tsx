@@ -3,7 +3,7 @@
 //
 // Diferenças em relação à sala privada, todas de apresentação:
 //   • não há lobby da sala: enquanto os humanos da mesa chegam, aparece "aguardando a mesa";
-//   • a credencial desta mesa NÃO vai para o "Voltar para a minha sala" da Home (a volta é pelo
+//   • a credencial desta mesa NÃO vai para o "Voltar à sala" da Home (a volta é pelo
 //     torneio, com a conta);
 //   • "Início" e o fim da partida levam de volta à CHAVE, e não à Home;
 //   • o "🏆 Chave" do topo CONSULTA a chave sem sair: só repassa o toque a quem a desenha

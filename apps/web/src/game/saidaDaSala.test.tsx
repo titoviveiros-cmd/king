@@ -406,17 +406,21 @@ describe("o botão da Home: só com o que retomar", () => {
     esquecerUltimoTorneio();
     expect(lerRecuperacao()).toBe("0315:t");
   });
-  it("as duas voltas ficam DENTRO de Jogar com amigos, a da sala primeiro, e fora dele não aparece nenhuma", () => {
+  it("as duas voltas ficam EMBAIXO de Jogar com amigos, a da sala primeiro, e o painel não repete nenhuma", () => {
     desfazer(); desfazer = () => {};
     const online = (o: Partial<OnlineDaHome>): OnlineDaHome => ({
       indisponivel: null, podeVoltar: false, onCriar: () => {}, onEntrar: () => {}, onVoltar: () => {}, ...o,
     });
     const home = (o: OnlineDaHome) => parse(renderToStaticMarkup(<Home onStart={() => {}} onOpenAudio={() => {}} online={o} />));
     const com = online({ podeVoltar: true, onVoltarAoTorneio: () => {}, torneioParaVoltar: { codigo: "123456", prazo: "4:59", quem: null } });
-    expect(home(com).text).not.toMatch(/Voltar/);
-    const aberto = home({ ...com, preparo: { codigo: "" } }).querySelector(".hm-online")!;
-    expect(aberto.querySelectorAll("button").map((b) => b.text.trim()).filter((x) => x.startsWith("↩")))
-      .toEqual(["↩ Voltar para a minha sala", "↩ Voltar ao torneio · 4:59"]);
+    const coluna = (o: OnlineDaHome) => home(o).querySelectorAll(".row .hm-modalidade").at(-1)!.querySelectorAll("button").map((b) => b.text.trim());
+    expect(coluna(com)).toEqual(["Jogar com amigos", "↩ Voltar à sala", "↩ Voltar ao torneio · 4:59"]);
+    expect(coluna({ ...com, torneioParaVoltar: null })).toEqual(["Jogar com amigos", "↩ Voltar à sala"]);
+    expect(coluna({ ...com, podeVoltar: false })).toEqual(["Jogar com amigos", "↩ Voltar ao torneio · 4:59"]);
+    expect(coluna({ ...com, indisponivel: "fora do ar" }), "sem servidor, não há para onde voltar").toEqual(["Jogar com amigos"]);
+    const aberto = home({ ...com, preparo: { codigo: "" } });
+    expect(aberto.querySelector(".hm-online")!.text).not.toMatch(/Voltar/);
+    expect(aberto.querySelectorAll(".tn-continuar")).toHaveLength(2);
     expect(home({ ...online({}), preparo: { codigo: "" } }).text).not.toMatch(/Voltar/);
   });
   it("trocar ou excluir a conta apaga a volta à sala E a do torneio, que guarda o apelido e o avatar", () => {

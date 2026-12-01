@@ -3,6 +3,8 @@
 // Separado de `sessao.ts` (30/11/2026) para a Home mostrar "Voltar ao torneio" sem baixar o cliente de rede.
 // Nada mudou nas regras: só o lugar do código. `sessao.ts` continua exportando tudo daqui.
 
+import { donoDaVolta, voltaDestaConta } from "../../game/donoDosSaves.js";
+
 const CHAVE_DO_ULTIMO = "king:torneio-online";
 
 /**
@@ -30,6 +32,8 @@ interface RegistroDoUltimo {
    * volta pela Home reinscreve a pessoa com o que ela escolheu. Registro antigo não tem.
    */
   quem?: IdentidadeNoTorneio | null;
+  /** A conta que entrou (01/12/2026): outra conta neste aparelho não vê esta volta. Registro antigo não tem. */
+  dono?: string | null;
 }
 
 export interface IdentidadeNoTorneio { nick: string; avatar: string }
@@ -49,6 +53,7 @@ function lerRegistro(): RegistroDoUltimo | null {
       codigo: v.codigo, vistoEm: Number.isSafeInteger(v.vistoEm) ? (v.vistoEm as number) : null,
       prazoAte: Number.isSafeInteger(prazoAte) ? (prazoAte as number) : null,
       quem: lerQuem((v as { quem?: unknown }).quem),
+      dono: typeof (v as { dono?: unknown }).dono === "string" ? (v as { dono: string }).dono : null,
     };
   } catch { return null; }
 }
@@ -65,10 +70,10 @@ export function registroValido(r: RegistroDoUltimo | null, agora: number): boole
   return passou < PRAZO_DE_VOLTA_MS && passou > -TOLERANCIA_DO_RELOGIO_MS;
 }
 
-/** O código do último torneio online — para o "Voltar ao torneio" — só se ainda dentro do prazo. */
+/** O código do último torneio online — para o "Voltar ao torneio" — só dentro do prazo e da conta em uso. */
 export function lerUltimoTorneio(agora = Date.now()): string | null {
   const r = lerRegistro();
-  return registroValido(r, agora) ? r!.codigo : null;
+  return registroValido(r, agora) && voltaDestaConta(r!.dono ?? null) ? r!.codigo : null;
 }
 /** O código guardado, dentro ou fora do prazo (para conferir se uma recusa é DELE). */
 export function codigoGuardado(): string | null {
@@ -81,14 +86,14 @@ export function ultimoTorneioExpirado(agora = Date.now()): string | null {
 }
 export function guardarUltimoTorneio(codigo: string, agora = Date.now(), prazoAte: number | null = null): void {
   const antes = lerRegistro();
-  const quem = antes?.codigo === codigo ? antes.quem : null; // do mesmo torneio: a identidade fica
-  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ codigo, vistoEm: agora, prazoAte, ...(quem ? { quem } : {}) })); } catch { /* sem storage: segue */ }
+  const { quem, dono } = antes?.codigo === codigo ? antes : { quem: null, dono: null }; // do mesmo torneio: a identidade fica
+  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ codigo, vistoEm: agora, prazoAte, ...(quem ? { quem } : {}), ...(dono ? { dono } : {}) })); } catch { /* sem storage: segue */ }
 }
-/** Anota com que apelido e avatar a pessoa entrou NESTE torneio. */
+/** Anota com que apelido, avatar e conta a pessoa entrou NESTE torneio. */
 export function guardarQuemNoTorneio(codigo: string, quem: IdentidadeNoTorneio): void {
   const r = lerRegistro();
   if (r?.codigo !== codigo || !lerQuem(quem)) return;
-  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ ...r, quem: lerQuem(quem) })); } catch { /* idem */ }
+  try { localStorage.setItem(CHAVE_DO_ULTIMO, JSON.stringify({ ...r, quem: lerQuem(quem), dono: donoDaVolta() })); } catch { /* idem */ }
 }
 /** Com que apelido e avatar a pessoa entrou no torneio guardado, se ele for este. */
 export function quemNoTorneio(codigo: string): IdentidadeNoTorneio | null {

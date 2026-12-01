@@ -12,3 +12,5 @@ export const CHAVE_RECUPERACAO = "king:recovery";
 
 /** Cópia da credencial gravada SÓ pelas versões que seguram a trava da sala (ver `recuperacaoConferivel`). */
 export const CHAVE_RECUPERACAO_CONFERIVEL = "king:recovery:conferivel";
+/** A conta que guardou a credencial: `<id> <credencial>`. Só vale para a credencial escrita ali. */
+export const CHAVE_RECUPERACAO_DONO = "king:recovery:dono";

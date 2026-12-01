@@ -14,7 +14,7 @@ test.beforeEach(({}, ti) => { test.skip(ti.project.name !== "667x375", "comporta
 
 const dialogo = (p: Page) => p.getByRole("alertdialog").filter({ hasText: "partida" });
 const sair = (p: Page) => p.getByRole("button", { name: "Sair", exact: true }).first();
-const voltarBtn = (p: Page) => p.getByRole("button", { name: "Voltar para a minha sala" });
+const voltarBtn = (p: Page) => p.locator(".home .row").getByRole("button", { name: "Voltar à sala" });
 const credencial = (p: Page) => p.evaluate(() => localStorage.getItem("king:recovery"));
 /** As cartas da própria mão, na ordem da tela. */
 const mao = (p: Page) => p.locator(".hand .card").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? e.textContent ?? ""));
@@ -72,8 +72,8 @@ test("AUSENTAR e VOLTAR: mesmo lugar e mesmas cartas; o outro segue; recarregar 
       expect(antes.length).toBeGreaterThan(0);
       await sair(p).click();
       await dialogo(p).getByRole("button", { name: "Ausentar-me temporariamente" }).click();
-      await abrirAmigos(p);
-      await expect(voltarBtn(p)).toBeVisible({ timeout: 5_000 });
+      await expect(voltarBtn(p), "direto na Home").toBeVisible({ timeout: 15_000 });
+      await expect(p.locator(".hm-online")).toHaveCount(0);
       await expect(outro.locator(".mesa"), "o outro continua na mesa").toBeVisible();
       await voltarBtn(p).click();
       await expect(p.locator(".mesa")).toBeVisible({ timeout: 20_000 });
@@ -86,8 +86,7 @@ test("AUSENTAR e VOLTAR: mesmo lugar e mesmas cartas; o outro segue; recarregar 
     // INTERRUPÇÃO INVOLUNTÁRIA: recarregar cai na Home, e a volta continua lá
     const antes = await mao(convidado);
     await convidado.reload();
-    await abrirAmigos(convidado);
-    await voltarBtn(convidado).click({ timeout: 10_000 });
+    await voltarBtn(convidado).click({ timeout: 15_000 });
     await expect(convidado.locator(".mesa")).toBeVisible({ timeout: 20_000 });
     for (const c of await mao(convidado)) expect(antes).toContain(c);
   } finally { await fechar(); }
@@ -168,7 +167,7 @@ test("TROCAR DE SALA com um lugar guardado pergunta antes; cancelar não perde a
     const antes = await credencial(p);
     const pergunta = p.getByRole("alertdialog").filter({ hasText: "outra sala" });
     await p.getByRole("button", { name: "Criar uma sala" }).click();
-    await expect(pergunta.getByRole("button")).toHaveText(["Voltar para a minha sala", "Cancelar", "Ir para outra sala"]);
+    await expect(pergunta.getByRole("button")).toHaveText(["Voltar à sala", "Cancelar", "Ir para outra sala"]);
     await pergunta.getByRole("button", { name: "Cancelar" }).click();
     await expect(p.locator(".hm-avdialogo")).toHaveCount(0);
     expect(await credencial(p)).toBe(antes);

@@ -72,6 +72,19 @@ export function donoDosSaves(local: Armazenamento | null = localDoAparelho()): s
   }
 }
 
+/** A conta a anotar numa VOLTA ONLINE (sala ou torneio). Sem conta conhecida, nada é anotado. */
+export function donoDaVolta(): string | null {
+  const dono = donoDosSaves();
+  return dono === CONTA_DESCONHECIDA ? null : dono;
+}
+
+/**
+ * Esta volta online pode ser mostrada à conta em uso? (01/12/2026: as voltas ficam na Home.) A de outra conta
+ * é só ESCONDIDA, nunca apagada. Sem conta anotada (versão anterior, ou jogo sem contas), vale como antes:
+ * esconder faria alguém perder uma volta boa.
+ */
+export const voltaDestaConta = (anotada: string | null): boolean => anotada === null || anotada === donoDosSaves();
+
 /**
  * O armazenamento visto pela conta `dono`. Quem joga o captura UMA vez, no começo: se a conta mudar no
  * meio, a partida em curso continua sendo gravada para quem a começou.

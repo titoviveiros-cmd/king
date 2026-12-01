@@ -82,7 +82,7 @@ export interface OnlineDaHome {
   onEntrar: (codigo: string, nick: string, avatar: Avatar) => void;
   onVoltar: () => void;
   /**
-   * VOLTAR AO TORNEIO ONLINE (30/11/2026), no painel de amigos, ao lado da volta à sala. Só com um torneio
+   * VOLTAR AO TORNEIO ONLINE (01/12/2026), na Home, embaixo da volta à sala. Só com um torneio
    * que ainda dá para retomar; `prazo` é o que o SERVIDOR disse ("m:ss"), se disse. Referência própria, sem
    * relação com a da sala nem com os jogos salvos neste aparelho.
    */
@@ -313,7 +313,11 @@ export function Home({
   const textos = substituindo && SUBSTITUIR[substituindo === "individual" && individual?.resultado ? "resultado" : substituindo];
   // Sem conta → só com a vaga livre na mesma modalidade: recuperar nunca substitui.
   const recuperavel = { individual: salvo.individual ? null : semConta?.individual, torneio: salvo.torneio ? null : semConta?.torneio };
-  const temEmbaixo = !!(salvo.individual || salvo.torneio || recuperavel.individual || recuperavel.torneio);
+  // AS VOLTAS ONLINE (01/12/2026): embaixo de "Jogar com amigos", sem abrir o painel. Podem aparecer as duas.
+  const comAmigos = online && !online.indisponivel ? online : null;
+  const voltaASala = !!comAmigos?.podeVoltar;
+  const voltaAoTorneio = comAmigos?.onVoltarAoTorneio ? comAmigos.torneioParaVoltar : null;
+  const temEmbaixo = !!(salvo.individual || salvo.torneio || recuperavel.individual || recuperavel.torneio || voltaASala || voltaAoTorneio);
   const botaoDeRecuperar = (m: Modalidade) => recuperavel[m] && (
     <button className="tn-continuar hm-recuperar" onClick={() => { sfxTap(); setRecuperando({ m }); }}>
       {m === "individual" ? "Recuperar partida" : "Recuperar mini-torneio"}
@@ -327,8 +331,8 @@ export function Home({
       <div className="tg">Fuja do <b>King</b>. Domine a mesa.</div>
       {/* POR MODALIDADE (29/11/2026): individual, mini-torneio, amigos. O "↩ Continuar" fica EMBAIXO do
           "Jogar" da mesma modalidade, só de contorno (o cheio começa, o contornado continua), e só
-          aparece com um jogo salvo válido e não concluído. A volta à sala online segue no painel. */}
-      <div className={`row${temEmbaixo ? " hm-com-salvos" : ""}`}>
+          aparece com um jogo salvo válido e não concluído. As voltas online seguem o mesmo padrão. */}
+      <div className={`row${temEmbaixo ? " hm-com-salvos" : ""}${voltaASala && voltaAoTorneio ? " hm-duas-voltas" : ""}`}>
         <div className="hm-modalidade">
           <button className="btn gold" autoFocus onClick={() => { sfxTap(); jogar("individual"); }}>
             ▶ Jogar agora
@@ -355,9 +359,29 @@ export function Home({
           </div>
         )}
         {online && (
-          <button className="btn violet" onClick={() => { sfxTap(); setPainel((v) => !v); }}>
-            Jogar com amigos
-          </button>
+          <div className="hm-modalidade">
+            <button className="btn violet" onClick={() => { sfxTap(); setPainel((v) => !v); }}>
+              Jogar com amigos
+            </button>
+            {(voltaASala || voltaAoTorneio) && (
+              <div className="hm-voltas">
+                {voltaASala && (
+                  <button className="tn-continuar" onClick={() => { sfxTap(); online.onVoltar(); }}>
+                    ↩ Voltar à sala
+                  </button>
+                )}
+                {voltaAoTorneio && (
+                  <button
+                    className="tn-continuar"
+                    aria-label={`Voltar ao torneio ${voltaAoTorneio.codigo}${voltaAoTorneio.prazo ? `: prazo de ${voltaAoTorneio.prazo}, contado pelo servidor` : ""}`}
+                    onClick={() => { sfxTap(); voltarAoTorneio(); }}
+                  >
+                    ↩ Voltar ao torneio{voltaAoTorneio.prazo ? ` · ${voltaAoTorneio.prazo}` : ""}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         )}
         <div className="hm-utilidades">
         <FullscreenButton />
@@ -440,20 +464,6 @@ export function Home({
             {/* A REGRA DOS 2 HUMANOS, em destaque (27/11/2026): vale para as DUAS modalidades com
                 amigos — a partida online e o mini-torneio online — e por isso fica no topo do painel. */}
             <RegraDosHumanos className="hm-regra" detalhe={DETALHE_DOS_AMIGOS} />
-            {online.podeVoltar && (
-              <button className="btn gold wide" onClick={() => { sfxTap(); online.onVoltar(); }}>
-                ↩ Voltar para a minha sala
-              </button>
-            )}
-            {online.torneioParaVoltar && online.onVoltarAoTorneio && (
-              <button
-                className="btn gold wide hm-voltar-torneio"
-                aria-label={`Voltar ao torneio ${online.torneioParaVoltar.codigo}${online.torneioParaVoltar.prazo ? `: prazo de ${online.torneioParaVoltar.prazo}, contado pelo servidor` : ""}`}
-                onClick={() => { sfxTap(); voltarAoTorneio(); }}
-              >
-                ↩ Voltar ao torneio{online.torneioParaVoltar.prazo ? ` · ${online.torneioParaVoltar.prazo}` : ""}
-              </button>
-            )}
             {/* Formulário de verdade: o Enter no apelido ou no código entra na sala, e só com o código completo. */}
             <form className="form-do-codigo" onSubmit={(ev) => {
               ev.preventDefault();
@@ -501,7 +511,7 @@ export function Home({
             </button>
             </form>
             {/* C2 — MINI-TORNEIO ONLINE (16 ou 32, com amigos). Separado da partida online e do
-                mini-torneio contra bots: criar, código, entrar e "Voltar ao torneio" ficam na tela
+                mini-torneio contra bots: criar, código e entrar ficam na tela
                 própria dele, com a sessão própria (`king:torneio-online`), sem tocar no save solo. */}
             {online.onTorneioOnline && (
               <>
@@ -525,7 +535,7 @@ export function Home({
           texto="Se você for para outra sala, o botão de voltar para a atual some. Se a partida continuar, o servidor segue jogando por você."
           onCancelar={() => setTrocandoDeSala(null)}
           opcoes={[
-            { rotulo: "Voltar para a minha sala", tom: "gold", onClick: () => { setTrocandoDeSala(null); online.onVoltar(); } },
+            { rotulo: "Voltar à sala", tom: "gold", onClick: () => { setTrocandoDeSala(null); online.onVoltar(); } },
             { rotulo: "Cancelar", tom: "violet", onClick: () => setTrocandoDeSala(null) },
             { rotulo: "Ir para outra sala", tom: "ghost", onClick: () => { const ir = trocandoDeSala; setTrocandoDeSala(null); ir(); } },
           ]}

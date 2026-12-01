@@ -127,7 +127,7 @@ test("entrada e lobby do mini-torneio online: a regra grande; com 1 humano, 'Ini
 
 // A sala da partida online (C1) é medida em tests/regraDosHumanos.spec.ts, no servidor da suíte principal.
 
-test("ENCERRAR o mini-torneio individual não toca no torneio online: a volta continua em 'Jogar com amigos'", async ({ page }) => {
+test("ENCERRAR o mini-torneio individual não toca no torneio online: a volta continua embaixo de 'Jogar com amigos'", async ({ page }) => {
   await preparar(page, { solo: true, online: true });
   await page.goto("/");
   const online = await page.evaluate(() => localStorage.getItem("king:torneio-online"));
@@ -138,8 +138,8 @@ test("ENCERRAR o mini-torneio individual não toca no torneio online: a volta co
   await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: /Continuar mini-torneio/ })).toHaveCount(0);
   expect(await page.evaluate(() => [localStorage.getItem("king:torneio"), localStorage.getItem("king:torneio-online")])).toEqual([null, online]);
+  await expect(page.locator(".home .row").getByRole("button", { name: /Voltar ao torneio 123456/ })).toBeVisible();
   await page.getByRole("button", { name: "Jogar com amigos" }).click();
-  await expect(page.locator(".hm-online").getByRole("button", { name: /Voltar ao torneio 123456/ })).toBeVisible();
   await expect(page.locator(".hm-online").getByRole("button", { name: /🏆 Mini-torneio online/ })).toBeVisible();
 });
 
@@ -150,12 +150,12 @@ test("as duas sessões convivem: 'Continuar mini-torneio' é do individual, 'Vol
   const continuarSolo = page.getByRole("button", { name: /Continuar mini-torneio/ });
   await expect(continuarSolo).toBeVisible();
   await expect(page.locator(".hm-online")).toHaveCount(0);
-  // C2: o "voltar" do online fica DENTRO do painel de amigos (30/11/2026) e na entrada do torneio online —
-  // nunca fora dele — e não mexe no save individual nem na referência da sala
-  await expect(page.getByRole("button", { name: /Voltar ao torneio/ })).toHaveCount(0);
+  // C2: o "voltar" do online fica na HOME, embaixo de "Jogar com amigos" (01/12/2026), e na entrada do torneio
+  // online, nunca no painel — e não mexe no save individual nem na referência da sala
+  await expect(page.locator(".home .row").getByRole("button", { name: /Voltar ao torneio 123456/ })).toBeVisible();
   await page.getByRole("button", { name: "Jogar com amigos" }).click();
-  await expect(page.locator(".hm-online").getByRole("button", { name: /Voltar ao torneio 123456/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Voltar para a minha sala" })).toHaveCount(0);
+  await expect(page.locator(".hm-online").getByRole("button", { name: /Voltar/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Voltar à sala" })).toHaveCount(0);
   await page.locator(".hm-online input").first().fill("Ana");
   await page.getByRole("button", { name: /🏆 Mini-torneio online/ }).click();
   await page.locator('.hm-avdialogo .hm-av[aria-label="Coruja"]').click();
