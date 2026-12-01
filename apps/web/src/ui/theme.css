@@ -1642,7 +1642,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   font-size:max(15px,calc(var(--ui)*1.02));letter-spacing:.01em;}
 .regra-humanos span{font-size:max(12.5px,calc(var(--ui)*.8));color:var(--ink);}
 /* Os títulos das duas modalidades com amigos (C1 partida online · C2 mini-torneio online). */
-.hm-modo{margin:.2em 0 0;align-self:flex-start;font-family:var(--disp);font-weight:800;letter-spacing:.06em;
+.hm-modo{margin:.2em 0 0;align-self:center;font-family:var(--disp);font-weight:800;letter-spacing:.06em;
   text-transform:uppercase;font-size:max(11.5px,calc(var(--ui)*.72));color:var(--gold);}
 /* Celular DEITADO e baixo (até 400 px de altura), sobretudo com convite: a Home compacta precisa da
    fileira de ações e do "Entrar" na tela. Cede o TEXTO AUXILIAR (o detalhe da regra e o "ou"

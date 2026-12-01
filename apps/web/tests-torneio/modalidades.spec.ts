@@ -89,6 +89,15 @@ for (const tela of [...TELAS, ...EM_PE]) {
     expect(m!.px, "a regra em ≥ 15 px").toBeGreaterThanOrEqual(15);
     expect(m!.peso, "em negrito").toBeGreaterThanOrEqual(700);
     expect(m!.cor, "dourada (não o cinza apagado de antes)").toBe("rgb(244, 197, 66)");
+    // os dois títulos dourados no mesmo eixo do bloco logo abaixo de cada um (30/11/2026)
+    const desvios = await painel.locator(".hm-modo").evaluateAll((els) => els.map((e) => {
+      const texto = document.createRange();
+      texto.selectNodeContents(e);
+      const [t, b] = [texto.getBoundingClientRect(), e.nextElementSibling!.getBoundingClientRect()];
+      return Math.abs(t.left + t.width / 2 - (b.left + b.width / 2));
+    }));
+    expect(desvios).toHaveLength(2);
+    for (const d of desvios) expect(d, "título fora do centro").toBeLessThanOrEqual(1);
     await foto(page, `home-amigos-${tela.width}x${tela.height}`);
   });
 }
