@@ -8,7 +8,7 @@
 // torneio tem a própria chave como placar. E não há XP — XP só existe no multiplayer, creditado
 // pelo servidor, e esta partida nunca sai do aparelho.
 //
-// O REGISTRO DE JOGADAS (a retomada exata, e o ponto de onde os bots concluem quando a pessoa SAI)
+// O REGISTRO DE JOGADAS (a retomada exata, depois de pausar ou de uma interrupção)
 // mora em `game/partidaComRegistro.ts`, comum à partida individual desde 29/11/2026.
 // Refazer a partida é criar a mesma mesa e reaplicar as ações pelo motor, que recusa jogada ilegal.
 import { buildBotView, chooseNormalCard, chooseNormalTrump, type Seat } from "@king/engine";
@@ -53,6 +53,9 @@ export class PartidaDoTorneio extends PartidaComRegistro {
   }
 
   /**
+   * Desde 01/12/2026 nenhuma tela chama isto: quem sai pausa ou encerra. Fica para os testes, que montam
+   * com ele os saves da regra anterior, ainda lidos.
+   *
    * OS BOTS CONCLUEM A PARTIDA a partir do estado em que ela está — inclusive no assento de quem saiu,
    * que passa a jogar com o Bot Normal (o mesmo `chooseNormalCard`/`chooseNormalTrump` das mesas de
    * bots e dos adversários). Regras oficiais, motor oficial; cada jogada entra no registro, e o

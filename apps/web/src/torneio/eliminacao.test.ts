@@ -6,8 +6,7 @@
  * o torneio acabou para ele: sem botão, sem mesa, a referência de retomada sai e a Home mostra UMA vez
  * o resultado (fase e posição, lidos do torneio). Quem ainda está classificado continua normalmente.
  *
- * As sementes abaixo levam o humano (jogando como o Bot Normal, mão 10 de QA — o mesmo caminho da
- * saída voluntária) a cair na fase indicada. Achadas por busca (BUSCAR_ELIMINACAO=1) e conferidas aqui.
+ * As sementes abaixo levam o humano (jogando como o Bot Normal, mão 10 de QA) a cair na fase indicada. Achadas por busca (BUSCAR_ELIMINACAO=1) e conferidas aqui.
  */
 import { describe, it, expect } from "vitest";
 import { writeFileSync } from "node:fs";
@@ -17,9 +16,11 @@ import {
   avancarFase, campeao, criarTorneio, faseDaEliminacao, nomesDaMesa, registrarResultado, situacao, type Torneio,
 } from "./orquestrador.js";
 import { gravarTorneio, haTorneioParaContinuar, lerTorneio, CHAVE_DO_TORNEIO, type Armazenamento } from "./persistencia.js";
-import { concluirNaSaida, encerrarTorneioEliminado, prepararRetomada, avisoDeEliminacao } from "./retomada.js";
+import { encerrarTorneioEliminado, prepararRetomada, avisoDeEliminacao } from "./retomada.js";
 import type { FormatoId } from "./formatos.js";
 
+/** A conclusão pelos bots da regra anterior a 01/12/2026: monta os estados e os saves que ela deixou. */
+const concluirNaSaida = (t: Torneio, p: PartidaDoTorneio): Torneio => registrarResultado(t, p.mesaId, p.concluirComBots());
 function memoria(): Armazenamento {
   const d = new Map<string, string>();
   return { getItem: (k) => d.get(k) ?? null, setItem: (k, v) => { d.set(k, v); }, removeItem: (k) => { d.delete(k); } };
@@ -36,7 +37,7 @@ function ateAVezDoHumano(t0: Torneio): Torneio {
     else return t;
   }
 }
-/** Joga (pela saída voluntária: os bots concluem) até o humano cair ou o torneio acabar. */
+/** Joga (no Bot Normal) até o humano cair ou o torneio acabar. */
 function ateCairOuAcabar(t0: Torneio): Torneio {
   let t = ateAVezDoHumano(t0);
   for (let i = 0; i < 6; i++) {

@@ -202,9 +202,11 @@ describe("a consulta não mexe no torneio (na fonte)", () => {
   });
 
   it("a Mesa é o 1º filho fixo do fragmento: abrir e fechar não a recria", () => {
-    const ramo = modo.match(/return \(\s*<>\s*<Mesa\s[\s\S]*?<\/>\s*\);/);
+    const ramo = modo.match(/return comSaida\(\s*<>\s*<Mesa\s[\s\S]*?<\/>,\s*\);/);
     expect(ramo, "a Mesa deixou de ser o 1º filho fixo do fragmento").not.toBeNull();
     expect(ramo![0]).toMatch(/\{consultaAberta && torneio && \(\s*<ConsultaDaChave torneio=\{torneio\} atual=\{partida\.mesaId\} onFechar=\{fecharConsulta\} \/>/);
+    // a pergunta da saída vem DEPOIS da tela, numa posição própria: abrir e fechar também não recria a Mesa
+    expect(modo).toMatch(/<>\s*\{conteudo\}\s*\{saidaAberta && <ConfirmarSaida /);
   });
 
   it("Escape fecha e o teclado não chega à Mesa por baixo", () => {
@@ -220,8 +222,9 @@ describe("a consulta não mexe no torneio (na fonte)", () => {
   });
 
   it("consultar a chave NÃO é sair (27/11/2026): o painel não conclui a partida", () => {
-    // sair de vez (os bots concluem) só pelo "Sair da partida?" confirmado — nunca pela consulta
-    expect(modo).toContain("{saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onSair={sairDeVez} />}");
-    for (const proibido of ["concluirComBots", "sairDeVez", "perguntarSaida"]) expect(painel, proibido).not.toContain(proibido);
+    // pausar ou encerrar só pelo "Sair do mini-torneio?" — nunca pela consulta. E nada mais conclui a partida pelos bots.
+    expect(modo).toContain("{saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onEncerrar={encerrar} />}");
+    expect(modo).not.toMatch(/concluirComBots|concluirNaSaida/);
+    for (const proibido of ["concluirComBots", "encerrar", "apagarTorneio", "perguntarSaida"]) expect(painel, proibido).not.toContain(proibido);
   });
 });

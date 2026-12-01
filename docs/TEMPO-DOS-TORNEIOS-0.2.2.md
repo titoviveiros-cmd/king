@@ -5,6 +5,8 @@ Servidor: o de `96631d8` mais as mudanças abaixo, todas no mesmo branch `feat/t
 
 **A web 0.2.2 exige o servidor 0.2.2 para o torneio online.** O protocolo continua na versão 3, porque as mensagens são aditivas: um servidor anterior recusa as mensagens novas ("Mensagem desconhecida") e não fecha intervalo nenhum. O torneio online continua atrás de `VITE_KING_TORNEIO_ONLINE=1`.
 
+> **Regra 1 substituída em 01/12/2026 pelo dono.** No torneio individual, "Sair (os bots terminam)" virou **"Encerrar mini-torneio"**: pede confirmação, apaga o torneio (mesmo de quem já se classificou) e não cria campeão nem resultado. Só a pausa ou uma interrupção involuntária permite continuar. A pergunta também aparece entre as partidas. O torneio online não mudou.
+
 ## Regras implementadas (decisões do dono, 27/11/2026)
 
 1. **Individual, sem mudança.** Continua sem prazo, com as opções "Continuar jogando", "Pausar e continuar depois" e "Sair (os bots terminam)". A telemetria só mede.

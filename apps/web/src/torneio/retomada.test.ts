@@ -1,7 +1,7 @@
 /**
  * RETOMADA DO TORNEIO SOLO (decisão do dono, 27/11/2026, opção B) — interrupção involuntária volta ao
- * ponto exato pelo registro de jogadas; saída voluntária = os bots concluem, resultado uma vez, próxima
- * mesa esperando, eliminação respeitada, final preservada.
+ * ponto exato pelo registro de jogadas. Os saves da saída ANTIGA (os bots concluíam, até 01/12/2026)
+ * continuam lidos: resultado uma vez, próxima mesa esperando, eliminação respeitada, final preservada.
  *
  * O "retrato" é o `MatchState` INTEIRO do motor (as quatro mãos, a vaza, as vazas fechadas, trunfo,
  * vez, placar, histórico): refazer a partida tem de dar o mesmo JSON, byte a byte.
@@ -15,11 +15,13 @@ import {
 } from "./orquestrador.js";
 import { gravarTorneio, haTorneioParaContinuar, lerTorneio, type Armazenamento } from "./persistencia.js";
 import {
-  AVISO_DE_PARTIDA_SEM_REGISTRO, AVISO_DE_SAIDA_CONCLUIDA, concluirNaSaida, prepararRetomada,
+  AVISO_DE_PARTIDA_SEM_REGISTRO, AVISO_DE_SAIDA_CONCLUIDA, prepararRetomada,
 } from "./retomada.js";
 import { sugestaoDoBotNormal } from "./pilotoDeTeste.js";
 import { SEMENTES_DO_E2E, AVATAR_DO_E2E, MAO_DO_E2E } from "../../tests/fixtures/torneioDeterministico.js";
 
+/** A conclusão pelos bots da regra anterior a 01/12/2026: monta os estados e os saves que ela deixou. */
+const concluirNaSaida = (t: Torneio, p: PartidaDoTorneio): Torneio => registrarResultado(t, p.mesaId, p.concluirComBots());
 function memoria(): Armazenamento {
   const d = new Map<string, string>();
   return { getItem: (k) => d.get(k) ?? null, setItem: (k, v) => { d.set(k, v); }, removeItem: (k) => { d.delete(k); } };
@@ -190,7 +192,7 @@ describe("INTERRUPÇÃO INVOLUNTÁRIA (recarga, app encerrado, navegador fechado
   });
 });
 
-describe("SAÍDA VOLUNTÁRIA: os bots concluem, o resultado entra uma vez", () => {
+describe("SAVES DA SAÍDA ANTIGA (os bots concluíam): o resultado entra uma vez", () => {
   it("a partir de onde parou; resultado visto primeiro na volta, com o aviso; a próxima mesa NÃO começa", () => {
     const t = ateAVezDoHumano(criarTorneio("mini16", 404, "leao"));
     const mesa = minhaMesa(t);

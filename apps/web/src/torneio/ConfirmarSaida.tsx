@@ -1,30 +1,52 @@
-// "SAIR DA PARTIDA?" — só no mini-torneio contra bots.
+// "SAIR DO MINI-TORNEIO?" — só no torneio individual, contra bots (16 ou 32).
 //
-// Desde 27/11/2026 sair no meio da partida do torneio tem consequência (decisão do dono): os
-// adversários CONCLUEM a partida pelas regras do KING, o resultado vale para a chave e a próxima mesa
-// espera a pessoa voltar. Um toque sem querer no "Sair" ou no VOLTAR do Android não pode entregar a
-// partida sem a pessoa saber — por isso a pergunta, com "Continuar jogando" já focado.
+// Regra do dono de 01/12/2026, que substitui o "Sair (os bots terminam)": continuar, pausar ou ENCERRAR.
+// Só a pausa preserva o "Continuar mini-torneio". Encerrar apaga o torneio, mesmo para quem já tinha se
+// classificado, e não cria campeão nem resultado; por isso pede confirmação, como a partida individual
+// (`ui/SaidaDaPartida.tsx`). Vale na Mesa e nas telas entre as partidas.
 //
-// O desenho e a mecânica (foco preso, teclado na captura, Escape = continuar jogando) são do
-// `DialogoDeEscolha`, o mesmo da partida individual desde 29/11/2026.
+// O desenho e a mecânica (foco preso, teclado na captura, Escape = a opção que não perde nada) são do
+// `DialogoDeEscolha`.
+import { useState } from "react";
 import { DialogoDeEscolha } from "../ui/DialogoDeEscolha.js";
 
-export const PERGUNTA_DE_SAIDA = "Sair da partida?";
+export const PERGUNTA_DE_SAIDA = "Sair do mini-torneio?";
 export const EXPLICACAO_DE_SAIDA =
-  "Pausar: a partida fica salva exatamente como está e você continua depois, sem prazo. Sair: os adversários terminam esta partida por você, pelas regras do KING, e o resultado vale para a chave.";
+  "Pausar: o mini-torneio fica salvo neste aparelho e você continua depois, sem prazo. Encerrar: ele acaba agora, sem resultado.";
+export const PERGUNTA_DE_ENCERRAMENTO = "Encerrar o mini-torneio?";
+export const EXPLICACAO_DE_ENCERRAMENTO =
+  "O mini-torneio será apagado e não poderá ser continuado, mesmo que você já tenha se classificado. Não haverá campeão nem resultado.";
 
-export function ConfirmarSaida({ onFicar, onPausar, onSair }: { onFicar: () => void; onPausar?: () => void; onSair: () => void }) {
+export function ConfirmarSaida({ onFicar, onPausar, onEncerrar }: {
+  onFicar: () => void; onPausar: () => void; onEncerrar: () => void;
+}) {
+  const [confirmando, setConfirmando] = useState(false);
+  if (confirmando) {
+    return (
+      <DialogoDeEscolha
+        key="encerrar"
+        id="tn-encerrar"
+        titulo={PERGUNTA_DE_ENCERRAMENTO}
+        texto={EXPLICACAO_DE_ENCERRAMENTO}
+        onCancelar={() => setConfirmando(false)}
+        opcoes={[
+          { rotulo: "Voltar", tom: "gold", onClick: () => setConfirmando(false) },
+          { rotulo: "Encerrar de vez", tom: "ghost", onClick: onEncerrar },
+        ]}
+      />
+    );
+  }
   return (
     <DialogoDeEscolha
+      key="escolher"
       id="tn-saida"
       titulo={PERGUNTA_DE_SAIDA}
       texto={EXPLICACAO_DE_SAIDA}
       onCancelar={onFicar}
       opcoes={[
         { rotulo: "Continuar jogando", tom: "gold", onClick: onFicar },
-        // PAUSAR (27/11/2026): volta à Home SEM concluir nada — o "Continuar mini-torneio" traz a mesma mesa.
-        ...(onPausar ? [{ rotulo: "Pausar e continuar depois", tom: "violet", onClick: onPausar } as const] : []),
-        { rotulo: "Sair (os bots terminam)", tom: "ghost", onClick: onSair },
+        { rotulo: "Pausar e continuar depois", tom: "violet", onClick: onPausar },
+        { rotulo: "Encerrar mini-torneio", tom: "ghost", onClick: () => setConfirmando(true) },
       ]}
     />
   );

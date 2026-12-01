@@ -26,6 +26,7 @@ interface Registro {
   /** Último instante registrado (fim do último segmento). */
   ultimoEm: number;
   pausas: number;
+  /** Saídas da regra anterior a 01/12/2026 (os bots concluíam). Hoje só vem de registros antigos. */
   saidasComBots: number;
 }
 
@@ -75,9 +76,9 @@ export function contarPausa(torneio: string): void {
   const r = ler(torneio);
   if (r) { r.pausas++; gravar(r); }
 }
-export function contarSaidaComBots(torneio: string): void {
-  const r = ler(torneio);
-  if (r) { r.saidasComBots++; gravar(r); }
+/** ENCERRADO pela pessoa (01/12/2026): a medição some, sem evento — não houve fim de torneio a contar. */
+export function descartarMedicao(torneio: string): void {
+  try { if (ler(torneio)) localStorage.removeItem(CHAVE); } catch { /* sem storage: nada a descartar */ }
 }
 
 export interface ResumoDoTorneioSolo {

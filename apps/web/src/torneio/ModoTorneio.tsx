@@ -20,10 +20,11 @@
 //   • INTERRUPÇÃO INVOLUNTÁRIA (recarga, app encerrado pelo sistema, navegador fechado): o registro
 //     de jogadas ficou no save a cada jogada; o "Continuar" refaz a partida pelo motor e volta à
 //     Mesa EXATAMENTE no ponto em que parou (`retomada.ts`);
-//   • SAÍDA VOLUNTÁRIA ("Sair", "Home" no placar ou VOLTAR do Android, depois do "Sair da
-//     partida?") = os bots concluem a partida na hora, pelo motor oficial; o resultado entra na
-//     chave uma vez; a pessoa vê o resultado quando voltar; a próxima mesa espera o "▶ Jogar".
-import { useCallback, useEffect, useRef, useState } from "react";
+//   • SAÍDA VOLUNTÁRIA (01/12/2026; substitui a conclusão pelos bots): enquanto o torneio está vivo, sair
+//     pergunta — na Mesa e nas telas entre as partidas. PAUSAR guarda tudo; ENCERRAR, confirmado, apaga o
+//     torneio, mesmo de quem já se classificou, sem campeão, resultado nem XP. Só a pausa (ou uma
+//     interrupção involuntária) deixa o "Continuar mini-torneio".
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useKingGame } from "../game/useKingGame.js";
 import { TEMPOS } from "../game/timings.js";
 import { armazenamentoDoDono } from "../game/donoDosSaves.js";
@@ -38,13 +39,13 @@ import {
 import { simularPendentes } from "./executor.js";
 import { apagarTorneio, gravarTorneio, lerTorneio, type EstadoDoHumano } from "./persistencia.js";
 import { PartidaDoTorneio } from "./partidaDoTorneio.js";
-import { concluirNaSaida, prepararRetomada, AVISO_DE_SAVE_DESCARTADO, AVISO_DE_SAIDA_CONCLUIDA } from "./retomada.js";
+import { prepararRetomada, AVISO_DE_SAVE_DESCARTADO } from "./retomada.js";
 import { qaDaUrl, sementeNova } from "./qa.js";
 import { Celebracao } from "./Celebracao.js";
 import { ConsultaDaChave } from "./ConsultaDaChave.js";
 import { ConfirmarSaida } from "./ConfirmarSaida.js";
 import {
-  chaveLocalDoTorneio, contarPausa, contarSaidaComBots, encerrarMedicao, medirMesaNaTela,
+  chaveLocalDoTorneio, contarPausa, descartarMedicao, encerrarMedicao, medirMesaNaTela,
 } from "./tempoDoTorneioSolo.js";
 import {
   TelaApresentacao, TelaAvanco, TelaChave, TelaClassificacao, TelaConfronto, TelaEliminado, TelaEscolha, TelaFim,
@@ -110,13 +111,16 @@ export default function ModoTorneio({
   });
   const [aviso, setAviso] = useState<string | null>(() => inicio?.aviso ?? null);
   const [progresso, setProgresso] = useState({ feitas: 0, total: 0 });
+  const [saindo, setSaindo] = useState(false);
 
   // Ref espelho: os callbacks assíncronos do executor precisam do torneio de AGORA.
   const atual = useRef<Torneio | null>(inicio?.torneio ?? null);
   // O que o save diz do humano: partida em andamento (com o registro), ou resultado ainda não visto.
   const humano = useRef<EstadoDoHumano>(inicio?.estado ?? {});
+  // ENCERRADO pela pessoa: nada mais grava, nem uma jogada ou mesa de bots que termine neste instante.
+  const encerrado = useRef(false);
   const gravar = useCallback(() => {
-    if (atual.current) gravarTorneio(atual.current, humano.current, arm);
+    if (atual.current && !encerrado.current) gravarTorneio(atual.current, humano.current, arm);
   }, [arm]);
   const confirmar = useCallback((t: Torneio) => {
     atual.current = t;
@@ -139,6 +143,7 @@ export default function ModoTorneio({
     });
     setAviso(null);
     humano.current = {};
+    setSaindo(false);
     confirmar(t);
     setTela({ t: "apresentacao" });
   }, [avatar, confirmar]);
@@ -164,7 +169,7 @@ export default function ModoTorneio({
           const r = await simularPendentes(t, {
             aoProgresso: (feitas, total) => { if (!cancelado) setProgresso({ feitas, total }); },
             aoResultado: (x) => { if (!cancelado) confirmar(x); },
-            cancelado: () => cancelado,
+            cancelado: () => cancelado || encerrado.current,
           });
           if (!r) return;
           t = r;
@@ -216,59 +221,43 @@ export default function ModoTorneio({
     if (p) ligar(p);
   }, [ligar]);
 
-  // ── a CONSULTA DA CHAVE e o "SAIR DA PARTIDA?" (painéis por cima da Mesa) ──
-  // Cada um guarda a TELA (o objeto) sobre a qual foi aberto: qualquer troca de tela — fim da
-  // partida, "Recomeçar", sair — cria um objeto novo e o painel deixa de valer sozinho. Abrir e
-  // fechar não toca em `tela`, no torneio nem no save: a Mesa segue montada por baixo.
+  // ── a CONSULTA DA CHAVE (painel por cima da Mesa) ──
+  // Guarda a TELA (o objeto) sobre a qual foi aberta: qualquer troca de tela — fim da partida,
+  // "Recomeçar", sair — cria um objeto novo e o painel deixa de valer sozinho. Abrir e fechar não
+  // toca em `tela`, no torneio nem no save: a Mesa segue montada por baixo.
   const [consultaSobre, setConsultaSobre] = useState<Tela | null>(null);
   const consultaAberta = tela.t === "partida" && consultaSobre === tela;
   const fecharConsulta = useCallback(() => setConsultaSobre(null), []);
-  const [saidaSobre, setSaidaSobre] = useState<Tela | null>(null);
+
+  // ── "SAIR DO MINI-TORNEIO?" (por cima de qualquer tela, com o torneio VIVO) ──
+  // A pergunta continua aberta se a tela mudar por baixo (as mesas de bots terminaram, a partida acabou) e
+  // some sozinha se o torneio acabar para a pessoa: aí não há o que pausar nem encerrar.
+  const vivo = torneio !== null && campeao(torneio) === null && faseDaEliminacao(torneio) === null;
+  const saidaAberta = saindo && vivo;
+  useEffect(() => { if (!vivo) setSaindo(false); }, [vivo]);
+  const perguntarSaida = useCallback(() => setSaindo(true), []);
+  const ficar = useCallback(() => setSaindo(false), []);
   // PAUSAR E CONTINUAR DEPOIS (27/11/2026): a Home, sem concluir nada. O registro de jogadas já está no
   // save (gravado a cada jogada), então o "Continuar mini-torneio" refaz a MESMA mesa, sem prazo.
   const pausar = useCallback(() => {
     if (atual.current) contarPausa(chaveLocalDoTorneio(atual.current));
-    setSaidaSobre(null);
     g.goHome();
     onSair();
   }, [g, onSair]);
-  const saidaAberta = tela.t === "partida" && saidaSobre === tela;
-  const perguntarSaida = useCallback(() => setSaidaSobre(tela), [tela]);
-  const ficar = useCallback(() => setSaidaSobre(null), []);
 
-  // SAIR DE VEZ: os bots concluem a partida AGORA, a partir de onde ela está (motor oficial, regras
-  // oficiais), o resultado entra na chave uma vez e é gravado com o "a ver"; a pessoa vai para a
-  // Home. A próxima mesa NÃO começa: ela espera o "▶ Jogar" na volta. Se algo der errado aqui, o
-  // registro de jogadas já está no save, e a próxima abertura conclui do mesmo ponto.
-  const sairDeVez = useCallback(() => {
-    const jogo = g.game;
-    const t = atual.current;
-    if (t) contarSaidaComBots(chaveLocalDoTorneio(t));
-    if (jogo instanceof PartidaDoTorneio && t) {
-      try {
-        const jaTerminada = jogo.finished();
-        jogo.aoMudar = null;
-        const t2 = concluirNaSaida(t, jogo);
-        humano.current = { aVer: jogo.mesaId, porBots: !jaTerminada };
-        confirmar(t2);
-        // ELIMINADO pela conclusão dos bots: o torneio acabou para ele — o resultado aparece AGORA
-        // (a Home não terá "Continuar" para mostrá-lo depois). Daqui: eliminação, ou um novo torneio.
-        if (faseDaEliminacao(t2) !== null) {
-          setSaidaSobre(null);
-          setAviso(AVISO_DE_SAIDA_CONCLUIDA);
-          g.goHome();
-          setTela({ t: "classificacao", mesaId: jogo.mesaId });
-          return;
-        }
-      } catch { /* o save segue com a partida pendente: a abertura seguinte conclui */ }
-    }
-    setSaidaSobre(null);
+  // ENCERRAR, já confirmado: primeiro nada mais grava, depois a referência sai do aparelho. A Home desmonta
+  // esta tela, e com ela param os bots da Mesa e as mesas simuladas. Nenhum resultado, campeão ou evento.
+  const encerrar = useCallback(() => {
+    encerrado.current = true;
+    if (g.game instanceof PartidaDoTorneio) g.game.aoMudar = null;
+    if (atual.current) descartarMedicao(chaveLocalDoTorneio(atual.current));
+    apagarTorneio(arm);
     g.goHome();
     onSair();
-  }, [g, confirmar, onSair]);
+  }, [g, onSair, arm]);
 
   // O VOLTAR do aparelho: com um painel aberto, FECHA o painel (não sai da partida); sem painel,
-  // pergunta "Sair da partida?". O `popstate` já consumiu a entrada da Mesa no histórico: ela é
+  // pergunta "Sair do mini-torneio?". O `popstate` já consumiu a entrada da Mesa no histórico: ela é
   // reposta, para o próximo VOLTAR continuar valendo para a Mesa (e a limpeza do `useBotaoVoltar`
   // seguir achando a dela).
   const aoVoltarDoAparelho = useCallback(() => {
@@ -340,7 +329,12 @@ export default function ModoTorneio({
     if (torneio && campeao(torneio) !== null && !humano.current.aVer) apagarTorneio(arm);
   }, [torneio, arm]);
 
-  const sair = useCallback(() => { g.goHome(); onSair(); }, [g, onSair]);
+  // O "← Início" das telas: com o torneio vivo, pergunta; acabado (ou ainda sem torneio), só volta.
+  const sair = useCallback(() => {
+    if (vivo) { perguntarSaida(); return; }
+    g.goHome();
+    onSair();
+  }, [vivo, perguntarSaida, g, onSair]);
 
   // ── TELEMETRIA MÍNIMA (27/11/2026): tempo com a mesa na tela e visível = jogo efetivo; o resto é
   // "fora". Fim do torneio para a pessoa (campeã, eliminada, ou o fim visto) → UM evento, sem PII.
@@ -368,13 +362,20 @@ export default function ModoTorneio({
   }, [tela, festejou]);
 
   // ─────────────────────────── render ───────────────────────────
+  // A pergunta da saída é sempre a IRMÃ da tela, na mesma posição: abrir, fechar ou trocar a tela por
+  // baixo não desmonta a Mesa nem a própria pergunta.
+  const comSaida = (conteudo: ReactNode) => (
+    <>
+      {conteudo}
+      {saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onEncerrar={encerrar} />}
+    </>
+  );
   if (tela.t === "partida") {
-    if (!jogo || fimDaPartida) return <div className="tn" aria-busy="true" />;
-    // Os painéis são IRMÃOS da Mesa, depois dela no mesmo fragmento (sempre presente): abrir e
-    // fechar não muda a posição da Mesa, então o React não a desmonta — mão, placar, vez e relógio
-    // seguem exatamente onde estavam.
+    if (!jogo || fimDaPartida) return comSaida(<div className="tn" aria-busy="true" />);
+    // A consulta é IRMÃ da Mesa, depois dela no mesmo fragmento (sempre presente): abrir e fechar não
+    // muda a posição da Mesa, então o React não a desmonta — mão, placar, vez e relógio seguem iguais.
     const partida = tela;
-    return (
+    return comSaida(
       <>
         <Mesa
           game={jogo}
@@ -394,8 +395,7 @@ export default function ModoTorneio({
         {consultaAberta && torneio && (
           <ConsultaDaChave torneio={torneio} atual={partida.mesaId} onFechar={fecharConsulta} />
         )}
-        {saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onSair={sairDeVez} />}
-      </>
+      </>,
     );
   }
 
@@ -408,7 +408,7 @@ export default function ModoTorneio({
 
   switch (tela.t) {
     case "apresentacao":
-      return <TelaApresentacao torneio={t} onComecar={irParaChave} onSair={sair} />;
+      return comSaida(<TelaApresentacao torneio={t} onComecar={irParaChave} onSair={sair} />);
     case "chave": {
       const s = situacao(t);
       const eliminado = faseDaEliminacao(t) !== null;
@@ -421,22 +421,22 @@ export default function ModoTorneio({
             : s.tipo === "simular"
               ? { rotulo: "Jogar as outras mesas", onClick: () => setTela({ t: "preparando" }) }
               : { rotulo: "Continuar", onClick: depoisDaClassificacao };
-      return <TelaChave torneio={t} aviso={aviso} acao={acao} onSair={sair} />;
+      return comSaida(<TelaChave torneio={t} aviso={aviso} acao={acao} onSair={sair} />);
     }
     case "preparando":
-      return <TelaPreparando torneio={t} feitas={progresso.feitas} total={progresso.total} onSair={sair} />;
+      return comSaida(<TelaPreparando torneio={t} feitas={progresso.feitas} total={progresso.total} onSair={sair} />);
     case "confronto": {
       const s = situacao(t);
-      if (s.tipo !== "jogar") return <TelaChave torneio={t} acao={null} onSair={sair} />;
-      return <TelaConfronto torneio={t} mesa={s.mesa} aviso={aviso} onJogar={jogar} onChave={irParaChave} onSair={sair} />;
+      if (s.tipo !== "jogar") return comSaida(<TelaChave torneio={t} acao={null} onSair={sair} />);
+      return comSaida(<TelaConfronto torneio={t} mesa={s.mesa} aviso={aviso} onJogar={jogar} onChave={irParaChave} onSair={sair} />);
     }
     case "classificacao": {
       const m = mesaPorId(t, tela.mesaId);
-      if (!m?.resultado) return <TelaChave torneio={t} acao={null} onSair={sair} />;
-      return <TelaClassificacao torneio={t} mesa={m} aviso={aviso} onContinuar={depoisDaClassificacao} onSair={sair} />;
+      if (!m?.resultado) return comSaida(<TelaChave torneio={t} acao={null} onSair={sair} />);
+      return comSaida(<TelaClassificacao torneio={t} mesa={m} aviso={aviso} onContinuar={depoisDaClassificacao} onSair={sair} />);
     }
     case "avanco":
-      return <TelaAvanco torneio={t} fase={tela.fase} onContinuar={() => setTela(telaDoMomento(atual.current ?? t))} onSair={sair} />;
+      return comSaida(<TelaAvanco torneio={t} fase={tela.fase} onContinuar={() => setTela(telaDoMomento(atual.current ?? t))} onSair={sair} />);
     case "eliminado":
       return (
         <TelaEliminado
@@ -459,12 +459,9 @@ export default function ModoTorneio({
     }
     case "fim": {
       const c = campeao(t);
-      if (c === null) return <TelaChave torneio={t} acao={null} onSair={sair} />;
+      if (c === null) return comSaida(<TelaChave torneio={t} acao={null} onSair={sair} />);
       return <TelaFim torneio={t} campeaoId={c} onNovo={recomecar} onChave={irParaChave} onSair={sair} festa={!festejou} />;
     }
   }
   return null;
 }
-
-/** O aviso de quem volta depois de ter saído durante a partida (ver `retomada.ts`). */
-export { AVISO_DE_SAIDA_CONCLUIDA };

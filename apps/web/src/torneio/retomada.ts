@@ -5,19 +5,19 @@
 //   • INTERRUPÇÃO INVOLUNTÁRIA (recarga da página, app encerrado pelo Android, celular bloqueado,
 //     ligação, notificação, navegador fechado de repente): a partida é PRESERVADA e volta exatamente
 //     ao ponto em que parou — o registro de jogadas, gravado a cada jogada, é refeito pelo motor;
-//   • SAÍDA VOLUNTÁRIA ("Sair" confirmado): os bots concluem a partida na hora (`concluirNaSaida`,
-//     chamado pelo `ModoTorneio`); o resultado entra na chave uma vez; a pessoa o vê ao voltar; a
-//     próxima mesa NUNCA começa sozinha — ela espera o "▶ Jogar".
+//   • SAÍDA VOLUNTÁRIA (01/12/2026): pausar preserva tudo, como uma interrupção; encerrar apaga o
+//     torneio, e não há retomada. Antes, os bots concluíam a partida: os saves dessa regra (`aVer` com
+//     `porBots`) continuam lidos, e a pessoa vê o resultado que a versão anterior já tinha registrado.
 //
 // Função pura (fora o motor): recebe a leitura do save e devolve o estado inicial da tela. Quem grava
 // e quem liga a partida à Mesa é o `ModoTorneio`. Rodar duas vezes dá o mesmo resultado.
-import { caminhoDoHumano, faseDaEliminacao, ID_DO_HUMANO, mesaPorId, registrarResultado, type Torneio } from "./orquestrador.js";
+import { caminhoDoHumano, faseDaEliminacao, ID_DO_HUMANO, mesaPorId, type Torneio } from "./orquestrador.js";
 import { FORMATOS } from "./formatos.js";
 import { PartidaDoTorneio } from "./partidaDoTorneio.js";
 import { apagarTorneio, lerTorneio, type Armazenamento, type EstadoDoHumano, type Leitura } from "./persistencia.js";
 
 export const AVISO_DE_SAVE_DESCARTADO = "O mini-torneio salvo estava danificado e foi descartado. Comece um novo.";
-/** Saída voluntária: os bots concluíram na hora, a pessoa vê o resultado ao voltar. */
+/** Só em saves de até 01/12/2026: os bots concluíram na saída, e a pessoa vê o resultado ao voltar. */
 export const AVISO_DE_SAIDA_CONCLUIDA =
   "Você saiu durante a partida, e os adversários a concluíram pelas regras do KING. Este é o resultado oficial da mesa.";
 /**
@@ -69,15 +69,6 @@ export interface Inicio {
   estado: EstadoDoHumano;
   /** O que o efeito de montagem faz no armazenamento. */
   efeito: "apagar" | "gravar" | null;
-}
-
-/**
- * SAÍDA VOLUNTÁRIA: os bots concluem a partida a partir de onde ela está (motor oficial, Bot Normal
- * também no assento de quem saiu) e o resultado entra na chave — uma vez (`registrarResultado` é
- * idempotente). Nunca inventa resultado: os fatos saem do motor.
- */
-export function concluirNaSaida(t: Torneio, partida: PartidaDoTorneio): Torneio {
-  return registrarResultado(t, partida.mesaId, partida.concluirComBots());
 }
 
 export function prepararRetomada(l: Leitura | null): Inicio {

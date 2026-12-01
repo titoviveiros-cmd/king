@@ -127,6 +127,22 @@ test("entrada e lobby do mini-torneio online: a regra grande; com 1 humano, 'Ini
 
 // A sala da partida online (C1) é medida em tests/regraDosHumanos.spec.ts, no servidor da suíte principal.
 
+test("ENCERRAR o mini-torneio individual não toca no torneio online: a volta continua em 'Jogar com amigos'", async ({ page }) => {
+  await preparar(page, { solo: true, online: true });
+  await page.goto("/");
+  const online = await page.evaluate(() => localStorage.getItem("king:torneio-online"));
+  await page.getByRole("button", { name: /Continuar mini-torneio/ }).click();
+  await page.getByRole("button", { name: "← Início" }).click();
+  await page.getByRole("button", { name: "Encerrar mini-torneio" }).click();
+  await page.getByRole("button", { name: "Encerrar de vez" }).click();
+  await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /Continuar mini-torneio/ })).toHaveCount(0);
+  expect(await page.evaluate(() => [localStorage.getItem("king:torneio"), localStorage.getItem("king:torneio-online")])).toEqual([null, online]);
+  await page.getByRole("button", { name: "Jogar com amigos" }).click();
+  await expect(page.locator(".hm-online").getByRole("button", { name: /Voltar ao torneio 123456/ })).toBeVisible();
+  await expect(page.locator(".hm-online").getByRole("button", { name: /🏆 Mini-torneio online/ })).toBeVisible();
+});
+
 test("as duas sessões convivem: 'Continuar mini-torneio' é do individual, 'Voltar ao torneio' do online", async ({ page }) => {
   await preparar(page, { solo: true, online: true });
   await page.goto("/");

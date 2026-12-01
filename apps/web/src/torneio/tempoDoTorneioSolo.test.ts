@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { analytics, type Adaptador } from "../analytics/analytics.js";
 import {
-  chaveLocalDoTorneio, comecarSegmento, contarPausa, contarSaidaComBots, encerrarMedicao, fecharSegmento,
+  chaveLocalDoTorneio, comecarSegmento, contarPausa, descartarMedicao, encerrarMedicao, fecharSegmento,
 } from "./tempoDoTorneioSolo.js";
 
 class Memoria {
@@ -39,7 +39,8 @@ describe("jogo efetivo × fora da mesa", () => {
     contarPausa(K);                             // pausou…
     comecarSegmento(K, T0 + 3 * 60 * MIN);      // …e voltou 3 h depois
     fecharSegmento(K, T0 + 3 * 60 * MIN + 15 * MIN); // +15 min
-    contarSaidaComBots(K);
+    // um registro antigo, com uma saída da regra anterior (os bots concluíam)
+    localStorage.setItem("king:torneio-tempo", JSON.stringify({ ...JSON.parse(localStorage.getItem("king:torneio-tempo")!), saidasComBots: 1 }));
     comecarSegmento(K, T0 + 4 * 60 * MIN);
     comecarSegmento(K, T0 + 4 * 60 * MIN + MIN); // idempotente: o segmento aberto não reinicia
     const r = encerrarMedicao(K, { formato: "mini16", campeao: true, partidas: 3 }, T0 + 4 * 60 * MIN + 18 * MIN);
@@ -56,6 +57,18 @@ describe("jogo efetivo × fora da mesa", () => {
     expect(encerrarMedicao(K, { formato: "mini16", campeao: false, partidas: 1 }, T0 + 2 * MIN)).toBeNull();
     expect(encerrarMedicao("copa32:1", { formato: "copa32", campeao: false, partidas: 1 }, T0)).toBeNull();
     expect(enviados).toHaveLength(1);
+  });
+
+  it("ENCERRADO pela pessoa: a medição some sem evento nenhum, e só a do próprio torneio", () => {
+    comecarSegmento(K, T0);
+    descartarMedicao("copa32:1");
+    expect(localStorage.getItem("king:torneio-tempo")).not.toBeNull();
+    descartarMedicao(K);
+    expect(localStorage.getItem("king:torneio-tempo")).toBeNull();
+    fecharSegmento(K, T0 + MIN); // a Mesa desmonta depois: nada renasce
+    expect(localStorage.getItem("king:torneio-tempo")).toBeNull();
+    expect(encerrarMedicao(K, { formato: "mini16", campeao: false, partidas: 1 }, T0 + MIN)).toBeNull();
+    expect(enviados).toEqual([]);
   });
 
   it("o evento não leva semente, chave local, código nem nada fora do esquema", () => {
