@@ -63,8 +63,11 @@ describe("o fluxo de entrada", () => {
     // Jogar solo, criar sala e entrar numa sala: todas precisam de identidade, e nenhuma
     // continua sem ela. `comAvatar` é o único caminho.
     expect(FONTE).toContain("comAvatar(onStart)");
-    expect(FONTE).toContain("comAvatar((a) => online.onCriar(nome, a))");
-    expect(FONTE).toContain("comAvatar((a) => online.onEntrar(codigo, nome, a))");
+    expect(FONTE).toContain("comAvatarDosAmigos((a) => online.onCriar(nome, a))");
+    expect(FONTE).toContain("comAvatarDosAmigos((a) => online.onEntrar(codigo, nome, a))");
+    // com amigos, o mesmo caminho, já sabendo a escolha deste fluxo; as outras modalidades não a recebem
+    expect(FONTE).toContain("comAvatar(acao, online?.avatarEscolhido ?? avatar)");
+    expect(FONTE.match(/avatarEscolhido/g), "declarada e usada só no fluxo de amigos").toHaveLength(2);
   });
 
   it("a ação pedida continua sozinha depois da escolha", () => {
