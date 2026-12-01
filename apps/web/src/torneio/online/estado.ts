@@ -49,6 +49,8 @@ export interface EstadoDoTorneio {
   aguardados: number[];
   /** Ids de participante que já tocaram "Estou pronto". */
   prontos: number[];
+  /** A toalha das mesas, ou `""` num servidor anterior (que não oferece a escolha). */
+  toalha: string;
 }
 
 function lista(v: unknown): unknown[] {
@@ -80,6 +82,7 @@ export function lerEstadoDoTorneio(bruto: unknown): EstadoDoTorneio | null {
     intervalo: status === "andamento" && numero(e.intervalo, -1) >= 0 ? numero(e.intervalo) : null,
     aguardados: numeros(e.aguardados),
     prontos: numeros(e.prontos),
+    toalha: texto(e.toalha),
     participantes: lista(e.participantes).map((x) => {
       const p = (x ?? {}) as Record<string, unknown>;
       return {

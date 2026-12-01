@@ -122,10 +122,14 @@ describe("cada ponto de captura no lugar certo", () => {
 
   it("invite_code_copied só no sucesso da cópia, e sem o código", () => {
     const f = ler("ui/Sala.tsx");
-    const escrever = f.indexOf("navigator.clipboard?.writeText(codigo).then(");
-    const track = f.indexOf('analytics.track("invite_code_copied", {})');
+    expect(f).toContain('codigo={codigo} aoCopiar={() => analytics.track("invite_code_copied", {})}');
+    // quem copia só chama `aoCopiar` depois de a cópia dar certo, e sem entregar o código
+    const c = ler("ui/CopiarCodigo.tsx");
+    const escrever = c.indexOf("await copiarTexto(codigo,");
+    const avisar = c.indexOf('if (r !== "falhou") aoCopiar?.();');
     expect(escrever).toBeGreaterThan(-1);
-    expect(track).toBeGreaterThan(escrever);
+    expect(avisar).toBeGreaterThan(escrever);
+    expect(c).not.toContain("analytics.track");
   });
 });
 

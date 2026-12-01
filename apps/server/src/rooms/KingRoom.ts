@@ -22,7 +22,7 @@ import { randomUUID } from "node:crypto";
 import { CloseCode, Room, ServerError, generateId, type Client } from "colyseus";
 import { liberarCodigo, reservarCodigo } from "./codigos.js";
 import {
-  AVATAR_PADRAO, AVATARES, TEMA_PADRAO, TEMAS_DA_MESA, TEMAS_LIVRES, avatarDeBot, avatarValido, nomeDeBotLivre,
+  AVATAR_PADRAO, AVATARES, TEMA_PADRAO, TEMAS_DA_MESA, TEMAS_LIVRES, avatarDeBot, avatarValido, nomeDeBotLivre, temaValido,
 } from "./identidade.js";
 import { DURACAO_MS, REACAO_DA_COROA, RitmoSocial, ehReacao, ehReacaoLivre, mensagemValida } from "./social.js";
 import { cosmeticosEmUso } from "../progresso/cosmeticos.js";
@@ -758,6 +758,16 @@ export class KingRoom extends Room<{
     this.#encurtarPrazo(seat as Seat);
   }
 
+  /** Está na mesa, conectada e jogando por si? Só leitura, para o torneio saber se a pessoa voltou mesmo. */
+  jogandoNoTorneio(playerId: string): boolean {
+    return this.state.seats.some((a) => !a.bot && a.playerId === playerId && a.connected && !a.assisted);
+  }
+
+  /** Mesa de torneio: avisa o coordenador que o dono do assento sentou (ou voltou). */
+  #sentouNoTorneio(playerId: string): void {
+    try { this.#torneio?.aoSentar?.(playerId); } catch { /* o torneio não derruba a mesa */ }
+  }
+
   /**
    * O assento passou ao bot. O prazo da jogada dele só pode ENCURTAR, nunca recomeçar: senão, alternar
    * ausência e volta pararia a mesa. O do Placar conta do fim da mão, e rearmar não rende tempo.
@@ -794,6 +804,7 @@ export class KingRoom extends Room<{
    * conta deles (desconectados até chegarem). Nome e bicho vêm do torneio — nunca do cliente.
    */
   #prepararMesaDoTorneio(cfg: ConfigDaMesaDoTorneio): void {
+    this.state.tableTheme = temaValido(cfg.toalha);
     cfg.assentos.forEach((p, s) => {
       const a = this.state.seats[s];
       a.nick = p.nick;
@@ -882,6 +893,7 @@ export class KingRoom extends Room<{
       you: { ...dados, recoveryToken: this.#credencial(client) },
     });
     difundir(this, "PLAYER_CONNECTION", { seat: seat as Seat, connected: true }, { except: client });
+    this.#sentouNoTorneio(identidade.playerId);
     if (this.state.status === "lobby") {
       this.#iniciarMesaDoTorneio(false);
       return;
@@ -1704,6 +1716,7 @@ export class KingRoom extends Room<{
     // cheio. O que o bot já fez continua valendo — o estado autoritativo vence, sem rollback.
     assento.assisted = false;
     difundir(this, "PLAYER_CONNECTION", { seat: dados.seat, connected: true });
+    this.#sentouNoTorneio(dados.playerId);
     if (this.#pendencia?.tipo === "READY") this.#reagendar();
 
     enviar(client, "SERVER_WELCOME", {

@@ -13,6 +13,7 @@ import {
   type AbridorDeTorneio, type PedidoDeTorneio, type SessaoDoTorneio,
 } from "./sessao.js";
 import type { EstadoDoTorneio } from "./estado.js";
+import { DURACAO_DO_AVISO_MS, receberPresenca, type AvisoDaMesa } from "./avisosDaMesa.js";
 
 /** O aviso de quem se ausentou de propósito (a volta é pelo botão, dentro do prazo do servidor). */
 export const AVISO_DE_AUSENCIA = "Você se ausentou: um bot joga por você até você voltar. Volte pelo botão abaixo dentro do prazo — quem conta o tempo é o servidor.";
@@ -61,6 +62,10 @@ export interface TorneioOnline {
   entrar(codigo: string, nick: string, avatar: string): void;
   confirmar(sim: boolean): void;
   escolherAvatar(avatar: string): void;
+  /** A toalha das mesas (só o anfitrião, só no lobby; o servidor confere). */
+  escolherToalha(toalha: string): void;
+  /** O aviso do momento sobre outra pessoa da mesa, ou nada. Some sozinho. */
+  avisoDaMesa: AvisoDaMesa | null;
   iniciar(): void;
   sair(): void;
 }
@@ -90,6 +95,14 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
   const [prazo, setPrazo] = useState<TorneioOnline["prazo"]>(null);
   const [intervalo, setIntervalo] = useState<TorneioOnline["intervalo"]>(null);
   const [saiuDeVez, setSaiuDeVez] = useState<string | null>(null);
+  const [avisos, setAvisos] = useState<readonly AvisoDaMesa[]>([]);
+  // Um aviso por vez. Juntar mais alguém ao que está na tela (objeto novo) recomeça o tempo dele.
+  const avisoDaMesa = avisos[0] ?? null;
+  useEffect(() => {
+    if (!avisoDaMesa) return;
+    const id = setTimeout(() => setAvisos((f) => (f[0] === avisoDaMesa ? f.slice(1) : f)), DURACAO_DO_AVISO_MS);
+    return () => clearTimeout(id);
+  }, [avisoDaMesa]);
   /** Quem espera a resposta do "Ausentar-me" (o prazo do servidor). */
   const esperaDoPrazo = useRef<(() => void) | null>(null);
 
@@ -121,6 +134,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     setSaiuDeVez(null);
     setPrazo(null);
     setIntervalo(null);
+    setAvisos([]);
     setConexao("conectando");
     try {
       const s = await abrirTorneioComPrazo(abrir, pedido);
@@ -138,6 +152,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
         gravarPrazoDoServidor(s.codigo, p.restaMs);
         esperaDoPrazo.current?.();
       });
+      s.ao("TORNEIO_PRESENCA", (p) => setAvisos((f) => receberPresenca(f, p, performance.now())));
       s.ao("TORNEIO_INTERVALO", (iv) => setIntervalo({ fase: iv.fase, ate: performance.now() + iv.restaMs }));
       s.ao("TORNEIO_SAIU", (r) => {
         esquecerUltimoTorneio();
@@ -207,6 +222,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     setVoce(null);
     setMinhaMesa(null);
     setIntervalo(null);
+    setAvisos([]);
     setUltimo(lerUltimoTorneio());
     setAviso(AVISO_DE_AUSENCIA);
     setConexao("fora");
@@ -231,6 +247,8 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     entrar: (codigo, nick, avatar) => { void conectar({ tipo: "entrar", codigo: codigo.replace(/\D/g, ""), nick, avatar }); },
     confirmar: (sim) => { setRecusa(null); enviar?.enviar("TORNEIO_CONFIRMAR", { confirmado: sim }); },
     escolherAvatar: (avatar) => { setRecusa(null); enviar?.enviar("TORNEIO_AVATAR", { avatar }); },
+    escolherToalha: (theme) => { setRecusa(null); enviar?.enviar("TORNEIO_TOALHA", { theme }); },
+    avisoDaMesa,
     iniciar: () => { setRecusa(null); enviar?.enviar("TORNEIO_INICIAR", {}); },
     sair: () => {
       sessao.current?.sair();
@@ -239,6 +257,7 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
       setVoce(null);
       setMinhaMesa(null);
       setIntervalo(null);
+      setAvisos([]);
       setSaiuDeVez(null);
       setConexao("fora");
     },

@@ -11,7 +11,9 @@ import { servidor } from "../../server/dist/app.js";
 import { configurarTempos } from "../../server/dist/match/tempos.js";
 import { armazemEmDisco, configurarArmazem } from "../../server/dist/torneio/armazem.js";
 import { verificarDiretorio } from "../../server/dist/torneio/configuracao.js";
-import { configurarLimites } from "../../server/dist/torneio/coordenador.js";
+import { confirmar, configurarLimites, criarTorneio, iniciar, inscrever, mesasDaFase, sorteioDaSemente } from "../../server/dist/torneio/coordenador.js";
+import { configurarSementeDoProximoTorneio } from "../../server/dist/rooms/TorneioRoom.js";
+import { createServer } from "node:http";
 import { chmodSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +43,23 @@ if (process.platform !== "win32") chmodSync(dirDosTorneios, 0o700);
 verificarDiretorio(dirDosTorneios);
 configurarArmazem(armazemEmDisco(dirDosTorneios));
 console.log(`[servidor-e2e-torneio] torneios em disco: ${dirDosTorneios}`);
+
+// CONTROLE SÓ DESTE SERVIDOR DE TESTE (127.0.0.1): põe as duas primeiras pessoas do PRÓXIMO mini-torneio de 16 na
+// mesma mesa. Muda só o sorteio da chave, nunca as cartas. É o que permite ver as notícias sobre o colega de mesa.
+function sementeJuntos() {
+  for (let s = 1; s < 20_000; s++) {
+    const t = criarTorneio({ id: "x", codigo: "000000", formato: "mini16", agora: 0, semente: s });
+    for (const p of ["a", "b"]) { inscrever(t, { playerId: p }); confirmar(t, p, true); }
+    iniciar(t, "a", 0, sorteioDaSemente(s));
+    if (mesasDaFase(t, 0).some((m) => m.assentos.includes(0) && m.assentos.includes(1))) return s;
+  }
+  throw new Error("semente não encontrada");
+}
+const JUNTOS = sementeJuntos();
+createServer((req, res) => {
+  if (req.method === "POST" && req.url === "/juntos") configurarSementeDoProximoTorneio(JUNTOS);
+  res.end("ok");
+}).listen(Number(process.env.PORTA_DE_CONTROLE ?? 2571), "127.0.0.1");
 
 const porta = Number(process.env.PORT ?? 2569);
 await servidor.listen(porta);

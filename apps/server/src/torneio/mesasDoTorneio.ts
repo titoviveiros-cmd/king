@@ -26,6 +26,8 @@ export interface ConfigDaMesaDoTorneio {
   /** A chave da tentativa — só ela pode registrar o resultado no coordenador. */
   chave: string;
   assentos: AssentoDaMesaDoTorneio[];
+  /** A toalha do torneio (escolha do anfitrião, já conferida). Ausente ou desconhecida = a padrão. */
+  toalha?: string;
   /** A partida terminou: os fatos, do motor. Chamado UMA vez, pela própria sala. */
   aoTerminar(r: { partidaId: string; fatos: FatosDaMesa; participacao?: boolean[] }): void;
   /** A sala morreu sem reportar (descartada, derrubada). O coordenador decide reabrir. */
@@ -42,6 +44,8 @@ export interface ConfigDaMesaDoTorneio {
   aoDecidirPeloHumano?(playerId: string): void;
   /** Um gesto humano DELE foi aceito na mesa (carta, trunfo, próxima mão): a inatividade zera. */
   aoGestoHumano?(playerId: string): void;
+  /** Esta conta sentou (ou voltou a sentar) na mesa. Só notícia: nenhum prazo depende disto. */
+  aoSentar?(playerId: string): void;
 }
 
 /**
@@ -56,6 +60,8 @@ export interface MesaQueAceitaRetirada {
    * porta nenhuma — o prazo de 5 min é do coordenador.
    */
   assistirNoTorneio?(playerId: string): void;
+  /** Esta conta está na mesa AGORA, conectada e jogando por si? Só leitura. */
+  jogandoNoTorneio?(playerId: string): boolean;
 }
 export const aceitaRetirada = (sala: unknown): sala is MesaQueAceitaRetirada =>
   !!sala && typeof (sala as Partial<MesaQueAceitaRetirada>).retirarDoTorneio === "function";

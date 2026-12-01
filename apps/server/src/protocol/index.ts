@@ -450,6 +450,8 @@ export interface ClienteParaServidorTorneio {
   TORNEIO_AVATAR: DefinirAvatar;
   TORNEIO_CONFIRMAR: DefinirConfirmacao;
   TORNEIO_INICIAR: Record<string, never>;
+  /** A toalha das mesas do torneio: só o anfitrião, só no lobby, só a que ele liberou (conferido no servidor). */
+  TORNEIO_TOALHA: DefinirTemaDaMesa;
   TORNEIO_SAIR: Record<string, never>;
   /** Intervalo entre fases: "Estou pronto" (só humanos elegíveis da fase seguinte). */
   TORNEIO_PRONTO: Record<string, never>;
@@ -506,7 +508,22 @@ export interface SaidaDoTorneio {
   message: string;
 }
 
+/**
+ * O que aconteceu com OUTRA pessoa da sua mesa do torneio (aditivo, só para os humanos dela):
+ *   "ausente" = ausentou-se de propósito · "caiu" = perdeu a conexão · "voltou" = está jogando de novo ·
+ *   "prazo" = o prazo dela acabou · "abandonou" = saiu de vez por escolha.
+ * É só uma notícia: não muda prazo, vez nem assento, e nunca é reenviada. `restaMs` (servidor) só em "ausente" e "caiu".
+ */
+export type TipoDePresenca = "ausente" | "caiu" | "voltou" | "prazo" | "abandonou";
+export interface PresencaNaMesa {
+  tipo: TipoDePresenca;
+  /** O apelido no torneio: único e já público na chave. */
+  nome: string;
+  restaMs: number | null;
+}
+
 export interface ServidorParaClienteTorneio {
+  TORNEIO_PRESENCA: PresencaNaMesa;
   TORNEIO_VOCE: VoceNoTorneio;
   TORNEIO_SUA_MESA: SuaMesa;
   TORNEIO_RECUSA: RecusaDoTorneio;

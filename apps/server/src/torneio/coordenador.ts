@@ -26,7 +26,7 @@ import {
   type Classificacao, type FatosDaMesa, type FormatoId,
 } from "@king/engine";
 import { embaralharSeguro, inteiroSeguro } from "../match/baralho.js";
-import { AVATARES, NOMES_DE_BOT, avatarValido } from "../rooms/identidade.js";
+import { AVATARES, NOMES_DE_BOT, TEMAS_DA_MESA, TEMAS_LIVRES, avatarValido, temaValido, type TemaDaMesa } from "../rooms/identidade.js";
 
 /** Os limites operacionais. Decisões de produto, num lugar só. */
 export const LIMITES_PADRAO = Object.freeze({
@@ -227,11 +227,16 @@ export interface TorneioOnline {
    * nunca alcança um torneio anterior (em andamento ou já encerrado). Ausente = não rende.
    */
   xpLigado?: true;
+  /**
+   * A TOALHA das mesas (30/11/2026): a que o anfitrião escolheu no lobby ou, sem escolha, a que ele equipou.
+   * Vale em todas as fases e sobrevive ao reinício. Ausente (arquivo anterior) = a padrão.
+   */
+  toalha?: TemaDaMesa;
 }
 
 export type Recusa =
   | "TORNEIO_JA_COMECOU" | "TORNEIO_CHEIO" | "TORNEIO_ENCERRADO" | "NAO_INSCRITO" | "NAO_ANFITRIAO"
-  | "HUMANOS_INSUFICIENTES" | "AVATAR_INVALIDO" | "FORA_DA_FASE" | "PRAZO_DE_VOLTA_ESGOTADO";
+  | "HUMANOS_INSUFICIENTES" | "AVATAR_INVALIDO" | "TOALHA_INVALIDA" | "TOALHA_BLOQUEADA" | "FORA_DA_FASE" | "PRAZO_DE_VOLTA_ESGOTADO";
 
 export type Resposta<T = object> = ({ ok: true } & T) | { ok: false; code: Recusa; message: string };
 
@@ -322,6 +327,7 @@ export function desinscrever(t: TorneioOnline, playerId: string): boolean {
   if (t.anfitriao === playerId) {
     const proximo = [...t.inscritos].sort((a, b) => a.ordem - b.ordem)[0];
     t.anfitriao = proximo?.playerId ?? null;
+    delete t.toalha; // a toalha era do anterior: o novo começa na padrão, ou na que ele equipou
   }
   return true;
 }
@@ -335,6 +341,31 @@ export function definirAvatar(t: TorneioOnline, playerId: string, avatar: unknow
   }
   i.avatar = avatar;
   return { ok: true };
+}
+
+const ehToalha = (v: unknown): v is TemaDaMesa => typeof v === "string" && (TEMAS_DA_MESA as readonly string[]).includes(v);
+
+/** A toalha com que as mesas abrem. */
+export const toalhaDoTorneio = (t: Pick<TorneioOnline, "toalha">): TemaDaMesa => temaValido(t.toalha);
+
+/**
+ * O anfitrião escolhe a toalha das mesas, só no lobby: uma livre, ou uma das `liberadas` (as que o BANCO diz que
+ * ELE liberou). A mesma regra da sala comum.
+ */
+export function definirToalha(t: TorneioOnline, playerId: string, toalha: unknown, liberadas: ReadonlySet<string>): Resposta {
+  if (t.status !== "lobby") return recusa("FORA_DA_FASE", "O torneio já começou");
+  if (t.anfitriao !== playerId) return recusa("NAO_ANFITRIAO", "Só o anfitrião escolhe a toalha das mesas");
+  if (!ehToalha(toalha)) return recusa("TOALHA_INVALIDA", "Toalha desconhecida");
+  if (!TEMAS_LIVRES.includes(toalha) && !liberadas.has(toalha)) return recusa("TOALHA_BLOQUEADA", "Essa toalha ainda não foi liberada");
+  t.toalha = toalha;
+  return { ok: true };
+}
+
+/** Sem escolha ainda: vale a toalha que o anfitrião equipou. Devolve se mudou. */
+export function usarToalhaEquipada(t: TorneioOnline, playerId: string, toalha: unknown): boolean {
+  if (t.status !== "lobby" || t.anfitriao !== playerId || t.toalha !== undefined || !ehToalha(toalha)) return false;
+  t.toalha = toalha;
+  return true;
 }
 
 export function confirmar(t: TorneioOnline, playerId: string, confirmado: boolean): Resposta {
@@ -1054,6 +1085,8 @@ export function desserializar(texto: string): TorneioOnline | null {
   }
   // Marca do XP: só `true` vale. Outra forma não condena o torneio: some (= não rende XP).
   if (o.xpLigado !== undefined && o.xpLigado !== true) delete o.xpLigado;
+  // Toalha desconhecida também não condena o torneio: vale a padrão.
+  if (o.toalha !== undefined && !ehToalha(o.toalha)) delete o.toalha;
   // Intervalo entre fases e telemetria (27/11/2026): opcionais; qualquer outra forma é recusada.
   if (o.intervalo !== undefined && o.intervalo !== null) {
     const iv = o.intervalo as Record<string, unknown>;

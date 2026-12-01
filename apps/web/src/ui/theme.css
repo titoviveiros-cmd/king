@@ -1665,10 +1665,22 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .sl-lb{font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.7);letter-spacing:.16em;
   text-transform:uppercase;color:var(--faint);}
 .sl-cod{font-family:var(--disp);font-weight:800;font-size:clamp(2rem,8vw,3rem);letter-spacing:.22em;
-  color:var(--gold);background:none;border:none;cursor:pointer;line-height:1;padding:0;
-  display:flex;flex-direction:column;align-items:center;gap:4px;}
-.sl-cod i{font-style:normal;font-size:calc(var(--ui)*.7);letter-spacing:.14em;text-transform:uppercase;
-  color:var(--turq);}
+  color:var(--gold);}
+/* O CÓDIGO QUE SE COPIA (sala e torneio): o número é o botão, com o ícone ao lado. A confirmação fica por cima
+   dele, e não ao lado: aparecer e sumir não muda a altura nem a largura da linha. */
+.cc-caixa{position:relative;display:inline-flex;}
+.cc{position:relative;display:inline-flex;flex-direction:row;align-items:center;gap:.3em;min-height:40px;padding:0 .2em;
+  background:none;border:none;border-radius:12px;cursor:pointer;line-height:1;touch-action:manipulation;}
+.cc::after{content:"";position:absolute;inset:-5px 0;} /* o dedo alcança mais do que se vê, sem crescer a linha */
+.cc-num{margin-right:-.18em;}
+.cc-icone{width:.62em;height:.62em;min-width:17px;min-height:17px;flex:none;fill:none;stroke:var(--turq);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.cc:active .cc-icone{filter:brightness(1.4);}
+.cc:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+.cc-retorno{position:absolute;inset:0;display:grid;place-items:center;border-radius:12px;opacity:0;pointer-events:none;
+  font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.8);letter-spacing:.02em;white-space:nowrap;
+  color:var(--gold);background:linear-gradient(180deg,#4a2886,#2b1657);border:1.5px solid rgba(244,197,66,.6);transition:opacity .15s;}
+.cc-retorno.on{opacity:1;}
+.cc-retorno.falha{color:#ff9ecb;}
 .sl-hint{font-size:clamp(.66rem,1.6vh,.8rem);color:var(--faint);}
 /* CONVIDAR: na mesma linha do código (largura, nunca altura) e secundário — contorno, sem
    preenchimento, menor que as ações do lobby. O retorno aparece no próprio botão; a largura

@@ -24,22 +24,24 @@ import { protegerEntrada, registrarErroContido } from "./contencao.js";
 import { IdentidadeRecusada, verificadorEmUso, type IdentidadeVerificada } from "../auth/identidade.js";
 import {
   CODIGO, PROTOCOL_VERSION,
-  type DefinirAvatar, type DefinirConfirmacao, type OpcoesDoTorneio, type ServidorParaClienteTorneio,
+  type DefinirAvatar, type DefinirConfirmacao, type DefinirTemaDaMesa, type OpcoesDoTorneio,
+  type ServidorParaClienteTorneio, type TipoDePresenca,
 } from "../protocol/index.js";
 import {
   AVISO_DE_ABANDONO, abandonarDeVez, abandonou, abrirMesa, elegiveisDoIntervalo, emIntervalo, fecharIntervaloSeAcabou,
-  marcarPronto, prazoDeVolta, restoDoIntervalo, resumoDeDuracao, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar,
-  desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, iniciar, inscrever, marcarAusente,
+  marcarPronto, prazoDeVolta, restoDoIntervalo, resumoDeDuracao, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar, definirToalha,
+  desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, humanosDaMesa, iniciar, inscrever, marcarAusente,
   marcarDecisaoAutomatica, marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa,
   podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarResultado,
-  sorteioDaSemente, sorteioSeguro, temHumano, totalDeFases,
+  sorteioDaSemente, sorteioSeguro, temHumano, toalhaDoTorneio, totalDeFases, usarToalhaEquipada,
   type MesaOnline, type SorteioPublico, type TorneioOnline,
 } from "../torneio/coordenador.js";
 /** A frase da saída definitiva (escolha da pessoa, já confirmada na tela). */
 export const AVISO_DE_SAIDA_DEFINITIVA = "Você saiu do torneio. Um bot assumiu o seu lugar até o fim, e os demais seguem jogando.";
 import { armazemEmUso } from "../torneio/armazem.js";
-import { aceitaRetirada, depositarMesa } from "../torneio/mesasDoTorneio.js";
+import { aceitaRetirada, depositarMesa, type MesaQueAceitaRetirada } from "../torneio/mesasDoTorneio.js";
 import { creditoDoTorneio, fimCoerente } from "../torneio/xpDoTorneio.js";
+import { cosmeticosEmUso } from "../progresso/cosmeticos.js";
 import { politicaAtiva } from "../progresso/politicaDeXp.js";
 import { progressoEmUso } from "../progresso/servico.js";
 import { SALA_KING } from "./nomesDasSalas.js";
@@ -69,6 +71,11 @@ export const CAPACIDADE_PADRAO = Object.freeze({
    * onAuth, na entrada da mesa e em cada gesto na mesa).
    */
   rondaMs: 15_000,
+  /**
+   * Quanto uma queda espera antes de virar notícia na mesa: recarregar ou oscilar por um instante não avisa
+   * ninguém. Só atrasa o AVISO. A ausência continua contando do instante da queda.
+   */
+  avisoDeQuedaMs: 3_000,
 });
 
 /** Os limites EM USO. Mutáveis só para teste (mesmo padrão de `match/tempos.ts`). */
@@ -187,6 +194,8 @@ export const EstadoPublicoDoTorneio = schema({
   aguardados: ["number"],
   /** Ids de participante que já tocaram "Estou pronto". */
   prontos: ["number"],
+  /** A toalha das mesas. Aditivo: o cliente anterior a ignora, e o novo não oferece a escolha sem este campo. */
+  toalha: "string",
 }, "EstadoPublicoDoTorneio");
 export type EstadoPublicoDoTorneio = InstanceType<typeof EstadoPublicoDoTorneio>;
 
@@ -218,6 +227,15 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   #ritmo = new Map<string, { janela: number; n: number }>();
   /** Contas com a conexão CAÍDA, dentro da janela de reconexão (ainda em #conexoes, mas ausentes). */
   #caidos = new Set<string>();
+  /**
+   * NOTÍCIAS DA MESA: quem os colegas já sabem que está fora, e por quê. É o que garante uma notícia por
+   * mudança (sair depois de avisar a ausência, ou reconectar em partes, não repete). Só em memória: nenhum prazo
+   * ou assento depende disto.
+   */
+  #fora = new Map<string, "ausente" | "caiu">();
+  /** As toalhas que o anfitrião `#toalhasDe` liberou, pelo banco. As livres valem sempre. */
+  #toalhas: ReadonlySet<string> = new Set();
+  #toalhasDe: string | null = null;
   #vivo = true;
   #encerrando = false;
   /** O torneio acabou de verdade (não foi só a sala derrubada): o arquivo pode sair. */
@@ -332,6 +350,14 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       registrarAtividade(this.#t, Date.now());
       this.#mudou();
     });
+    this.onMessage("TORNEIO_TOALHA", (client: ClienteDoTorneio, msg: DefinirTemaDaMesa) => {
+      if (!this.#noRitmo(client)) return;
+      const playerId = client.userData?.playerId ?? "";
+      const r = definirToalha(this.#t, playerId, msg?.theme, this.#toalhasDe === playerId ? this.#toalhas : new Set());
+      if (!r.ok) return this.#recusar(client, r.code, r.message);
+      registrarAtividade(this.#t, Date.now());
+      this.#mudou();
+    });
     this.onMessage("TORNEIO_INICIAR", (client: ClienteDoTorneio) => {
       if (!this.#noRitmo(client)) return;
       this.#iniciar(client);
@@ -360,6 +386,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       this.#salvar();
       this.#naMesaDe(playerId, (mesa) => mesa.assistirNoTorneio?.(playerId));
       this.#mandarPrazo(playerId, false);
+      this.#noticiarSaida(playerId, "ausente");
     });
     // SAÍDA DEFINITIVA (já confirmada na tela): o bot assume de vez, sem volta; os demais seguem.
     this.onMessage("TORNEIO_ABANDONAR", (client: ClienteDoTorneio) => {
@@ -459,6 +486,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#mandarMesaSeHouver(id.playerId);
     this.#mandarPrazo(id.playerId, true);
     this.#mandarIntervalo(client);
+    this.#noticiarVolta(id.playerId);
+    this.#lerToalhas();
   }
 
   onReconnect(client: ClienteDoTorneio): void {
@@ -481,6 +510,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#mandarMesaSeHouver(playerId);
     this.#mandarPrazo(playerId, true);
     this.#mandarIntervalo(client);
+    this.#noticiarVolta(playerId);
   }
 
   async onDrop(client: ClienteDoTorneio, code?: number): Promise<void> {
@@ -492,6 +522,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     marcarAusente(this.#t, playerId, Date.now());
     this.#salvar();
     this.#refletir(playerId);
+    this.clock.setTimeout(() => { if (this.#caidos.has(playerId)) this.#noticiarSaida(playerId, "caiu"); }, CAPACIDADE_DO_SERVIDOR.avisoDeQuedaMs);
     try {
       await this.allowReconnection(client, CAPACIDADE_DO_SERVIDOR.reconexaoSegundos);
     } catch {
@@ -517,7 +548,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     if (this.#t.status === "lobby" && this.#t.anfitriao) {
       const c = this.#conexoes.get(this.#t.anfitriao);
       if (c) this.#contarQuemE(c);
+      this.#lerToalhas();
     }
+    this.#noticiarSaida(playerId, "ausente"); // já avisada (ausência ou queda), não repete
   }
 
   onDispose(): void {
@@ -591,6 +624,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
           const humano = p.humano && !abandonou(t, p.playerId!);
           return { playerId: humano ? p.playerId : null, nick: p.nome, avatar: p.avatar };
         }),
+        toalha: toalhaDoTorneio(t),
+        aoSentar: (playerId) => { if (this.#tentativaViva(m.id, chave)) this.#noticiarVolta(playerId); },
         aoTerminar: (r) => this.#registrar(m.id, chave, r.partidaId, r.fatos, r.participacao),
         aoPerder: () => this.#mesaPerdida(m.id, chave),
         podeSentar: (playerId) => this.#vivo && podeVoltar(this.#t, playerId, Date.now()),
@@ -662,6 +697,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
    * recusada por `podeVoltar` (4014). Quem ficou não é tocado.
    */
   #retirar(playerId: string, voluntaria = false): void {
+    this.#fora.delete(playerId);
+    this.#noticiar(playerId, voluntaria ? "abandonou" : "prazo");
     const p = participanteDe(this.#t, playerId);
     const m = p ? mesaAtualDe(this.#t, p.id) : undefined;
     const roomId = m ? this.#salasDasMesas.get(m.id) : undefined;
@@ -682,7 +719,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   }
 
   /** A KingRoom viva da mesa atual desta conta, se houver. */
-  #naMesaDe(playerId: string, fn: (mesa: { assistirNoTorneio?(p: string): void; retirarDoTorneio(p: string): void }) => void): void {
+  #naMesaDe(playerId: string, fn: (mesa: MesaQueAceitaRetirada) => void): void {
     const p = participanteDe(this.#t, playerId);
     const m = p ? mesaAtualDe(this.#t, p.id) : undefined;
     const roomId = m ? this.#salasDasMesas.get(m.id) : undefined;
@@ -690,6 +727,71 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     if (aceitaRetirada(mesa)) {
       try { fn(mesa); } catch { /* a mesa não derruba o torneio */ }
     }
+  }
+
+  // ══════════════════ NOTÍCIAS DA MESA (só aviso: nada aqui muda prazo, vez ou assento) ══════════════════
+
+  /**
+   * Conta aos outros humanos da MESA ATUAL desta conta. Quem está fora agora não recebe, nem depois ao voltar.
+   * Nunca lança: avisar não pode impedir uma entrada, uma volta ou a retirada de quem abandonou.
+   */
+  #noticiar(playerId: string, tipo: TipoDePresenca): void {
+    try {
+      const p = participanteDe(this.#t, playerId);
+      const m = p ? mesaAtualDe(this.#t, p.id) : undefined;
+      if (!p || !m) return;
+      const restaMs = tipo === "ausente" || tipo === "caiu" ? prazoDeVolta(this.#t, playerId, Date.now(), false)?.restaMs ?? null : null;
+      for (const outro of humanosDaMesa(this.#t, m)) {
+        const c = this.#conexoes.get(outro);
+        if (outro === playerId || !c || this.#caidos.has(outro) || this.#fora.has(outro) || !this.clients.includes(c)) continue;
+        this.#enviar(c, "TORNEIO_PRESENCA", { tipo, nome: p.nome, restaMs });
+      }
+    } catch (e) {
+      registrarErroContido("torneio", e, "notícia da mesa");
+    }
+  }
+
+  #noticiarSaida(playerId: string, tipo: "ausente" | "caiu"): void {
+    if (this.#t.status !== "andamento" || this.#fora.has(playerId)) return;
+    if (!participanteDe(this.#t, playerId) || !podeVoltar(this.#t, playerId, Date.now())) return;
+    this.#fora.set(playerId, tipo);
+    this.#noticiar(playerId, tipo);
+  }
+
+  /**
+   * "Retornou" só quando é verdade: conectado ao torneio E, com a mesa em jogo, sentado nela jogando por si
+   * (quem volta só para a chave ainda tem o bot jogando). Chamada pelas duas conexões; avisa na última.
+   */
+  #noticiarVolta(playerId: string): void {
+    if (!this.#fora.has(playerId) || !this.#conexoes.has(playerId) || this.#caidos.has(playerId)) return;
+    const p = participanteDe(this.#t, playerId);
+    if (p && mesaAtualDe(this.#t, p.id)?.estado === "jogando") {
+      let jogando = false;
+      this.#naMesaDe(playerId, (mesa) => { jogando = mesa.jogandoNoTorneio?.(playerId) === true; });
+      if (!jogando) return;
+    }
+    this.#fora.delete(playerId);
+    this.#noticiar(playerId, "voltou");
+  }
+
+  // ══════════════════ TOALHA ══════════════════
+
+  /**
+   * As toalhas do anfitrião atual, pelo banco (como na sala comum). Assíncrono e sem lançar: ninguém espera por
+   * isto, e a resposta só vale se ele ainda for o anfitrião. Sem resposta, só as livres.
+   */
+  #lerToalhas(): void {
+    const anfitriao = this.#t.anfitriao;
+    if (this.#t.status !== "lobby" || !anfitriao || this.#toalhasDe === anfitriao) return;
+    this.#toalhasDe = anfitriao;
+    this.#toalhas = new Set();
+    void (async () => {
+      const m = await cosmeticosEmUso().mesaDoJogador?.(anfitriao).catch(() => null);
+      if (!this.#vivo || this.#t.status !== "lobby" || this.#t.anfitriao !== anfitriao) return;
+      if (!m) { this.#toalhasDe = null; return; } // a próxima entrada dele tenta de novo
+      this.#toalhas = new Set(m.liberadas);
+      if (usarToalhaEquipada(this.#t, anfitriao, m.toalha)) this.#mudou();
+    })().catch((e) => { registrarErroContido("torneio", e, "toalhas do anfitrião"); });
   }
 
   // ══════════════════ INTERVALO ENTRE FASES ══════════════════
@@ -876,6 +978,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     const t = this.#t;
     const e = this.state;
     e.status = t.status;
+    e.toalha = toalhaDoTorneio(t);
     e.fase = faseAtual(t);
     e.campeao = t.campeao ?? -1;
     e.motivo = t.motivo ?? "";

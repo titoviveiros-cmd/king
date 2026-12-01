@@ -10,7 +10,7 @@
 import { createServer, type Server } from "node:http";
 import { SignJWT, exportJWK, generateKeyPair, type JWK } from "jose";
 import { cardId, chooseNormalTrump, legalCardsFor, type MatchState, type PlayerView, type Seat } from "@king/engine";
-import { PROTOCOL_VERSION, type AtualizacaoDeEstado, type BoasVindas, type SuaMesa, type VoceNoTorneio, type RecusaDoTorneio } from "../protocol/index.js";
+import { PROTOCOL_VERSION, type AtualizacaoDeEstado, type BoasVindas, type PresencaNaMesa, type SuaMesa, type VoceNoTorneio, type RecusaDoTorneio } from "../protocol/index.js";
 import { VerificadorDeIdentidade } from "../auth/identidade.js";
 
 type Chave = Awaited<ReturnType<typeof generateKeyPair>>["privateKey"];
@@ -131,6 +131,8 @@ export class Participante {
   intervalos: { fase: number; restaMs: number; em: number }[] = [];
   /** A confirmação da saída definitiva. */
   saidas: { message: string }[] = [];
+  /** As notícias sobre os outros humanos da mesa dele. */
+  presencas: PresencaNaMesa[] = [];
   mesa: JogadorDeMesa | null = null;
   /** Se falso, recebe "sua mesa" mas não entra (abandono). */
   entraNaMesa = true;
@@ -151,6 +153,7 @@ export class Participante {
     sala.onMessage("TORNEIO_PRAZO", (m: { restaMs: number | null; motivo: string | null }) => { this.prazos.push({ ...m, em: Date.now() }); });
     sala.onMessage("TORNEIO_INTERVALO", (m: { fase: number; restaMs: number }) => { this.intervalos.push({ ...m, em: Date.now() }); });
     sala.onMessage("TORNEIO_SAIU", (m: { message: string }) => { this.saidas.push(m); });
+    sala.onMessage("TORNEIO_PRESENCA", (m: PresencaNaMesa) => { this.presencas.push(m); });
     sala.onMessage("TORNEIO_SUA_MESA", (m: SuaMesa) => {
       this.mesas.push(m);
       if (this.entraNaMesa) void this.entrarNaMesa(m.codigo);

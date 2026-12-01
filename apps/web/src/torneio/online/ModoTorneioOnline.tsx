@@ -6,10 +6,12 @@
 //
 // A TELA NÃO DECIDE NADA. Quem passou, quem caiu, a fase e o campeão vêm prontos do servidor; o
 // texto de cada situação é escrito a partir do estado lido, sem conta nenhuma no cliente.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { sfxTap } from "../../audio/sounds.js";
 import { AVATARES, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
+import { CopiarCodigo } from "../../ui/CopiarCodigo.js";
+import { EscolhaDaMesa, nomeDaToalha } from "../../ui/EscolhaDaMesa.js";
 import { ORIGEM_DO_CONVITE } from "../../net/convite.js";
 import { FORMATOS, mesasNaFase, type FormatoId } from "../formatos.js";
 import { contracao } from "../telas.js";
@@ -18,6 +20,7 @@ import {
   contagem, ehFinal, mesasDaFaseLidas, minhaSituacao, nomeDaMesaOnline, participante, passou, podioOficial,
   type EstadoDoTorneio, type MesaLida,
 } from "./estado.js";
+import { ICONE_DO_AVISO, textoDoAviso, type AvisoDaMesa } from "./avisosDaMesa.js";
 import { MesaDoTorneioOnline } from "./MesaDoTorneioOnline.js";
 import { SaidaDoTorneioOnline } from "./SaidaDoTorneioOnline.js";
 import { prazoGuardado, relogioDoPrazo } from "./sessao.js";
@@ -164,6 +167,7 @@ export default function ModoTorneioOnline({
         />
         {/* O prazo de volta, se o SERVIDOR disser que um está correndo (o servidor joga por você). */}
         <AvisoDoPrazo prazo={t.prazo} flutuante />
+        <AvisoDaMesaFlutuante aviso={t.avisoDaMesa} naMesa />
         {painelDeSaida}
         {consultaEm === designada.codigo && (
           <ConsultaDaChave
@@ -190,6 +194,7 @@ export default function ModoTorneioOnline({
   return (
     <Moldura titulo={FORMATOS[e.formato].nome} formato={e.formato} onSair={vivo ? () => setSaidaAberta(true) : sair} rotuloSair={e.status === "lobby" ? "Sair" : "Início"}>
       {painelDeSaida}
+      <AvisoDaMesaFlutuante aviso={t.avisoDaMesa} />
       {/* Só para quem ainda está no torneio (jogando ou esperando): eliminado e fim não têm prazo. */}
       <AvisoDoPrazo prazo={vivo ? t.prazo : null} />
       {t.conexao === "reconectando" && <p className="tn-aviso" role="status">Reconectando ao torneio…</p>}
@@ -298,6 +303,9 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
   const [aviso, setAviso] = useState<string | null>(null);
   // O avatar já foi escolhido na entrada: a grade só abre se a pessoa quiser trocar.
   const [trocando, setTrocando] = useState(false);
+  const [escolhendoToalha, setEscolhendoToalha] = useState(false);
+  // Sem o campo, o servidor é anterior e não oferece a escolha.
+  const comToalha = e.toalha !== "";
   const convidar = async () => {
     const link = linkDoTorneio(e.codigo);
     const texto = `Vem jogar o mini-torneio do KING comigo 👑\nCódigo: ${e.codigo}\n${link}`;
@@ -313,7 +321,7 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
     <>
       <div className="tno-codigo">
         <span className="tno-codigo-rotulo">Código do torneio</span>
-        <span className="tno-codigo-num" aria-label={`Código ${e.codigo.split("").join(" ")}`}>{e.codigo}</span>
+        <CopiarCodigo className="tno-codigo-num" codigo={e.codigo} />
         <button className="btn violet" onClick={toque(() => { void convidar(); })}>Convidar</button>
       </div>
       {aviso && <p className="tn-sub" role="status">{aviso}</p>}
@@ -331,8 +339,27 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
           </li>
         ))}
       </ul>
+      {comToalha && escolhendoToalha && souAnfitriao && (
+        <section className="tno-toalha" aria-label="Toalha das mesas do torneio">
+          <span className="tno-toalha-previa tema-amostra" data-tema={e.toalha} role="img" aria-label={`Prévia: ${nomeDaToalha(e.toalha)}`}><i /><b aria-hidden>{nomeDaToalha(e.toalha)}</b></span>
+          <EscolhaDaMesa atual={e.toalha} souAnfitriao podeMexer={t.conexao === "conectado"} onEscolher={t.escolherToalha} comNiveis />
+        </section>
+      )}
       {!trocando ? (
-        <button className="tn-continuar" onClick={toque(() => setTrocando(true))}>Trocar avatar</button>
+        <div className="tno-escolhas">
+          <button className="tn-continuar" onClick={toque(() => { setTrocando(true); setEscolhendoToalha(false); })}>Trocar avatar</button>
+          {comToalha && (souAnfitriao ? (
+            <button className="tn-continuar tno-toalha-botao" aria-expanded={escolhendoToalha} onClick={toque(() => setEscolhendoToalha((v) => !v))}>
+              <i aria-hidden className="tema-amostra" data-tema={e.toalha} />
+              {escolhendoToalha ? "Concluir toalha" : `Toalha: ${nomeDaToalha(e.toalha)}`}
+            </button>
+          ) : (
+            <span className="tno-toalha-botao tn-sub">
+              <i aria-hidden className="tema-amostra" data-tema={e.toalha} />
+              Toalha do anfitrião: {nomeDaToalha(e.toalha)}
+            </span>
+          ))}
+        </div>
       ) : (
       <div className="tno-bichos" role="radiogroup" aria-label="Seu avatar no torneio">
         {AVATARES.map((id) => {
@@ -357,12 +384,13 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
           </button>
         )}
       </div>
-      {humanos < 2 && <RegraDosHumanos detalhe={`confirmados agora: ${humanos}`} />}
-      <p className="tn-sub">
+      {/* Com a toalha aberta, as explicações do fim dão lugar a ela: senão a lista de inscritos é cortada. */}
+      {humanos < 2 && !escolhendoToalha && <RegraDosHumanos detalhe={`confirmados agora: ${humanos}`} />}
+      {!escolhendoToalha && <p className="tn-sub">
         {souAnfitriao
           ? humanos < MIN_HUMANOS_DO_TORNEIO ? (MIN_HUMANOS_DO_TORNEIO === 1 ? "Você pode iniciar quando confirmar a sua participação." : "Você pode iniciar com pelo menos 2 humanos confirmados.") : "Ao iniciar, o elenco fecha: quem não confirmou fica de fora e as vagas viram bots."
           : "O anfitrião inicia quando todos estiverem prontos."}
-      </p>
+      </p>}
     </>
   );
 }
@@ -478,6 +506,26 @@ export function AvisoDoPrazo({ prazo, flutuante = false }: { prazo: TorneioOnlin
         : `O servidor está jogando por você. Jogue em até ${relogioDoPrazo(resta)} ou um bot assume o seu lugar de vez.`
       : `Prazo para voltar: ${relogioDoPrazo(resta)}.`;
   return <p className={`tno-prazo-servidor${flutuante ? " tno-prazo-flutuante" : ""}`} role="status" aria-live="off">⏳ {texto}</p>;
+}
+
+/**
+ * A NOTÍCIA SOBRE OUTRA PESSOA DA MESA: pequena, some sozinha e nunca recebe toque, para não atrapalhar a jogada.
+ * A área fica sempre montada: é assim que o leitor de tela anuncia cada texto novo. O prazo só corre na tela, a
+ * partir do que o servidor informou, e não é reanunciado a cada segundo.
+ */
+export function AvisoDaMesaFlutuante({ aviso, naMesa = false }: { aviso: AvisoDaMesa | null; naMesa?: boolean }) {
+  const agora = useRelogio(aviso?.ate != null);
+  const falado = useMemo(() => (aviso ? textoDoAviso(aviso, performance.now()) : ""), [aviso]);
+  return (
+    <div className={`tno-avisos${naMesa ? " na-mesa" : ""}`}>
+      <span className="tno-aviso-falado" role="status">{falado}</span>
+      {aviso && (
+        <p key={`${aviso.tipo}:${aviso.nomes.join()}`} className={`tno-aviso ${aviso.tipo}`} aria-hidden>
+          <i>{ICONE_DO_AVISO[aviso.tipo]}</i><span>{textoDoAviso(aviso, agora)}</span>
+        </p>
+      )}
+    </div>
+  );
 }
 
 /**
