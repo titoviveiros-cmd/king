@@ -5,7 +5,8 @@
  *     orientada a entrar pelo código, e é o servidor que confere a conta.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MARCA_DA_CONTA } from "../auth/contaDoAparelho.js";
+import { Client } from "@colyseus/sdk";
+import { anotarContaDoAparelho, MARCA_DA_CONTA } from "../auth/contaDoAparelho.js";
 import { esquecerPortaDeAutenticacao } from "../auth/clienteSupabase.js";
 import { CHAVES_DAS_VOLTAS, exclusaoConfigurada } from "../auth/servicosDaConta.js";
 import { MARCADOR_DE_SESSAO } from "../auth/sessaoNativa.js";
@@ -18,8 +19,8 @@ import {
 } from "../torneio/online/registro.js";
 import { useTorneioOnline } from "../torneio/online/useTorneioOnline.js";
 import { torneioParaVoltar } from "../torneio/online/useTorneioParaVoltar.js";
-import { envolverTorneio } from "../torneio/online/sessao.js";
-import { apagarSavesDaConta, cofreDaVolta, CONTA_DESCONHECIDA, donoDosSaves, idDoToken } from "./donoDosSaves.js";
+import { abridorDeTorneio } from "../torneio/online/sessao.js";
+import { apagarSavesDaConta, cofreDaConta, cofreDaVolta, CONTA_DESCONHECIDA, donoDosSaves, idDoToken } from "./donoDosSaves.js";
 import { montarHook, prepararAmbienteDeHook } from "./rodarHook.js";
 import { useKingOnline } from "./useKingOnline.js";
 import { conferirEAplicar } from "./useSalaParaVoltar.js";
@@ -48,7 +49,7 @@ beforeEach(() => {
   });
   Object.assign(g.document, { addEventListener() {}, removeEventListener() {}, visibilityState: "visible" });
 });
-afterEach(() => { desfazer(); esquecerPortaDeAutenticacao(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+afterEach(() => { desfazer(); anotarContaDoAparelho(null); vi.restoreAllMocks(); esquecerPortaDeAutenticacao(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const tokenDe = (id: string) => [b64({ alg: "HS256", typ: "JWT" }), b64({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600 }), "x"].join(".");
@@ -156,6 +157,26 @@ describe("cada conta tem a própria volta, por modalidade", () => {
     expect(lerRecuperacao()).toBeNull();
     local.set(MARCA_DA_CONTA, A);
     expect(lerRecuperacao()).toBe("0315:da-a");
+  });
+
+  it("no APP, com o cofre do sistema fechado (sessão só na memória): a volta gravada é a que a Home lê, e some ao sair", async () => {
+    // sem sessão no localStorage e com o marcador apagado: nada no aparelho diz quem é
+    anotarContaDoAparelho(A);
+    local.delete(MARCA_DA_CONTA);
+    expect(donoDosSaves()).toBeNull();
+    guardarRecuperacao("0315:da-a", cofreDaConta(A)); // como a entrada confirmada pelo servidor grava
+    guardarUltimoTorneio("123456", undefined, undefined, cofreDaConta(A));
+    expect(visiveis()).toEqual(["0315:da-a", "123456"]);
+    anotarContaDoAparelho(B);
+    local.delete(MARCA_DA_CONTA);
+    expect(visiveis(), "outra conta nesta execução").toEqual([null, null]);
+    anotarContaDoAparelho(null);
+    expect(visiveis(), "saiu, ou o app reabriu sem sessão").toEqual([null, null]);
+    expect(de("sem-conta")).toBe("[]");
+    // a sessão guardada, quando existe, manda mais do que a memória
+    anotarContaDoAparelho(A);
+    entrar(B);
+    expect(visiveis()).toEqual([null, null]);
   });
 
   it("excluir a conta A apaga só as voltas de A: as de B e as sem dono ficam", () => {
@@ -398,11 +419,20 @@ describe("a conta muda NO MEIO da partida: tudo continua na volta de quem entrou
     await h.desmontar();
   });
 
-  it("TORNEIO: a conta da sessão é a do TOKEN que o servidor aceitou", () => {
+  it("TORNEIO: a conta da sessão é a do TOKEN enviado ao servidor, ao criar e ao entrar", async () => {
     const sala = { roomId: "123456", state: undefined, onStateChange() {}, onMessage() {}, onDrop() {}, onReconnect() {}, onLeave() {}, send() {}, leave() {} };
     expect(idDoToken(tokenDe(A))).toBe(A);
     expect([idDoToken("lixo"), idDoToken("a.b.c")]).toEqual([null, null]);
-    expect(envolverTorneio(sala as never, idDoToken(tokenDe(A))).conta).toBe(A);
+    const enviados: unknown[] = [];
+    vi.spyOn(Client.prototype, "create").mockImplementation((async (_: unknown, o: { accessToken?: string }) => { enviados.push(o.accessToken); return sala; }) as never);
+    vi.spyOn(Client.prototype, "joinById").mockImplementation((async (_: unknown, o: { accessToken?: string }) => { enviados.push(o.accessToken); return sala; }) as never);
+    // a conta do aparelho vira B assim que o token de A é lido
+    const abrir = abridorDeTorneio("ws://127.0.0.1:1", { token: async () => { entrar(B); return tokenDe(A); } });
+    for (const pedido of [{ tipo: "criar", formato: "mini16" }, { tipo: "entrar", codigo: "123456" }]) {
+      entrar(A);
+      expect((await abrir({ ...pedido, nick: "Ana", avatar: "coruja" } as never)).conta).toBe(A);
+    }
+    expect(enviados).toEqual([tokenDe(A), tokenDe(A)]);
   });
 });
 

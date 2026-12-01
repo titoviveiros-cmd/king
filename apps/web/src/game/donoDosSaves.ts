@@ -20,7 +20,7 @@
 import { identidadeConfigurada } from "../auth/identidade.js";
 import { chaveDaSessao } from "../auth/progresso.js";
 import { marcadorDeSessao } from "../auth/sessaoNativa.js";
-import { MARCA_DA_CONTA } from "../auth/contaDoAparelho.js";
+import { contaDestaExecucao, MARCA_DA_CONTA } from "../auth/contaDoAparelho.js";
 
 /** Onde um save é lido e gravado. Interface estreita: os testes passam um armazenamento falso. */
 export interface Armazenamento {
@@ -108,7 +108,8 @@ function temContas(): boolean {
  */
 export function cofreDaVolta(local: Armazenamento | null = localDoAparelho()): Armazenamento | null {
   if (!local || !temContas()) return local;
-  const dono = donoDosSaves(local);
+  // No app, se o cofre do sistema não abriu, a sessão mora só na memória e não deixa marca nenhuma no aparelho.
+  const dono = donoDosSaves(local) ?? idValido(contaDestaExecucao());
   return dono === CONTA_DESCONHECIDA ? null : comSufixo(local, dono ?? "sem-conta");
 }
 
