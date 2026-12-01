@@ -127,10 +127,12 @@ describe("o painel pronto (convite por link ou entrada que falhou)", () => {
     expect(preparoDoConvite({ codigo: "0315" })).toEqual({ codigo: "0315" });
   });
 
-  it("entrar SÓ pelo toque: a única chamada a onEntrar está no clique do botão", () => {
+  it("entrar SÓ por um gesto: a única chamada a onEntrar está no envio do formulário (o botão ou o Enter, com o código completo)", () => {
     const codigo = FONTE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     expect(codigo.match(/online\.onEntrar\(/g)).toHaveLength(1);
-    expect(codigo).toMatch(/onClick=\{\(\) => \{ sfxTap\(\); entrarEmSala\(\(\) => comAvatarDosAmigos\(\(a\) => online\.onEntrar\(codigo, nome, a\)\), codigo\); \}\}/);
+    expect(codigo).toMatch(/onSubmit=\{\(ev\) => \{\s*ev\.preventDefault\(\);\s*sfxTap\(\);\s*entrarEmSala\(\(\) => comAvatarDosAmigos\(\(a\) => online\.onEntrar\(codigo, nome, a\)\), codigo\);\s*\}\}/);
+    expect(codigo).toMatch(/type="submit"\s*className="btn gold wide"\s*disabled=\{codigo\.length < TAMANHO_CODIGO\}/);
+    expect(codigo).not.toMatch(/requestSubmit|\.submit\(/); // o convite preenche e foca; nunca envia
     // a troca de sala só roda a entrada guardada quando a pessoa toca em "Ir para outra sala"
     expect(codigo.match(/\bir\(\)/g)).toHaveLength(1);
     expect(codigo).toContain('rotulo: "Ir para outra sala", tom: "ghost", onClick: () => { const ir = trocandoDeSala; setTrocandoDeSala(null); ir(); }');

@@ -19,7 +19,7 @@
 // A Room é transporte e fan-out; a validação vive em `match/autoridade.ts`, pura e sem Colyseus;
 // e a REGRA vive só em `@king/engine`. Nada de KING é reimplementado aqui.
 import { randomUUID } from "node:crypto";
-import { CloseCode, Room, ServerError, generateId, type Client } from "colyseus";
+import { ClientState, CloseCode, Room, ServerError, generateId, type Client } from "colyseus";
 import { liberarCodigo, reservarCodigo } from "./codigos.js";
 import {
   AVATAR_PADRAO, AVATARES, TEMA_PADRAO, TEMAS_DA_MESA, TEMAS_LIVRES, avatarDeBot, avatarValido, nomeDeBotLivre, temaValido,
@@ -43,6 +43,7 @@ import { participou, type AssentoAoFim } from "../progresso/resultado.js";
 import { capturadorDoRei } from "../progresso/capturaDoRei.js";
 import type { Posicao } from "../progresso/tipos.js";
 import {
+  FECHAMENTO_POR_AUSENCIA, type TipoDePresenca,
   CODIGO, PROTOCOL_VERSION, difundir, enviar,
   type Causa, type DefinirAvatar, type DefinirPronto, type DefinirTemaDaMesa, type EnviarMensagemSocial,
   type EscolherTrunfo,
@@ -149,6 +150,8 @@ export const EstadoPublicoDaSala = schema({
    */
   tableTheme: "string",
   seats: [AssentoPublico],
+  /** Este servidor entende `CLIENT_ABANDON`. Ausente = servidor anterior, que derrubaria quem a enviasse. */
+  abandonoExplicito: "boolean",
 }, "EstadoPublicoDaSala");
 export type EstadoPublicoDaSala = InstanceType<typeof EstadoPublicoDaSala>;
 
@@ -187,6 +190,8 @@ function identidadeDe(auth: unknown): IdentidadeVerificada | null {
 }
 
 const ASSENTO_VAZIO = "";
+/** De quanto em quanto tempo se confere se uma volta já foi confirmada. Só atrasa o aviso "retornou". */
+const ESPERA_DA_CONFIRMACAO_MS = 50;
 /**
  * O avatar de quem ainda não escolheu.
  *
@@ -311,6 +316,15 @@ export class KingRoom extends Room<{
   #prontosAutomaticos = 0;
   /** Sala sem nenhuma conexão viva: se ninguém voltar, ela morre. */
   #timerOrfa: { clear(): void } | null = null;
+  /** A sala está sendo desfeita: os fechamentos que vêm daí não são abandono nem notícia. */
+  #encerrando = false;
+  /** As conexões que pediram o abandono. É da CONEXÃO: se ela cair antes de sair, o pedido morre com ela. */
+  #pediuAbandono = new WeakSet<ClienteDoKing>();
+  /** SERVER-ONLY. Quem abandonou ESTA partida: um bot ficou com o lugar, e a conta não entra mais nela. */
+  #abandonaram = new Set<string>();
+  /** Quem está fora e já virou notícia na mesa (só a volta dessas pessoas é contada), e as quedas a contar. */
+  #foraDaMesa = new Set<string>();
+  #quedasAContar = new Map<string, { clear(): void }>();
 
   /**
    * ANFITRIÃO — o `playerId` de quem manda nos bots. É o primeiro humano a entrar.
@@ -413,6 +427,7 @@ export class KingRoom extends Room<{
     estado.roomId = this.roomId;
     estado.status = "lobby" satisfies StatusDaSala;
     estado.tableTheme = TEMA_PADRAO;
+    estado.abandonoExplicito = true;
     estado.seats = new ArraySchema<AssentoPublico>();
     for (let s = 0; s < ASSENTOS; s++) estado.seats.push(assentoVazio(s));
     this.setState(estado);
@@ -496,7 +511,7 @@ export class KingRoom extends Room<{
       if (!dados) return;
       if (this.#portaDoTorneioFechada(dados.playerId)) return;
       const r = this.autoridade.jogarCarta(dados.seat, dados.playerId, msg);
-      // "Própria" é do DONO do assento no elenco congelado. Quem sentou no lugar de quem saiu de vez
+      // "Própria" é do DONO do assento no elenco congelado. Quem se sentasse num lugar que ficou vago
       // joga pelo assento, mas as cartas dele não viram participação (nem XP) de outra pessoa.
       if (r.ok && !r.duplicada) this.#contarJogada(dados.seat, dados.playerId === this.#elenco[dados.seat]?.playerId);
       if (r.ok && !r.duplicada) this.#gestoNoTorneio(dados.playerId);
@@ -527,6 +542,10 @@ export class KingRoom extends Room<{
       // Desfazer pode ter desmontado a espera do piso do Placar, que trocou o relógio do pronto automático:
       // ele volta a contar. O prazo é o de sempre (do fim da mão): desfazer não rende tempo.
       if (!this.#tentarAvancar() && !r.duplicada && msg?.ready === false) this.#reagendar();
+    });
+
+    this.onMessage("CLIENT_ABANDON", (client: ClienteDoKing) => {
+      if (client.userData && !this.#torneio && this.state.status === "playing") this.#pediuAbandono.add(client);
     });
 
     // ── cosmético da sala ─────────────────────────────────────────────────────────────────────
@@ -956,6 +975,8 @@ export class KingRoom extends Room<{
     // "pedi a próxima mão" — deixá-la ligada faria o consenso nascer satisfeito.
     for (const a of this.state.seats) a.ready = false;
     this.#publicar("MATCH_STARTED");
+    // Quem caiu no lobby depois de ficar pronto começa a partida fora: os outros também ficam sabendo.
+    for (const a of this.state.seats) if (!a.bot && !a.connected) this.#noticiarQueda({ playerId: a.playerId, seat: a.seat as Seat });
   }
 
   // ══════════════════ RELÓGIO AUTORITATIVO E ASSISTÊNCIA ══════════════════
@@ -966,7 +987,7 @@ export class KingRoom extends Room<{
    * Três casos, com naturezas diferentes e o mesmo tratamento no relógio:
    *   • BOT — decide sempre, por definição;
    *   • humano ausente em assistência contínua — decide enquanto ele não voltar;
-   *   • assento VAGO (o dono saiu de vez de uma sala comum) — decide a partir do 1º prazo vencido e até
+   *   • assento VAGO (só um convidado sem conta deixa um em partida, ver `#guardarLugar`) — decide a partir do 1º prazo vencido e até
    *     alguém sentar nele, para quem ficou nunca ter a partida parada.
    *
    * Em todos, o prazo é a cortesia curta em vez do prazo humano: ninguém precisa esperar 25s
@@ -1493,6 +1514,9 @@ export class KingRoom extends Room<{
 
     const identidade = identidadeDe(client.auth);
     if (this.#torneio) return this.#entrarNaMesaDoTorneio(client, identidade, options);
+    if (identidade && this.#abandonaram.has(identidade.playerId)) {
+      throw new ServerError(CODIGO.PARTIDA_ABANDONADA, "Você abandonou esta partida e não pode voltar a ela");
+    }
 
     /**
      * UMA IDENTIDADE PERMANENTE, UM ASSENTO POR MESA.
@@ -1509,7 +1533,9 @@ export class KingRoom extends Room<{
       );
     }
 
-    const seat = this.#assentoPermitido(identidade?.playerId);
+    // O LUGAR GUARDADO (`#guardarLugar`): a conta volta a ele pelo código da sala, e a nenhum outro.
+    const guardado = identidade ? this.state.seats.findIndex((a) => !a.bot && a.playerId === identidade.playerId) : -1;
+    const seat = guardado >= 0 ? guardado as Seat : this.#assentoPermitido(identidade?.playerId);
     if (seat === null) {
       // Rede de segurança: o `maxClients` já barra o 5º antes de chegar aqui.
       throw new ServerError(CODIGO.SALA_CHEIA, "A sala já tem quatro jogadores");
@@ -1541,6 +1567,7 @@ export class KingRoom extends Room<{
     this.#conexaoAtiva.set(dados.playerId, client);
     this.#timerOrfa?.clear();
     this.#timerOrfa = null;
+    if (guardado >= 0) return this.#retomarLugar(client, dados);
 
     // O PRIMEIRO humano a entrar é o anfitrião. Se o anfitrião anterior saiu, o assento fica
     // órfão de dono e o próximo a chegar assume — senão ninguém poderia mexer nos bots.
@@ -1601,8 +1628,8 @@ export class KingRoom extends Room<{
    *   • saída CONSENTIDA no lobby  → libera o assento na hora (comportamento da Fase 5)
    *   • qualquer outra queda       → o assento é RESERVADO e ninguém mais pode ocupá-lo
    *
-   * Sem timeout nesta fase: quem cai durante a partida mantém o assento até voltar. Abandono
-   * definitivo e takeover por bot são fase própria.
+   * Quem cai durante a partida mantém o assento até o fim dela. Só quem ABANDONA (`CLIENT_ABANDON` e a
+   * saída consentida, em `onLeave`) perde o lugar, que passa a um bot (01/12/2026).
    */
   async onDrop(client: ClienteDoKing, code?: number): Promise<void> {
     const dados = client.userData;
@@ -1617,13 +1644,7 @@ export class KingRoom extends Room<{
       return;
     }
 
-    this.state.seats[dados.seat].connected = false;
-    difundir(this, "PLAYER_CONNECTION", { seat: dados.seat, connected: false });
-    this.#armarTimerDeSalaOrfa();
-    // Uma queda NÃO reagenda PLAY nem TRUMP: o prazo é do ESTADO, não da conexão — é o que
-    // impede transformar "cair" em pedir tempo (decisão D3). O relógio de READY é a exceção
-    // legítima: quem sumiu passa a ter o prazo CURTO, o que encurta a espera dos outros.
-    if (this.#pendencia?.tipo === "READY") this.#reagendar();
+    this.#marcarQueda(dados, code);
 
     const espera = this.allowReconnection(client, "manual");
 
@@ -1633,7 +1654,8 @@ export class KingRoom extends Room<{
     let prazo: { clear(): void } | null = null;
     if (this.state.status === "lobby") {
       prazo = this.clock.setTimeout(
-        () => espera.reject(new Error("prazo de reserva do lobby esgotado")),
+        // A partida pode ter começado enquanto a pessoa estava fora: aí a reserva já não expira.
+        () => { if (this.state.status === "lobby") espera.reject(new Error("prazo de reserva do lobby esgotado")); },
         TEMPOS.lobbyReservaAposQueda,
       );
     }
@@ -1643,8 +1665,97 @@ export class KingRoom extends Room<{
       prazo?.clear();
     } catch {
       prazo?.clear();
-      this.#liberarAssento(dados);
+      // Em partida, a espera só falha sozinha quando a conexão cai antes de confirmar uma volta: não é abandono.
+      if (this.state.status === "playing") this.#guardarLugar(dados);
+      else this.#liberarAssento(dados);
     }
+  }
+
+  /** A conexão caiu: o lugar continua da pessoa, e o resto da mesa fica sabendo. */
+  #marcarQueda(dados: DadosDaConexao, code?: number): void {
+    this.state.seats[dados.seat].connected = false;
+    difundir(this, "PLAYER_CONNECTION", { seat: dados.seat, connected: false });
+    this.#armarTimerDeSalaOrfa();
+    // Uma queda NÃO reagenda PLAY nem TRUMP: o prazo é do ESTADO, não da conexão — é o que
+    // impede transformar "cair" em pedir tempo (decisão D3). O relógio de READY é a exceção
+    // legítima: quem sumiu passa a ter o prazo CURTO, o que encurta a espera dos outros.
+    if (this.#pendencia?.tipo === "READY") this.#reagendar();
+    this.#noticiarQueda(dados, code);
+  }
+
+  /**
+   * Sem volta pela credencial (a conexão caiu antes de confirmar uma volta, ou a pessoa saiu sem pedir o
+   * abandono), com a partida em curso: o lugar continua da CONTA, que volta a ele pelo código. Enquanto isso, vale a regra de quem caiu.
+   * Um convidado sem conta não tem como provar que o lugar é dele: ele fica vago, como antes.
+   */
+  #guardarLugar(dados: DadosDaConexao): void {
+    if (this.#encerrando || !dados.identidadePermanente) return this.#liberarAssento(dados);
+    if (this.state.seats[dados.seat].playerId !== dados.playerId) return;
+    this.#esquecerConexoes(dados.playerId);
+    // Sem reserva no framework, a sala vazia seria desfeita na hora. Daqui em diante, quem a encerra é o prazo
+    // da sala vazia (`salaOrfa`), como sempre.
+    this.autoDispose = false;
+  }
+
+  #esquecerConexoes(playerId: string): void {
+    for (const [sid, d] of this.#sessoes) {
+      if (d.playerId === playerId) { this.#sessoes.delete(sid); this.#mostra.delete(sid); }
+    }
+    this.#conexaoAtiva.delete(playerId);
+  }
+
+  // ══════════════════ NOTÍCIAS DA MESA (salas comuns, 01/12/2026) ══════════════════
+  //
+  // Um fato por vez, depois de acontecer, só aos outros e só com a partida em curso. Nada é guardado nem
+  // reenviado, e nenhum prazo, vez ou assento depende disto.
+
+  /** Nunca lança: avisar não pode impedir uma queda, uma volta ou uma substituição. */
+  #noticiar(tipo: TipoDePresenca, de: string, nome: string, seat: Seat): void {
+    if (this.#torneio || this.#encerrando || this.state.status !== "playing") return;
+    try {
+      for (const c of this.clients) {
+        if (c.userData && c.userData.playerId !== de) enviar(c, "PLAYER_PRESENCE", { tipo, nome, seat, restaMs: null });
+      }
+    } catch (e) {
+      registrarErroContido("mesa", e, "notícia da mesa");
+    }
+  }
+
+  /**
+   * A ausência de propósito (e a saída sem abandono) é contada na hora. A queda espera um pouco: recarregar a
+   * página não avisa ninguém.
+   */
+  #noticiarQueda({ playerId, seat }: { playerId: string; seat: Seat }, code?: number): void {
+    if (this.state.status !== "playing" || this.#foraDaMesa.has(playerId)) return;
+    const contar = (tipo: "ausente" | "caiu") => {
+      this.#quedasAContar.delete(playerId);
+      const a = this.state.seats[seat];
+      if (a.playerId !== playerId || a.connected || this.state.status !== "playing") return;
+      this.#foraDaMesa.add(playerId);
+      this.#noticiar(tipo, playerId, a.nick, seat);
+    };
+    this.#quedasAContar.get(playerId)?.clear();
+    if (code === FECHAMENTO_POR_AUSENCIA || code === CloseCode.CONSENTED) return contar("ausente");
+    this.#quedasAContar.set(playerId, this.clock.setTimeout(() => contar("caiu"), TEMPOS.avisoDeQueda));
+  }
+
+  #cancelarAvisoDeQueda(playerId: string): void {
+    this.#quedasAContar.get(playerId)?.clear();
+    this.#quedasAContar.delete(playerId);
+  }
+
+  /**
+   * "Retornou" só depois que o aparelho da pessoa CONFIRMA a volta. Uma volta que cai antes disso não conta: ela
+   * continua fora, e a queda não é contada de novo.
+   */
+  #noticiarVolta(client: ClienteDoKing, dados: DadosDaConexao): void {
+    const { playerId, seat } = dados;
+    if (!this.#foraDaMesa.has(playerId)) return;
+    this.clock.setTimeout(() => {
+      if (this.#conexaoAtiva.get(playerId) !== client || !this.clients.includes(client)) return;
+      if (client.state !== ClientState.JOINED) return this.#noticiarVolta(client, dados);
+      if (this.#foraDaMesa.delete(playerId)) this.#noticiar("voltou", playerId, this.state.seats[seat].nick, seat);
+    }, ESPERA_DA_CONFIRMACAO_MS);
   }
 
   /**
@@ -1710,6 +1821,13 @@ export class KingRoom extends Room<{
     client.userData = dados;
     this.#timerOrfa?.clear();
     this.#timerOrfa = null;
+    this.#retomarLugar(client, dados);
+    // Mesa de torneio ainda esperando os humanos: quem voltou pode ser o último que faltava.
+    if (this.#torneio && this.state.status === "lobby") this.#iniciarMesaDoTorneio(false);
+  }
+
+  /** A pessoa está de novo no lugar dela, pela credencial ou pela conta. */
+  #retomarLugar(client: ClienteDoKing, dados: DadosDaConexao): void {
     const assento = this.state.seats[dados.seat];
     assento.connected = true;
     // O humano voltou: a assistência contínua termina AQUI. A próxima decisão é dele, com prazo
@@ -1727,12 +1845,16 @@ export class KingRoom extends Room<{
     });
     // estado ATUAL, nunca o de antes da queda
     this.#publicarPara(client, "RECONNECTED");
-    // Mesa de torneio ainda esperando os humanos: quem voltou pode ser o último que faltava.
-    if (this.#torneio && this.state.status === "lobby") this.#iniciarMesaDoTorneio(false);
+    this.#cancelarAvisoDeQueda(dados.playerId);
+    this.#noticiarVolta(client, dados);
   }
 
-  /** Só é chamado quando a saída é definitiva. */
-  onLeave(client: ClienteDoKing): void {
+  /**
+   * A conexão acabou sem reserva. Nem sempre é abandono: só a saída consentida de quem o PEDIU
+   * (`CLIENT_ABANDON`). O framework também chama isto quando a conexão cai no meio de uma volta, para todos ao
+   * desfazer a sala, e para um cliente anterior, cujo "Sair" não pergunta nada.
+   */
+  onLeave(client: ClienteDoKing, code?: number): void {
     const dados = client.userData;
     if (!dados) return;
     if (this.#conexaoAtiva.get(dados.playerId) !== client) return; // socket obsoleto
@@ -1749,9 +1871,55 @@ export class KingRoom extends Room<{
       if (this.state.status === "finished" && this.clients.length === 0) void this.disconnect();
       return;
     }
-    this.#liberarAssento(dados);
+    if (this.state.status !== "playing" || this.#encerrando) this.#liberarAssento(dados);
+    else if (code === CloseCode.CONSENTED && this.#pediuAbandono.has(client)) this.#substituirPorBot(dados);
+    else if (!dados.identidadePermanente) this.#liberarAssento(dados);
+    else {
+      this.#marcarQueda(dados, code);
+      this.#guardarLugar(dados);
+    }
     // Quem sai de vez pode ser a última conexão viva, com outro lugar reservado para quem só caiu.
     this.#armarTimerDeSalaOrfa();
+  }
+
+  /**
+   * ABANDONO (decisão do dono, 01/12/2026): um BOT fica com o lugar até o fim, na hora. Cartas, pontos, mão e
+   * vez são do ASSENTO e não mudam. O nome e o avatar também ficam: são os do placar desta partida, e o selo de
+   * bot diz quem joga agora. Com uma pessoa só, a partida segue até o fim: o mínimo de 2 vale para começar.
+   *
+   * O XP não muda: ele nasce do elenco congelado no início, em que o lugar continua sendo de quem saiu
+   * (desconectado), e as jogadas do bot não são jogadas próprias de ninguém.
+   */
+  #substituirPorBot(dados: DadosDaConexao): void {
+    const assento = this.state.seats[dados.seat];
+    if (assento.playerId !== dados.playerId) return;
+    const evento = { seat: dados.seat, playerId: dados.playerId, nick: assento.nick };
+    this.#esquecerConexoes(dados.playerId);
+    this.#cancelarAvisoDeQueda(dados.playerId);
+    this.#foraDaMesa.delete(dados.playerId);
+    this.#abandonaram.add(dados.playerId);
+    assento.playerId = PREFIXO_BOT + dados.seat;
+    assento.bot = true;
+    assento.connected = true;
+    assento.assisted = false;
+    apagarCosmeticos(assento);
+    if (this.#host === dados.playerId) this.#passarAnfitriao();
+    difundir(this, "PLAYER_LEFT", evento);
+    // O prazo da jogada em curso só pode ENCURTAR. No Placar, o bot já entra pronto; o piso continua valendo.
+    if (this.#pendencia?.tipo === "READY") {
+      this.#prontosDosBots();
+      if (!this.#tentarAvancar()) this.#reagendar();
+    } else this.#encurtarPrazo(dados.seat);
+    this.#noticiar("substituido", dados.playerId, evento.nick, dados.seat);
+  }
+
+  /** Desfazer a sala fecha todas as conexões como "saída": isso não é abandono de ninguém. */
+  disconnect(closeCode?: number): Promise<unknown> {
+    this.#encerrando = true;
+    // `#guardarLugar` pode ter desligado isto com um temporizador do framework pendente. Religar o renova: sem
+    // isso, em casos raros, o framework nunca terminaria de desfazer a sala.
+    if (!this.#torneio && !this.autoDispose) this.autoDispose = true;
+    return super.disconnect(closeCode);
   }
 
   #liberarAssento(dados: DadosDaConexao): void {
@@ -1759,10 +1927,9 @@ export class KingRoom extends Room<{
     if (assento.playerId !== dados.playerId) return; // o assento já é de outra pessoa
     const evento = { seat: dados.seat, playerId: dados.playerId, nick: assento.nick };
     this.#esvaziarAssento(assento);
-    for (const [sid, d] of this.#sessoes) {
-      if (d.playerId === dados.playerId) { this.#sessoes.delete(sid); this.#mostra.delete(sid); }
-    }
-    this.#conexaoAtiva.delete(dados.playerId);
+    this.#esquecerConexoes(dados.playerId);
+    this.#cancelarAvisoDeQueda(dados.playerId);
+    this.#foraDaMesa.delete(dados.playerId);
     if (this.#host === dados.playerId) this.#passarAnfitriao();
     difundir(this, "PLAYER_LEFT", evento);
     // Como em qualquer queda: só o Placar é rearmado, e o prazo dele conta do fim da mão. A jogada em curso
@@ -1886,6 +2053,7 @@ export class KingRoom extends Room<{
     // decide se reabre — do início, com cartas novas — ou se já não importa.
     this.#timerDeChegada?.clear();
     this.#novaTentativa?.clear();
+    for (const t of this.#quedasAContar.values()) t.clear();
     if (this.#torneio && !this.#resultadoReportado) {
       try { this.#torneio.aoPerder(); } catch { /* o coordenador não derruba o descarte */ }
     }

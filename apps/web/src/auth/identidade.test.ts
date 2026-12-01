@@ -102,6 +102,7 @@ describe("a recusa vira frase, não código", () => {
 
   it("4004 diz o que fazer — é a única desta lista com gesto possível", () => {
     expect(falha("code 4004")).toContain("outro aparelho");
+    expect(falha("code 4004")).toContain("espere alguns segundos"); // a conexão antiga pode ainda não ter caído no servidor
   });
 
   it("4003 não expõe o motivo técnico da recusa", () => {

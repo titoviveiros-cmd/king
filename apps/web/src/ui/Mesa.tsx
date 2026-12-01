@@ -17,6 +17,7 @@ import {
   AvisoDeRecusa, reacoesDaMesa, type MesaMultiplayer,
 } from "./MesaOnline.js";
 import { Insignia, etiquetaDoAvatar } from "./Insignia.js";
+import { enterEhDoFoco, modalAberto } from "./teclaEnter.js";
 import { DezMaos } from "./DezMaos.js";
 import { PerfilJogador } from "./PerfilJogador.js";
 import { UltimaVaza } from "./UltimaVaza.js";
@@ -302,6 +303,9 @@ export function Mesa({
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // ENTER E ESPAÇO (01/12/2026): segurar a tecla não seleciona E joga, e com um painel por cima, ou um
+      // controle alcançado pelo teclado, a tecla é dele: nenhuma carta sai por baixo.
+      if ((e.key === "Enter" || e.key === " ") && (e.repeat || modalAberto() || enterEhDoFoco())) return;
       const s = kb.current;
       if (s.chooseTrump) {
         const i = ["1", "2", "3", "4", "5"].indexOf(e.key);

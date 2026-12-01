@@ -215,6 +215,7 @@ export function ConsensoDaProximaMao({
           A reversibilidade continua sendo do SERVIDOR: marcar envia `ready:true`, desmarcar envia
           `ready:false`, e a lista de prontos que os quatro veem vem do `READY_STATE` dele. */}
       <button
+        data-enter={pronto ? undefined : ""}
         className={`btn ${pronto ? "ghost" : "gold"} pl-toggle${pronto ? " on" : ""}`}
         autoFocus={!pronto}
         onClick={pronto ? onCancelar : onAdvance}

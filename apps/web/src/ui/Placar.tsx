@@ -167,6 +167,7 @@ export function Placar({
             ) : (
               <button
                 ref={proxima}
+                data-enter=""
                 className="btn gold"
                 autoFocus
                 onClick={onAdvance}

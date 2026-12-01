@@ -304,8 +304,11 @@ describe("J · nenhum estado privado chega ao cliente", () => {
     const estado = c0.state.toJSON() as Record<string, unknown>;
     // `tableTheme` é cosmético de SALA e público de propósito: todo mundo joga na mesma mesa, e
     // uma etiqueta de conjunto fechado não carrega informação de ninguém.
+    // `abandonoExplicito` é uma CAPACIDADE do servidor (ele entende `CLIENT_ABANDON`): sempre `true`, igual em
+    // toda sala, e não diz nada de partida nem de pessoa.
     expect(Object.keys(estado).sort())
-      .toEqual(["protocolVersion", "roomCode", "roomId", "seats", "status", "tableTheme"]);
+      .toEqual(["abandonoExplicito", "protocolVersion", "roomCode", "roomId", "seats", "status", "tableTheme"]);
+    expect(estado.abandonoExplicito).toBe(true);
 
     const assentos = estado.seats as Record<string, unknown>[];
     expect(assentos).toHaveLength(ASSENTOS);

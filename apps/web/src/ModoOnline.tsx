@@ -9,6 +9,7 @@ import { useKingOnline } from "./game/useKingOnline.js";
 import { Mesa, type MesaMultiplayer } from "./ui/Mesa.js";
 import { Sala } from "./ui/Sala.js";
 import { SaidaDaSala } from "./ui/SaidaDaSala.js";
+import { AvisoDaMesaFlutuante } from "./ui/AvisoNaMesa.js";
 import { sfxTap } from "./audio/sounds.js";
 import { useBotaoVoltar } from "./ui/useBotaoVoltar.js";
 import { AVATARES, type Avatar } from "./ui/avatares.js";
@@ -113,8 +114,9 @@ export default function ModoOnline({
     if (!falhou) return;
     if (entrada.tipo === "entrar") onSair({ codigo: entrada.codigo, nick: entrada.nick, aviso: g.erro ?? undefined });
     else if (entrada.tipo === "criar") onSair({ nick: entrada.nick, aviso: g.erro ?? undefined });
-    else onSair({ aviso: g.erro ?? undefined });
-  }, [falhou, entrada, g.erro, onSair]);
+    // Credencial vencida com a partida talvez viva: o painel abre com o código preenchido, e entrar é da pessoa.
+    else onSair({ codigo: g.codigoDaVolta ?? undefined, aviso: g.erro ?? undefined });
+  }, [falhou, entrada, g.erro, g.codigoDaVolta, onSair]);
   // Vale também enquanto a mesa de uma partida em curso não chegou (quem entra pelo código no meio dela).
   useBotaoVoltar(g.screen === "mesa" || !!emPartida, aoVoltarDoAparelho);
 
@@ -193,6 +195,7 @@ export default function ModoOnline({
       suspender={g.suspender}
       mp={mp}
     />
+    <AvisoDaMesaFlutuante aviso={g.avisoDaMesa} naMesa />
     {painelDeSaida}
     </>
   );

@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parse } from "node-html-parser";
 import type { PresencaNaMesa, TipoDePresenca } from "@king/protocol";
-import { juntarNomes, receberPresenca, textoDoAviso, type AvisoDaMesa } from "./avisosDaMesa.js";
-import { AvisoDaMesaFlutuante } from "./ModoTorneioOnline.js";
+import { juntarNomes, receberPresenca, textoDoAviso, type AvisoDaMesa } from "../../game/avisosDaMesa.js";
+import { AvisoDaMesaFlutuante } from "../../ui/AvisoNaMesa.js";
 import { lerEstadoDoTorneio } from "./estado.js";
 import { EscolhaDaMesa, MESAS } from "../../ui/EscolhaDaMesa.js";
 import { CopiarCodigo } from "../../ui/CopiarCodigo.js";
@@ -36,6 +36,14 @@ describe("as frases", () => {
     expect(textos(fila(p("prazo", "Rafael"), p("prazo", "Pedro")))).toEqual(["O prazo de Rafael e Pedro terminou. Bots jogarão em seus lugares até o fim."]);
   });
 
+  it("sala com amigos: o abandono diz que o bot JÁ entrou e que a partida continua; nunca fala em torneio ou prazo", () => {
+    expect(textos(fila(p("substituido", "Rafael")))).toEqual(["Rafael abandonou a partida e foi substituído por um bot. A partida continuará normalmente."]);
+    expect(textos(fila(p("substituido", "Rafael"), p("substituido", "Pedro")))).toEqual(["Rafael e Pedro abandonaram a partida e foram substituídos por bots. A partida continuará normalmente."]);
+    for (const t of ["ausente", "caiu", "voltou", "substituido"] as const) expect(textos(fila(p(t, "Rafael")))[0]).not.toMatch(/torneio|prazo/i);
+    // o abandono substitui a ausência da mesma pessoa que ainda estivesse na fila
+    expect(textos(fila(p("ausente", "Rafael"), p("substituido", "Rafael")))).toHaveLength(1);
+  });
+
   it("o prazo corre na tela, e vencido não promete nada", () => {
     const [a] = fila(p("caiu", "Rafael", 10_000));
     expect(textoDoAviso(a, 6_000)).toContain("0:05");
@@ -57,6 +65,19 @@ describe("a fila", () => {
   });
 });
 
+describe("sala com amigos: dois apelidos iguais", () => {
+  const s = (tipo: TipoDePresenca, nome: string, seat: 0 | 1 | 2 | 3): PresencaNaMesa => ({ tipo, nome, seat, restaMs: null });
+  it("são pessoas diferentes, pelo assento: nenhum aviso some, e o fato novo de uma não apaga o da outra", () => {
+    expect(textos(fila(s("caiu", "Jogador", 1), s("caiu", "Jogador", 2)))).toEqual(["Jogador e Jogador perderam a conexão. Bots jogarão em seus lugares, se for preciso."]);
+    expect(textos(fila(s("substituido", "Jogador", 1), s("voltou", "Jogador", 2)))).toHaveLength(2);
+    expect(textos(fila(s("caiu", "Jogador", 1), s("caiu", "Jogador", 2), s("voltou", "Jogador", 2)))).toEqual([
+      "Jogador perdeu a conexão. Um bot jogará em seu lugar, se for preciso.", "Jogador retornou à partida.",
+    ]);
+    const f = fila(s("caiu", "Jogador", 1));
+    expect(receberPresenca(f, s("caiu", "Jogador", 1), 2_000)).toBe(f);
+  });
+});
+
 describe("na tela", () => {
   it("a área fica sempre montada (o leitor de tela anuncia) e nada nela é botão", () => {
     const vazio = parse(renderToStaticMarkup(<AvisoDaMesaFlutuante aviso={null} naMesa />));
@@ -66,7 +87,7 @@ describe("na tela", () => {
     expect(r.querySelector('[role="status"]')!.text).toBe("Rafael retornou à partida.");
     expect(r.querySelector(".tno-aviso")!.getAttribute("aria-hidden")).toBe("true");
     expect(r.querySelectorAll("button, a")).toHaveLength(0);
-    const css = readFileSync(new URL("./torneioOnline.css", import.meta.url), "utf8");
+    const css = readFileSync(new URL("../../ui/avisoNaMesa.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.tno-avisos\{[^}]*pointer-events:none/);
   });
 

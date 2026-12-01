@@ -1673,6 +1673,8 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   background:none;border:none;border-radius:12px;cursor:pointer;line-height:1;touch-action:manipulation;}
 .cc::after{content:"";position:absolute;inset:-5px 0;} /* o dedo alcança mais do que se vê, sem crescer a linha */
 .cc-num{margin-right:-.18em;}
+/* O formulário dos códigos existe só para o Enter: não é uma caixa, e o layout é o de sempre. */
+.form-do-codigo{display:contents;}
 .cc-icone{width:.62em;height:.62em;min-width:17px;min-height:17px;flex:none;fill:none;stroke:var(--turq);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
 .cc:active .cc-icone{filter:brightness(1.4);}
 .cc:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}

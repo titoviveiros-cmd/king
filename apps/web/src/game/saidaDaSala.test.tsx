@@ -209,13 +209,21 @@ describe("voltar para a sala", () => {
     }
   });
 
-  it("sala encerrada ou credencial vencida: some, com o motivo", async () => {
-    for (const e of [erroCom(522, 'room "0315" has been disposed.'), erroCom(524, "reconnection token invalid or expired.")]) {
-      const h = await voltarCom(async () => { throw e; });
-      expect(h.atual.erro).toBe(AVISO_DE_SALA_ENCERRADA);
-      expect(lerRecuperacao()).toBeNull();
-      await h.desmontar();
-    }
+  it("sala encerrada: some, com o motivo, e sem código", async () => {
+    const h = await voltarCom(async () => { throw erroCom(522, 'room "0315" has been disposed.'); });
+    expect(h.atual.erro).toBe(AVISO_DE_SALA_ENCERRADA);
+    expect(h.atual.codigoDaVolta).toBeNull();
+    expect(lerRecuperacao()).toBeNull();
+    await h.desmontar();
+  });
+
+  it("credencial vencida com a sala viva: ela sai, mas a pessoa recebe o CÓDIGO para entrar de novo, sem promessa", async () => {
+    const h = await voltarCom(async () => { throw erroCom(524, "reconnection token invalid or expired."); });
+    expect(h.atual.codigoDaVolta).toBe("0315");
+    expect(h.atual.erro).toBe("Não deu para voltar automaticamente. Se a partida ainda continua, entre com o código 0315.");
+    expect(h.atual.erro).not.toMatch(/guardad|garant|seu lugar/i);
+    expect(lerRecuperacao()).toBeNull();
+    await h.desmontar();
   });
 
   it("DESISTIR no 'Conectando…' não custa o lugar: a sessão que chega depois só se ausenta, e a credencial nova fica", async () => {

@@ -8,7 +8,7 @@
 // `PlayerView`. Ele transporta.
 import type { ProvedorDeIdentidade } from "../auth/identidade.js";
 import { Client, type Room } from "@colyseus/sdk";
-import { PROTOCOL_VERSION } from "./protocolo.js";
+import { FECHAMENTO_POR_AUSENCIA, PROTOCOL_VERSION } from "./protocolo.js";
 import type {
   ClienteParaServidor, MensagemDoCliente, MensagemDoServidor, ServidorParaCliente, StatusDaSala,
 } from "./protocolo.js";
@@ -84,15 +84,18 @@ export interface SessaoKing {
   aoSair(fn: (codigo: number, motivo?: string) => void): void;
   aoErro(fn: (codigo: number, motivo?: string) => void): void;
   enviar<T extends MensagemDoCliente>(tipo: T, payload: ClienteParaServidor[T]): void;
-  /** Saída DEFINITIVA: o servidor libera o assento. Não espera resposta. */
+  /**
+   * Sai sem esperar resposta. No lobby e no fim, libera o assento. Com a partida em curso, NÃO é abandono: o
+   * servidor guarda o lugar da conta. Abandonar de verdade é só `abandonar()`.
+   */
   sair(): void;
   /**
-   * AUSENTAR-SE (30/11/2026): fecha a conexão SEM avisar que saiu e sem tentar voltar sozinha. Para o
-   * servidor é uma queda: o assento fica reservado, ele joga pela pessoa e a credencial traz ela de volta.
+   * AUSENTAR-SE (30/11/2026): fecha a conexão SEM sair da partida e sem tentar voltar sozinha. Para o
+   * servidor é uma queda de propósito: o assento fica reservado, ele joga pela pessoa e a credencial traz ela de volta.
    * Termina quando nada mais vai acontecer nesta conexão, e devolve a credencial FINAL (ela pode trocar aqui).
    */
   ausentar(): Promise<string | null>;
-  /** Saída definitiva CONFIRMADA: `true` só quando o servidor fechou a conexão por este pedido. */
+  /** ABANDONO, já confirmado pela pessoa: `true` só quando o servidor fechou a conexão por este pedido. */
   abandonar(prazoMs?: number): Promise<boolean>;
   /** A credencial de retorno atual (`sala:token`), ou `null`. Ela troca a cada volta. */
   credencial(): string | null;
@@ -194,6 +197,8 @@ export function envolverSala(sala: Room): SessaoKing {
     ausentar() {
       // Sem isto, o SDK trataria o próprio fechamento como queda e traria a pessoa de volta sozinho.
       sala.reconnection.enabled = false;
+      // O código diz ao servidor que foi de propósito, e mais nada: para ele continua sendo uma queda.
+      const fechar = () => sala.connection.close(FECHAMENTO_POR_AUSENCIA);
       return new Promise<string | null>((ok) => {
         let acabou = false;
         const acabar = () => {
@@ -202,10 +207,10 @@ export function envolverSala(sala: Room): SessaoKing {
           clearTimeout(limite);
           ok(credencialDe(sala));
         };
-        const limite = setTimeout(() => { if (!acabou) void sala.leave(false); acabar(); }, PRAZO_DA_AUSENCIA_MS);
+        const limite = setTimeout(() => { if (!acabou) fechar(); acabar(); }, PRAZO_DA_AUSENCIA_MS);
         sala.onLeave(acabar);
         if (!sala.reconnection.isReconnecting) {
-          if (sala.connection?.isOpen) void sala.leave(false); else acabar();
+          if (sala.connection?.isOpen) fechar(); else acabar();
           return;
         }
         // A VOLTA AUTOMÁTICA ESTÁ EM ANDAMENTO. Fechar agora poderia custar o LUGAR: se o servidor já aceitou a
@@ -215,7 +220,7 @@ export function envolverSala(sala: Room): SessaoKing {
         //    deste aviso, por isso o fechamento espera um passo. Se falhou, ele encerra (a volta está desligada).
         sala.connection.reconnect = () => {};
         if (!tentativaNoAr(sala)) { acabar(); return; }
-        sala.onReconnect(() => { setTimeout(() => { void sala.leave(false); }, 0); });
+        sala.onReconnect(() => { setTimeout(fechar, 0); });
       });
     },
     abandonar(prazoMs = PRAZO_DO_ABANDONO_MS) {
@@ -225,6 +230,9 @@ export function envolverSala(sala: Room): SessaoKing {
       return new Promise<boolean>((ok) => {
         const id = setTimeout(() => ok(false), prazoMs);
         sala.onLeave((codigo) => { clearTimeout(id); ok(codigo === SAIDA_PEDIDA); });
+        // O PEDIDO EXPLÍCITO, antes da saída: sem ele, o servidor só guarda o lugar. Um servidor anterior não o
+        // conhece (e derrubaria a conexão): nele, sair já libera o lugar.
+        if ((sala.state as { abandonoExplicito?: unknown } | null)?.abandonoExplicito === true) sala.send("CLIENT_ABANDON", {});
         void sala.leave(true);
       });
     },

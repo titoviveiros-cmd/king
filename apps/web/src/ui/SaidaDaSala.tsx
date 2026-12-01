@@ -17,11 +17,11 @@ export const PORCENTAGEM_PARA_XP = 60;
 
 export const EXPLICACAO_DA_SAIDA_DA_SALA =
   "Ausentar-me: o servidor joga por você, e o seu lugar fica guardado até o fim da partida. Para voltar, use Jogar com amigos. "
-  + `Se ninguém ficar conectado, a sala fecha em ${MINUTOS_DA_SALA_VAZIA} minutos. Abandonar: você deixa o lugar de vez. `
+  + `Se ninguém ficar conectado, a sala fecha em ${MINUTOS_DA_SALA_VAZIA} minutos. Abandonar: um bot fica com o seu lugar, sem volta. `
   + `Para ganhar XP, esteja na mesa no fim e jogue pelo menos ${PORCENTAGEM_PARA_XP}% das suas cartas.`;
 
 export const EXPLICACAO_DO_ABANDONO =
-  "O servidor joga pelo seu lugar, e os outros continuam. O botão de voltar some, e outra pessoa com o código pode entrar no seu lugar. "
+  "Um bot fica com o seu lugar na hora, e os outros continuam a partida. Você não poderá voltar a ela, nem pelo código. "
   + "Quem não está na mesa no fim não ganha XP nem recorde desta partida.";
 
 export const ABANDONO_DO_ANFITRIAO = " Se houver outra pessoa na partida, ela passa a ser o anfitrião.";

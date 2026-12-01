@@ -275,6 +275,7 @@ export function Sala({
             servidor, com `AVATAR_PENDING` —, mas oferecer um botão que vai ser recusado é pior
             que não oferecer. O rótulo diz o que falta, em vez de só ficar cinza. */}
         <button
+          data-enter={pronto ? undefined : ""}
           className={`btn ${pronto ? "violet" : "gold"}`}
           disabled={!meu || pendente || conexao === "erro" || conexao === "encerrada"}
           onClick={() => onPronto(!pronto)}

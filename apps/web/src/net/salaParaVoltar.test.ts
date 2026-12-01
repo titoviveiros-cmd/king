@@ -56,9 +56,9 @@ describe("conferirVolta", () => {
     expect(JSON.parse(String(opcoes.body))).toEqual({ reconnectionToken: "segredo:com:dois" });
   });
 
-  it("encerrada só com a recusa do jogo; qualquer outra resposta é incerta", async () => {
+  it("encerrada só quando o jogo diz que a SALA acabou; credencial vencida (o lugar pode estar guardado) e o resto são incertas", async () => {
     const com = (ok: boolean, corpo: unknown) => conferirVolta(URL_DO_SERVIDOR, "0315:t", travasFalsas().t, resposta(ok, corpo));
-    expect(await com(false, { code: 524, error: "reconnection token invalid or expired." })).toBe("encerrada");
+    expect(await com(false, { code: 524, error: "reconnection token invalid or expired." })).toBe("incerta");
     expect(await com(false, { code: 522, error: 'room "0315" has been disposed.' })).toBe("encerrada");
     expect(await com(false, { code: 500, error: "x" })).toBe("incerta");
     expect(await com(true, {})).toBe("incerta");
@@ -71,7 +71,7 @@ describe("conferirVolta", () => {
   it("COM ALGUÉM NUMA SALA, NÃO PERGUNTA: perguntar derrubaria a conexão dessa aba", async () => {
     const { t } = travasFalsas();
     const soltar = await ocuparSala(t);
-    const buscar = resposta(false, { code: 524, error: "reconnection token invalid or expired." });
+    const buscar = resposta(false, { code: 522, error: 'room "0315" has been disposed.' });
     expect(await conferirVolta(URL_DO_SERVIDOR, "0315:t", t, buscar)).toBe("incerta");
     expect(buscar).not.toHaveBeenCalled();
     soltar();

@@ -1,0 +1,16 @@
+/* O AVISO sobre quem joga com você: por cima, sem receber toque. NA MESA ele mora na faixa livre da direita, entre
+   o relógio da vez e o jogador da direita: não cobre a regra da mão, o trunfo, o relógio nem as cartas. */
+.tno-avisos{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 6px);transform:translateX(-50%);z-index:95;
+  display:flex;justify-content:center;width:min(74vw,460px);pointer-events:none;}
+.tno-avisos.na-mesa{left:auto;right:calc(var(--pad) + var(--sr));transform:none;justify-content:flex-end;
+  top:calc(var(--pad) + var(--st) + var(--ui)*6.1);width:min(33vw,320px);}
+.tno-avisos.na-mesa .tno-aviso{padding:4px 10px;gap:6px;font-size:clamp(.62rem,calc(var(--ui)*.8),.86rem);line-height:1.15;}
+.tno-aviso-falado{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+.tno-aviso{display:flex;align-items:center;gap:8px;margin:0;padding:6px 14px;border-radius:14px;color:#fff;
+  font-size:clamp(.7rem,2.3vh,.88rem);line-height:1.2;font-weight:700;text-wrap:balance;
+  background:linear-gradient(180deg,rgba(74,40,134,.96),rgba(36,16,72,.96));border:1.5px solid rgba(244,197,66,.7);
+  box-shadow:0 10px 26px -10px #000,0 0 16px -6px rgba(244,197,66,.5);animation:tnoAviso .3s ease-out both;}
+.tno-aviso i{font-style:normal;font-size:1.25em;line-height:1;}
+.tno-aviso.voltou{border-color:var(--gold);color:#ffe9a8;}
+/* Entra pela lateral: descendo, encostaria por um instante nos botões do topo da mesa. */
+@keyframes tnoAviso{from{opacity:0;transform:translateX(8px);}}

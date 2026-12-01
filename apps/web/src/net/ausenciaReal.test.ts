@@ -2,7 +2,7 @@
  * AUSENTAR-SE COM A VOLTA AUTOMÁTICA EM ANDAMENTO — SDK e servidor REAIS (30/11/2026).
  *
  * O risco não aparece com uma sala falsa: se o socket fecha depois de o servidor aceitar a volta e antes da
- * confirmação (ACK) do cliente, o Colyseus recusa a nova reserva e a KingRoom LIBERA o assento. Aqui a queda é
+ * confirmação (ACK) do cliente, o Colyseus recusa a nova reserva, e a credencial deixa de valer. Aqui a queda é
  * provocada de verdade, e a ausência acontece em cada momento da volta. Em todos, o lugar continua da pessoa e
  * a credencial devolvida a traz de volta para ele.
  */
@@ -34,7 +34,7 @@ type Interno = {
   connection: { reconnect: (o: unknown) => void; transport: { ws: WebSocket } };
   reconnection: { minUptime: number; delay: number; minDelay: number; isReconnecting: boolean };
 };
-type Estado = { status: string; seats: { playerId: string; connected: boolean }[] };
+type Estado = { status: string; seats: { playerId: string; connected: boolean; bot: boolean; nick: string }[] };
 const estado = (s: Room) => s.state as unknown as Estado;
 const calar = (s: Room) => { s.onMessage("*", () => {}); };
 
@@ -123,14 +123,29 @@ describe("ausentar-se no meio da volta automática não custa o lugar", () => {
     }, 30_000);
   }
 
-  it("ABANDONAR no meio da volta não finge que saiu; com a conexão de pé, o servidor confirma e libera o lugar", async () => {
+  it("a ausência chega ao servidor como AUSÊNCIA, e não como queda; a volta também é contada, uma vez", async () => {
+    const { client, ana, beto } = await emPartida();
+    const contado: string[] = [];
+    ana.onMessage("PLAYER_PRESENCE", (n: { tipo: string; nome: string }) => { contado.push(`${n.tipo}:${n.nome}`); });
+    const credencial = await envolverSala(beto).ausentar();
+    await ate(() => contado.length === 1, "aviso da ausência", 1_500); // bem antes dos 3 s de uma queda
+    const volta = await client.reconnect(credencial!);
+    calar(volta);
+    await ate(() => contado.length === 2, "aviso da volta");
+    await dormir(3_300);
+    expect(contado).toEqual(["ausente:Beto", "voltou:Beto"]);
+    await Promise.all([volta.leave(true), ana.leave(true)]);
+  }, 30_000);
+
+  it("ABANDONAR no meio da volta não finge que saiu; com a conexão de pé, o servidor confirma, e um bot fica com o lugar", async () => {
     const { ana, beto } = await emPartida();
     const s = derrubar(beto, 400);
     await ate(() => s.reconnection.isReconnecting, "volta agendada");
     expect(await envolverSala(beto).abandonar()).toBe(false);
     await ate(() => !s.reconnection.isReconnecting && estado(ana).seats[1].connected, "voltar sozinho");
     expect(await envolverSala(beto).abandonar()).toBe(true);
-    await ate(() => estado(ana).seats[1].playerId === "", "lugar livre");
+    await ate(() => estado(ana).seats[1].bot, "bot no lugar");
+    expect(estado(ana).seats[1]).toMatchObject({ nick: "Beto", connected: true });
     await ana.leave(true);
   }, 30_000);
 });

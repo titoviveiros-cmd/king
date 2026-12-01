@@ -37,6 +37,10 @@ export function voltaRecusadaDeVez(resposta: unknown): boolean {
   return /disposed|invalid or expired|not found/i.test(texto);
 }
 
+/** A sala existe, mas esta credencial não vale mais. */
+export const credencialVencida = (resposta: unknown): boolean =>
+  voltaRecusadaDeVez(resposta) && (resposta as { code: unknown }).code === CREDENCIAL_VENCIDA;
+
 /** As travas do navegador, ou `null` quando ele não as tem (ou a página não é segura). */
 function travasDoNavegador(): Travas | null {
   try { return (globalThis.navigator as unknown as { locks?: Travas } | undefined)?.locks ?? null; } catch { return null; }
@@ -118,7 +122,9 @@ export async function conferirVolta(
         });
         const corpo: unknown = await r.json();
         if (r.ok) return typeof (corpo as { sessionId?: unknown } | null)?.sessionId === "string" ? "valida" : "incerta";
-        return voltaRecusadaDeVez(corpo) ? "encerrada" : "incerta";
+        // SÓ A SALA QUE NÃO EXISTE MAIS é "encerrada". Com a credencial vencida, a partida pode estar viva e o
+        // lugar, guardado (01/12/2026): o botão fica, e a tentativa explica como voltar pelo código.
+        return voltaRecusadaDeVez(corpo) && !credencialVencida(corpo) ? "encerrada" : "incerta";
       } finally {
         clearTimeout(prazo);
       }

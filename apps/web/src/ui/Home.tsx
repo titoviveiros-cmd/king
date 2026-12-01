@@ -454,6 +454,12 @@ export function Home({
                 ↩ Voltar ao torneio{online.torneioParaVoltar.prazo ? ` · ${online.torneioParaVoltar.prazo}` : ""}
               </button>
             )}
+            {/* Formulário de verdade: o Enter no apelido ou no código entra na sala, e só com o código completo. */}
+            <form className="form-do-codigo" onSubmit={(ev) => {
+              ev.preventDefault();
+              sfxTap();
+              entrarEmSala(() => comAvatarDosAmigos((a) => online.onEntrar(codigo, nome, a)), codigo);
+            }}>
             <label className="hm-campo">
               <span>Seu apelido</span>
               <input
@@ -466,6 +472,7 @@ export function Home({
             {/* C1 — PARTIDA ONLINE (a sala de 4, as 10 mãos). */}
             <p className="hm-modo">Partida online</p>
             <button
+              type="button"
               className="btn violet wide"
               onClick={() => { sfxTap(); entrarEmSala(() => comAvatarDosAmigos((a) => online.onCriar(nome, a))); }}
             >
@@ -486,12 +493,13 @@ export function Home({
             {aviso && <p className="hm-aviso hm-aviso-convite" role="status">{aviso}</p>}
             <button
               ref={entrarRef}
+              type="submit"
               className="btn gold wide"
               disabled={codigo.length < TAMANHO_CODIGO}
-              onClick={() => { sfxTap(); entrarEmSala(() => comAvatarDosAmigos((a) => online.onEntrar(codigo, nome, a)), codigo); }}
             >
               Entrar na sala
             </button>
+            </form>
             {/* C2 — MINI-TORNEIO ONLINE (16 ou 32, com amigos). Separado da partida online e do
                 mini-torneio contra bots: criar, código, entrar e "Voltar ao torneio" ficam na tela
                 própria dele, com a sessão própria (`king:torneio-online`), sem tocar no save solo. */}

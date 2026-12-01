@@ -6,7 +6,7 @@
 //
 // A TELA NÃO DECIDE NADA. Quem passou, quem caiu, a fase e o campeão vêm prontos do servidor; o
 // texto de cada situação é escrito a partir do estado lido, sem conta nenhuma no cliente.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { sfxTap } from "../../audio/sounds.js";
 import { AVATARES, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
@@ -20,7 +20,7 @@ import {
   contagem, ehFinal, mesasDaFaseLidas, minhaSituacao, nomeDaMesaOnline, participante, passou, podioOficial,
   type EstadoDoTorneio, type MesaLida,
 } from "./estado.js";
-import { ICONE_DO_AVISO, textoDoAviso, type AvisoDaMesa } from "./avisosDaMesa.js";
+import { AvisoDaMesaFlutuante, useRelogio } from "../../ui/AvisoNaMesa.js";
 import { MesaDoTorneioOnline } from "./MesaDoTorneioOnline.js";
 import { SaidaDoTorneioOnline } from "./SaidaDoTorneioOnline.js";
 import { prazoGuardado, relogioDoPrazo } from "./sessao.js";
@@ -266,6 +266,8 @@ function TelaEntrada({ t, nick, avatar, codigoInicial, onSair }: {
         })}
       </div>
       <div className="tno-entrar">
+        {/* Formulário de verdade: o Enter no código entra, e só com os 6 números. */}
+        <form className="form-do-codigo" onSubmit={(ev) => { ev.preventDefault(); toque(() => t.entrar(codigo, nick, avatar))(); }}>
         <label className="hm-campo">
           <span>Código do torneio</span>
           <input
@@ -278,9 +280,10 @@ function TelaEntrada({ t, nick, avatar, codigoInicial, onSair }: {
             aria-label="Código do torneio"
           />
         </label>
-        <button className="btn gold" disabled={ocupado || codigo.length !== 6} onClick={toque(() => t.entrar(codigo, nick, avatar))}>
+        <button type="submit" className="btn gold" disabled={ocupado || codigo.length !== 6}>
           Entrar no torneio
         </button>
+        </form>
         {ultimo && ultimo !== codigo && !prazoEsgotado && (
           <button className="tn-continuar" disabled={ocupado} onClick={toque(() => t.entrar(ultimo, nick, avatar))}
             aria-label={`Voltar ao torneio ${ultimo}${resta !== null ? `: prazo de ${relogioDoPrazo(resta)}, contado pelo servidor` : ""}`}>
@@ -375,11 +378,11 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
       </div>
       )}
       <div className="tn-acoes">
-        <button className={`btn ${eu_?.confirmado ? "violet" : "gold"}`} onClick={toque(() => t.confirmar(!eu_?.confirmado))}>
+        <button data-enter={eu_?.confirmado ? undefined : ""} className={`btn ${eu_?.confirmado ? "violet" : "gold"}`} onClick={toque(() => t.confirmar(!eu_?.confirmado))}>
           {eu_?.confirmado ? "Cancelar confirmação" : "✓ Confirmar participação"}
         </button>
         {souAnfitriao && (
-          <button className="btn gold" disabled={humanos < MIN_HUMANOS_DO_TORNEIO} onClick={toque(t.iniciar)}>
+          <button data-enter={eu_?.confirmado ? "" : undefined} className="btn gold" disabled={humanos < MIN_HUMANOS_DO_TORNEIO} onClick={toque(t.iniciar)}>
             ▶ Iniciar torneio
           </button>
         )}
@@ -413,7 +416,7 @@ function TelaAndamento({ e, eu, designada, onAbrirMesa, intervalo, onPronto, tor
       faixa = (
         <div className="tno-faixa tno-faixa-jogar" role="status">
           <span>Sua mesa: <b>{nomeDaMesaOnline(e, s.mesa)}</b>{s.mesa.estado === "jogando" ? " — em jogo" : " — abrindo…"}</span>
-          {designada === s.mesa.id && <button className="btn gold" onClick={toque(() => onAbrirMesa(s.mesa.id))}>▶ Ir para a mesa</button>}
+          {designada === s.mesa.id && <button data-enter="" className="btn gold" onClick={toque(() => onAbrirMesa(s.mesa.id))}>▶ Ir para a mesa</button>}
         </div>
       );
       break;
@@ -464,16 +467,6 @@ function TelaAndamento({ e, eu, designada, onAbrirMesa, intervalo, onPronto, tor
 }
 
 /** O relógio da tela (monotônico), a cada meio segundo enquanto `ativo`. */
-function useRelogio(ativo: boolean): number {
-  const [agora, setAgora] = useState(() => performance.now());
-  useEffect(() => {
-    if (!ativo) return;
-    setAgora(performance.now());
-    const id = setInterval(() => setAgora(performance.now()), 500);
-    return () => clearInterval(id);
-  }, [ativo]);
-  return agora;
-}
 /** Idem, no relógio de parede (para o prazo gravado, que sobrevive a fechar o app). */
 function useRelogioDeParede(ativo: boolean): number {
   const [agora, setAgora] = useState(() => Date.now());
@@ -506,26 +499,6 @@ export function AvisoDoPrazo({ prazo, flutuante = false }: { prazo: TorneioOnlin
         : `O servidor está jogando por você. Jogue em até ${relogioDoPrazo(resta)} ou um bot assume o seu lugar de vez.`
       : `Prazo para voltar: ${relogioDoPrazo(resta)}.`;
   return <p className={`tno-prazo-servidor${flutuante ? " tno-prazo-flutuante" : ""}`} role="status" aria-live="off">⏳ {texto}</p>;
-}
-
-/**
- * A NOTÍCIA SOBRE OUTRA PESSOA DA MESA: pequena, some sozinha e nunca recebe toque, para não atrapalhar a jogada.
- * A área fica sempre montada: é assim que o leitor de tela anuncia cada texto novo. O prazo só corre na tela, a
- * partir do que o servidor informou, e não é reanunciado a cada segundo.
- */
-export function AvisoDaMesaFlutuante({ aviso, naMesa = false }: { aviso: AvisoDaMesa | null; naMesa?: boolean }) {
-  const agora = useRelogio(aviso?.ate != null);
-  const falado = useMemo(() => (aviso ? textoDoAviso(aviso, performance.now()) : ""), [aviso]);
-  return (
-    <div className={`tno-avisos${naMesa ? " na-mesa" : ""}`}>
-      <span className="tno-aviso-falado" role="status">{falado}</span>
-      {aviso && (
-        <p key={`${aviso.tipo}:${aviso.nomes.join()}`} className={`tno-aviso ${aviso.tipo}`} aria-hidden>
-          <i>{ICONE_DO_AVISO[aviso.tipo]}</i><span>{textoDoAviso(aviso, agora)}</span>
-        </p>
-      )}
-    </div>
-  );
 }
 
 /**
@@ -564,7 +537,7 @@ export function PainelDoIntervalo({ e, eu, intervalo, onPronto }: {
       </ul>
       {esperado && (
         <div className="tn-acoes">
-          <button className="btn gold" disabled={pronto} onClick={toque(onPronto)}>{pronto ? "✓ Você está pronto" : "Estou pronto"}</button>
+          <button data-enter={pronto ? undefined : ""} className="btn gold" disabled={pronto} onClick={toque(onPronto)}>{pronto ? "✓ Você está pronto" : "Estou pronto"}</button>
         </div>
       )}
     </section>

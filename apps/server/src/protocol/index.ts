@@ -115,7 +115,17 @@ export const CODIGO = {
    * `ACTION_REJECTED` ("TORNEIO_ABANDONADO") a quem estava conectado e foi retirado.
    */
   TORNEIO_ABANDONADO: 4014,
+  /** Partida comum: esta conta a abandonou, e um bot ficou com o lugar. Aditivo (cliente anterior: frase genérica). */
+  PARTIDA_ABANDONADA: 4015,
 } as const;
+
+/**
+ * AUSÊNCIA DE PROPÓSITO (01/12/2026): quem se ausenta de uma sala comum fecha a conexão com este código. Não é
+ * mensagem (uma mensagem nova derrubaria o cliente num servidor anterior) e não muda regra nenhuma: continua
+ * sendo uma queda, com o lugar reservado. Só deixa o servidor contar à mesa que foi de propósito. Um servidor
+ * anterior trata como qualquer queda.
+ */
+export const FECHAMENTO_POR_AUSENCIA = 4120;
 export type Codigo = (typeof CODIGO)[keyof typeof CODIGO];
 
 // ───────────────────────── CLIENTE → SERVIDOR ─────────────────────────
@@ -205,6 +215,13 @@ export interface ClienteParaServidor {
   CLIENT_SOCIAL_MESSAGE: EnviarMensagemSocial;
   CLIENT_SET_TABLE_THEME: DefinirTemaDaMesa;
   CLIENT_SET_AVATAR: DefinirAvatar;
+  /**
+   * ABANDONO CONFIRMADO PELA PESSOA (01/12/2026), logo antes da saída consentida. Sem ele, sair com a partida em
+   * curso NÃO é abandono: pode ser um cliente anterior, que sai sem perguntar, ou uma tela que fechou cedo.
+   * SÓ PODE SER ENVIADA se o estado da sala trouxer `abandonoExplicito`: um servidor anterior derrubaria a
+   * conexão. É por isso que esta mensagem não precisou de uma versão nova do protocolo.
+   */
+  CLIENT_ABANDON: Record<string, never>;
 }
 
 // ───────────────────────── SERVIDOR → CLIENTE ─────────────────────────
@@ -282,6 +299,8 @@ export interface ServidorParaCliente {
   ACTION_REJECTED: AcaoRecusada;
   READY_STATE: EstadoDeConsenso;
   PLAYER_CONNECTION: ConexaoDeJogador;
+  /** Só nas salas comuns, com a partida em curso (o torneio tem `TORNEIO_PRESENCA`). `restaMs` é sempre `null`. */
+  PLAYER_PRESENCE: PresencaNaMesa;
   TURN_CLOCK: RelogioDaDecisao;
   AUTO_ACTION: AcaoAutomatica;
   SOCIAL_MESSAGE: MensagemSocialDifundida;
@@ -509,16 +528,19 @@ export interface SaidaDoTorneio {
 }
 
 /**
- * O que aconteceu com OUTRA pessoa da sua mesa do torneio (aditivo, só para os humanos dela):
+ * O que aconteceu com OUTRA pessoa da sua mesa (aditivo, só para os humanos dela):
  *   "ausente" = ausentou-se de propósito · "caiu" = perdeu a conexão · "voltou" = está jogando de novo ·
- *   "prazo" = o prazo dela acabou · "abandonou" = saiu de vez por escolha.
+ *   no torneio: "prazo" = o prazo dela acabou · "abandonou" = saiu de vez por escolha ·
+ *   na sala comum: "substituido" = abandonou a partida, e um bot JÁ ficou com o lugar dela.
  * É só uma notícia: não muda prazo, vez nem assento, e nunca é reenviada. `restaMs` (servidor) só em "ausente" e "caiu".
  */
-export type TipoDePresenca = "ausente" | "caiu" | "voltou" | "prazo" | "abandonou";
+export type TipoDePresenca = "ausente" | "caiu" | "voltou" | "prazo" | "abandonou" | "substituido";
 export interface PresencaNaMesa {
   tipo: TipoDePresenca;
-  /** O apelido no torneio: único e já público na chave. */
+  /** O apelido, já público na mesa ou na chave. */
   nome: string;
+  /** Só na sala comum, onde dois apelidos podem ser iguais: é o assento que diz quem é. */
+  seat?: Seat;
   restaMs: number | null;
 }
 

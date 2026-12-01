@@ -353,6 +353,22 @@ test("no Placar entre-mãos: a mensagem atravessa e o cooldown continua valendo"
       const caixa = await boxOf(anfitriao.locator(sel), sel);
       expect(insideViewport(caixa as Box, vp, SUBPIXEL), `${sel} saiu da tela`).toBe(true);
     }
+
+    // ── 5 · A TECLA ENTER (01/12/2026): o convidado confirma pelo teclado, e um segundo Enter não desfaz.
+    //    Com os quatro prontos, a mão 2 começa nos dois aparelhos.
+    const doConvidado = convidado.locator(".placarov .pl-toggle");
+    expect(await doConvidado.getAttribute("aria-pressed")).toBe("false");
+    await doConvidado.focus();
+    const cliques = await convidado.evaluateHandle(() => {
+      const c: string[] = [];
+      document.addEventListener("click", (e) => { if ((e.target as Element).closest(".pl-toggle")) c.push("toggle"); }, true);
+      return c;
+    });
+    await convidado.keyboard.press("Enter");
+    await convidado.keyboard.press("Enter");
+    for (const p of [anfitriao, convidado]) await expect(p.locator(".placarov")).toHaveCount(0, { timeout: 15_000 });
+    expect(await cliques.jsonValue()).toEqual(["toggle"]);
+    await expect(convidado.locator(".hud")).toContainText("Mão 2");
   } finally {
     await m.fechar();
   }

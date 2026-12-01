@@ -96,6 +96,11 @@ export interface Tempos {
   /** Sala sem nenhuma conexão viva morre depois disto. Evita sala órfã eterna. */
   salaOrfa: number;
   /**
+   * Quanto uma queda na sala comum espera antes de virar notícia na mesa (recarregar a página não avisa
+   * ninguém). Só atrasa o AVISO: nenhum prazo depende disto. Igual ao `avisoDeQuedaMs` do torneio.
+   */
+  avisoDeQueda: number;
+  /**
    * MESA DE TORNEIO ONLINE: quanto a mesa espera os humanos dela chegarem antes de começar assim
    * mesmo — quem não chegou entra com o assento ASSISTIDO (o servidor joga por ele) e assume ao
    * conectar. Sem isto, um participante que fechou o app travaria a mesa e a fase inteira.
@@ -132,6 +137,7 @@ export const TEMPOS_PADRAO: Readonly<Tempos> = Object.freeze({
   passoDaApresentacao: 520,
   lobbyReservaAposQueda: 60_000,
   salaOrfa: 120_000,
+  avisoDeQueda: 3_000,
   chegadaNaMesaDoTorneio: 60_000,
   descarteDaMesaDoTorneio: 5 * 60_000,
 });

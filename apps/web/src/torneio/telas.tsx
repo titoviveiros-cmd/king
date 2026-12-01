@@ -110,7 +110,7 @@ export function TelaApresentacao({ torneio: t, onComecar, onSair }: { torneio: T
         ))}
       </ul>
       <div className="tn-acoes">
-        <button className="btn gold" autoFocus onClick={toque(onComecar)}>Sortear as mesas</button>
+        <button data-enter="" className="btn gold" autoFocus onClick={toque(onComecar)}>Sortear as mesas</button>
       </div>
     </Moldura>
   );
@@ -127,7 +127,7 @@ export function TelaChave({ torneio: t, aviso, acao, onSair }: {
       <Chave torneio={t} />
       {acao && (
         <div className="tn-acoes">
-          <button className="btn gold" autoFocus onClick={toque(acao.onClick)}>{acao.rotulo}</button>
+          <button data-enter="" className="btn gold" autoFocus onClick={toque(acao.onClick)}>{acao.rotulo}</button>
         </div>
       )}
     </Moldura>
@@ -170,7 +170,7 @@ export function TelaConfronto({ torneio: t, mesa, aviso, onJogar, onChave, onSai
         </ul>
         <p className="tn-sub">{final ? "Quem terminar em 1º é o campeão." : `Os ${CLASSIFICADOS_POR_MESA} primeiros avançam.`}</p>
         <div className="tn-acoes">
-          <button className="btn gold" autoFocus onClick={toque(onJogar)}>▶ Jogar</button>
+          <button data-enter="" className="btn gold" autoFocus onClick={toque(onJogar)}>▶ Jogar</button>
           <button className="btn violet" onClick={toque(onChave)}>Ver a chave</button>
         </div>
       </div>
@@ -232,7 +232,7 @@ export function TelaClassificacao({ torneio: t, mesa, aviso, onContinuar, onSair
         </div>
       )}
       <div className="tn-acoes">
-        <button className="btn gold" autoFocus onClick={toque(onContinuar)}>Continuar</button>
+        <button data-enter="" className="btn gold" autoFocus onClick={toque(onContinuar)}>Continuar</button>
       </div>
     </Moldura>
   );
@@ -267,7 +267,7 @@ export function TelaAvanco({ torneio: t, fase, onContinuar, onSair }: { torneio:
         <h1 className="tn-h1 tn-h1-grande">{final ? "Você está na FINAL!" : `Rumo ${contracao("a", f.fases[fase])}`}</h1>
         <Trilho torneio={t} faseAtual={fase} />
         <div className="tn-acoes">
-          <button className="btn gold" autoFocus onClick={toque(onContinuar)}>Continuar</button>
+          <button data-enter="" className="btn gold" autoFocus onClick={toque(onContinuar)}>Continuar</button>
         </div>
       </div>
     </Moldura>
@@ -288,7 +288,7 @@ export function TelaEliminado({ torneio: t, onVerResto, onNovo, onSair }: {
         <p className="tn-sub" role="status">Terminou em {pos}º em {nomeDaMesa(t, ultima)}. Só os {CLASSIFICADOS_POR_MESA} primeiros avançavam.</p>
         <Trilho torneio={t} faseAtual={ultima.fase} caiu />
         <div className="tn-acoes">
-          {onVerResto && <button className="btn gold" autoFocus onClick={toque(onVerResto)}>Ver quem será o campeão</button>}
+          {onVerResto && <button data-enter="" className="btn gold" autoFocus onClick={toque(onVerResto)}>Ver quem será o campeão</button>}
           <button className="btn violet" onClick={toque(onNovo)}>Novo mini-torneio</button>
         </div>
       </div>

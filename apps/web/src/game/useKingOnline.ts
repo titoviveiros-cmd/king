@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Card, Seat, Trump } from "@king/engine";
 import { PartidaRemota } from "./partidaRemota.js";
 import { useApresentacao } from "./useApresentacao.js";
+import { useAvisosDaMesa } from "../ui/AvisoNaMesa.js";
 import {
   ehCadenciada, ehSalto, instanteDaProximaApresentacao, LIMITE_DA_FILA, proximoPasso, quantosPorTique,
 } from "./filaDeApresentacao.js";
@@ -38,8 +39,8 @@ import {
   SAIDA_PEDIDA, type AbridorDeSessao, type EstadoDaSalaLido, type SessaoKing,
 } from "../net/clienteKing.js";
 import { servidorConfigurado } from "../net/servidor.js";
-import { esquecerSeFor, guardarRecuperacao, lerRecuperacao, trocarRecuperacao } from "../net/recuperacao.js";
-import { ocuparSala, pegarAVezDaVolta, voltaRecusadaDeVez } from "../net/salaParaVoltar.js";
+import { codigoDaRecuperacao, esquecerSeFor, guardarRecuperacao, lerRecuperacao, trocarRecuperacao } from "../net/recuperacao.js";
+import { credencialVencida, ocuparSala, pegarAVezDaVolta, voltaRecusadaDeVez } from "../net/salaParaVoltar.js";
 import type { AcaoAutomatica, AtualizacaoDeEstado, RelogioDaDecisao } from "../net/protocolo.js";
 
 
@@ -99,6 +100,8 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
   const [conexao, setConexao] = useState<EstadoDaConexao>("ocioso");
   const [sala, setSala] = useState<EstadoDaSalaLido | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  /** A volta automática não deu, mas a partida pode continuar: o código para entrar de novo. */
+  const [codigoDaVolta, setCodigoDaVolta] = useState<string | null>(null);
   const [relogio, setRelogio] = useState<RelogioRecebido | null>(null);
   const [prontos, setProntos] = useState<Seat[]>([]);
   const [autoAcao, setAutoAcao] = useState<AutoAcaoRecebida | null>(null);
@@ -108,6 +111,8 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
    * jogo — não entra no `Schema`, não sobrevive à queda e não vira histórico. Quem chegou
    * depois não vê o que foi dito, como numa mesa de verdade.
    */
+  /** Quem se ausentou, caiu, voltou ou foi substituído: só o que o servidor contou (salas com amigos). */
+  const { aviso: avisoDaMesa, receber: receberPresenca, limpar: limparAvisos } = useAvisosDaMesa();
   const [mensagens, setMensagens] = useState<Partial<Record<Seat, { id: string; nonce: number }>>>({});
 
   const servidor = useMemo(() => servidorConfigurado(), []);
@@ -361,6 +366,7 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
       }, m.duracaoMs);
     });
 
+    ouvir("PLAYER_PRESENCE", receberPresenca);
     ouvir("PLAYER_CONNECTION", () => { setSala(s.estado()); bump(); });
     ouvir("PLAYER_JOINED", () => { setSala(s.estado()); bump(); });
     ouvir("PLAYER_LEFT", () => { setSala(s.estado()); bump(); });
@@ -377,7 +383,7 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
       soltarTrava();
     });
     s.aoErro((_codigo, motivo) => { if (!atual()) return; setErro(motivo ?? "Erro de conexão"); setConexao("erro"); });
-  }, [bump, cancelarDreno, limpar, saltarPara, guardaRecuperacao, soltarTrava, concluirAbandono]);
+  }, [bump, cancelarDreno, limpar, saltarPara, guardaRecuperacao, soltarTrava, concluirAbandono, receberPresenca]);
 
   // ─────────────────────────── abertura e encerramento da sessão ───────────────────────────
 
@@ -406,8 +412,9 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     setProntos([]);
     setRelogio(null);
     setAutoAcao(null);
+    limparAvisos();
     limpar();
-  }, [cancelarDreno, limpar, soltarTrava]);
+  }, [cancelarDreno, limpar, soltarTrava, limparAvisos]);
 
   /**
    * Ausenta-se da sessão atual e a tira daqui. A trava da sala e a vez da volta ficam com ela até tudo
@@ -441,6 +448,7 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     setSaiuDeVez(false);
     audio.unlock(); // gesto real do usuário: é aqui que o iOS libera o áudio
     setErro(null);
+    setCodigoDaVolta(null);
     setConexao("conectando");
     setScreen("sala");
     // AS TRAVAS são desta entrada e só são soltas quando ela termina DE VERDADE: o prazo da tela pode esgotar, ou
@@ -504,7 +512,10 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
       // falha que não fosse o prazo custava a volta).
       const acabou = daVolta !== null && voltaRecusadaDeVez(e);
       if (acabou) esquecerSeFor(daVolta);
-      setErro(acabou ? AVISO_DE_SALA_ENCERRADA : mensagemDeFalha(e));
+      // Credencial vencida com a sala viva: o lugar pode estar guardado para a conta, e a porta é o código.
+      const pelo = acabou && credencialVencida(e) ? codigoDaRecuperacao(daVolta) : null;
+      setCodigoDaVolta(pelo);
+      setErro(pelo ? avisoDeVoltaPeloCodigo(pelo) : acabou ? AVISO_DE_SALA_ENCERRADA : mensagemDeFalha(e));
       setConexao("erro");
       setScreen("home");
     }
@@ -672,11 +683,13 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     sala,
     conexao,
     erro,
+    codigoDaVolta,
     relogio,
     prontos,
     autoAcao,
     recusa,
     mensagens,
+    avisoDaMesa,
     enviarMensagem,
     saiuDeVez,
     humanSeat: assento.current,
@@ -693,6 +706,10 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
 
 /** A volta que não existe mais: a credencial já saiu, e o botão não aparece de novo. */
 export const AVISO_DE_SALA_ENCERRADA = "Essa partida já terminou ou a sala foi encerrada. Crie outra sala ou entre com um código.";
+
+/** Não promete que o lugar existe: só diz como tentar. */
+export const avisoDeVoltaPeloCodigo = (codigo: string): string =>
+  `Não deu para voltar automaticamente. Se a partida ainda continua, entre com o código ${codigo}.`;
 
 /**
  * A frase que o jogador lê quando a entrada falha. Exportada para poder ser testada: é a única
@@ -713,6 +730,7 @@ export function mensagemDeFalha(e: unknown): string {
   const codigo = (e as { code?: unknown } | null)?.code;
   const texto = (e instanceof Error ? e.message : String(e)).replace(/"[^"]*"/g, '""');
   const m = `${texto}${typeof codigo === "number" ? ` ${codigo}` : ""}`;
+  if (/4015/.test(m)) return "Você abandonou esta partida e não pode voltar a ela.";
   if (/not found|does not exist|disposed|404/i.test(m)) return "Sala não encontrada. Confira o código.";
   // `is locked`: o Colyseus trava a sala quando os QUATRO assentos são de gente (`maxClients`) —
   // a recusa chega sem o 4002, e caía no genérico (achado do red team da Fase 7).
@@ -735,7 +753,7 @@ export function mensagemDeFalha(e: unknown): string {
   // jogador tem um gesto claro a fazer, então a frase diz qual é — cair no genérico aqui
   // deixaria alguém tentando de novo o que nunca vai dar certo.
   if (/4004/.test(m)) {
-    return "Você já está nesta mesa em outro aparelho. Feche o jogo lá ou use Voltar para a partida.";
+    return "Você já está nesta mesa em outro aparelho. Feche o jogo lá. Se acabou de perder a conexão, espere alguns segundos e tente de novo.";
   }
   // Credencial recusada. NÃO se diz o motivo técnico: o jogador não pode fazer nada com
   // "assinatura inválida", e o detalhe só ajudaria quem estivesse testando forjar token.

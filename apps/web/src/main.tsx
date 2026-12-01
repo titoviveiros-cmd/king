@@ -10,6 +10,7 @@ import { capturarConvite } from "./net/convite.js";
 import { iniciarAppNativo } from "./nativo/arranque.js";
 import { conviteDoArranqueDoApp } from "./nativo/linkDoApp.js";
 import { aplicarBaralho, baralhoGuardado } from "./auth/cosmeticos.js";
+import { instalarTeclaEnter } from "./ui/teclaEnter.js";
 
 /**
  * A altura visível vem do CSS: `--vh` é `1dvh` onde existe e `1vh` como reserva (ver theme.css).
@@ -28,6 +29,9 @@ const convite = capturarConvite();
 // O BARALHO IMPERIAL (Entrega B) é deste aparelho: vale desde o primeiro quadro, inclusive numa
 // partida contra os bots. A Home relê a escolha do banco e corrige se outro aparelho mudou.
 aplicarBaralho(baralhoGuardado(), false);
+
+// O ENTER aciona o botão principal de cada tela (ver ui/teclaEnter.ts).
+instalarTeclaEnter();
 
 // Antes da primeira tela: decide o destino da medição (PostHog ou silêncio) e o contexto. Não
 // baixa nada aqui — o SDK, quando configurado, chega depois, num arquivo à parte.

@@ -143,7 +143,7 @@ export function SubidaDeNivel({ r, onFechar, origem }: { r: ResultadoDoXp; onFec
             {itens.length > MAX_NA_CELEBRACAO && <p className="xpc-mais">e mais {itens.length - MAX_NA_CELEBRACAO}</p>}
           </div>
         )}
-        <button ref={botao} type="button" className="btn gold xpc-fechar" onClick={() => { sfxTap(); fechar.current(); }}>Continuar</button>
+        <button ref={botao} type="button" data-enter="" className="btn gold xpc-fechar" onClick={() => { sfxTap(); fechar.current(); }}>Continuar</button>
       </div>
     </div>
   );

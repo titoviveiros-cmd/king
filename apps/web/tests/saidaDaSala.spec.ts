@@ -93,7 +93,7 @@ test("AUSENTAR e VOLTAR: mesmo lugar e mesmas cartas; o outro segue; recarregar 
   } finally { await fechar(); }
 });
 
-test("ABANDONAR (convidado e anfitrião): confirma, tira a volta e o outro segue; entrar pelo código não mostra a sala de espera", async ({ browser }) => {
+test("ABANDONAR (convidado e anfitrião): confirma, tira a volta e um bot fica com o lugar; o código não abre mais a partida", async ({ browser }) => {
   test.setTimeout(180_000);
   for (const quem of ["convidado", "anfitriao"] as const) {
     const m = await mesaEmPartida(browser, { width: 667, height: 375 });
@@ -111,16 +111,16 @@ test("ABANDONAR (convidado e anfitrião): confirma, tira a volta e o outro segue
       await expect(outro.locator(".mesa")).toBeVisible();
       await expect(outro.getByRole("alertdialog").filter({ hasText: "partida" })).toHaveCount(0);
       if (quem === "convidado") {
-        // quem volta pelo CÓDIGO no meio da mão espera a mesa, e não vê o "Estou pronto" da sala
+        // o lugar é do bot até o fim (01/12/2026): pelo CÓDIGO, a pessoa lê o motivo na Home e não vê mesa nem sala
         const campos = p.locator(".hm-online input");
         await campos.first().fill("Raiza");
         await campos.last().fill(codigo);
         await p.getByRole("button", { name: "Entrar na sala" }).click();
         const seletor = p.locator(".hm-avdialogo");
         if (await seletor.count()) await p.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
-        await expect(p.getByText("Entrando na partida").or(p.locator(".mesa"))).toBeVisible({ timeout: 20_000 });
-        await expect(p.getByRole("button", { name: /Estou pronto/ })).toHaveCount(0);
-        await expect(p.locator(".mesa")).toBeVisible({ timeout: 60_000 });
+        await expect(p.getByText("Essa sala já tem quatro jogadores.")).toBeVisible({ timeout: 20_000 });
+        await expect(p.locator(".mesa, .sl-lugares")).toHaveCount(0);
+        await expect(outro.locator(".opp .robo")).toHaveCount(3);
       }
     } finally { await m.fechar(); }
   }
