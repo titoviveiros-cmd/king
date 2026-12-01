@@ -4,7 +4,7 @@ import { resumoDaPartidaSalva } from "./game/partidaIndividual.js";
 import { jogosSemConta } from "./game/recuperacaoDeSaves.js";
 import { SaidaDaPartida } from "./ui/SaidaDaPartida.js";
 import { Home, preparoDoConvite, type IndividualDaHome, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
-import type { Avatar } from "./ui/avatares.js";
+import { AVATARES, type Avatar } from "./ui/avatares.js";
 import { haTorneioParaContinuar } from "./torneio/persistencia.js";
 import { encerrarTorneioEliminado } from "./torneio/retomada.js";
 import "./torneio/home.css";
@@ -104,6 +104,12 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
   const [torneioAberto, setTorneioAberto] = useState<{ continuar: boolean; avatar?: Avatar } | null>(null);
   // O MINI-TORNEIO ONLINE aberto, com o apelido e o bicho escolhidos na Home.
   const [torneioOnline, setTorneioOnline] = useState<{ nick: string; avatar: Avatar; retomar?: string } | null>(null);
+  /**
+   * O AVATAR DO FLUXO DE AMIGOS (30/11/2026): escolhido uma vez, vale para a sala e para o torneio online,
+   * acompanha a troca feita no lobby e é esquecido quando a partida começa — a próxima pede de novo. Só em
+   * memória: trocar ou excluir a conta recarrega o app, e nada passa de uma conta para outra.
+   */
+  const [avatarDosAmigos, setAvatarDosAmigos] = useState<Avatar | null>(null);
   const [conviteDeTorneio] = useState(codigoDeTorneioDaUrl);
   const [tutorialConcluido, setTutorialConcluido] = useState(() => armazenamentoLocal.ler().concluido);
 
@@ -173,7 +179,7 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
           <ModoTorneioOnline
             nick={torneioOnline.nick} avatar={torneioOnline.avatar} codigoInicial={conviteDeTorneio}
             retomar={torneioOnline.retomar}
-            onSair={fecharTorneioOnline} onOpenAudio={abrirAudio}
+            onSair={fecharTorneioOnline} onOpenAudio={abrirAudio} aoMudarAvatar={setAvatarDosAmigos}
           />
         </Suspense>
       ) : torneioAberto ? (
@@ -189,13 +195,14 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
         </Suspense>
       ) : entrada === null ? (
         <ModoLocal
-          onOpenAudio={abrirAudio} onIrParaOnline={setEntrada} tutorial={tutorial} torneio={torneio}
-          onTorneioOnline={(nick, avatar, retomar) => setTorneioOnline({ nick, avatar, retomar })}
+          onOpenAudio={abrirAudio} tutorial={tutorial} torneio={torneio} avatarDosAmigos={avatarDosAmigos}
+          onIrParaOnline={(e) => { if (e.tipo !== "voltar") setAvatarDosAmigos(AVATARES.find((a) => a === e.avatar) ?? null); setEntrada(e); }}
+          onTorneioOnline={(nick, avatar, retomar) => { if (!retomar) setAvatarDosAmigos(avatar); setTorneioOnline({ nick, avatar, retomar }); }}
           preparo={preparo} onPreparoLido={preparoLido} versaoDoPreparo={versaoDoPreparo}
         />
       ) : (
         <Suspense fallback={<Carregando texto="Conectando…" />}>
-          <ModoOnline entrada={entrada} onOpenAudio={abrirAudio} onSair={voltarParaLocal} />
+          <ModoOnline entrada={entrada} onOpenAudio={abrirAudio} onSair={voltarParaLocal} aoMudarAvatar={setAvatarDosAmigos} />
         </Suspense>
       )}
       {audioOpen && <AudioPanel onClose={() => setAudioOpen(false)} />}
@@ -218,7 +225,10 @@ function Carregando({ texto }: { texto: string }) {
 
 function ModoLocal({
   onOpenAudio, onIrParaOnline, tutorial, preparo, onPreparoLido, versaoDoPreparo = 0, torneio, onTorneioOnline,
+  avatarDosAmigos,
 }: {
+  /** O avatar já escolhido no fluxo de amigos, ou `null`. */
+  avatarDosAmigos: Avatar | null;
   onOpenAudio: () => void;
   /** O mini-torneio ONLINE (amigos + bots), oferecido no painel de amigos. */
   onTorneioOnline?: (nick: string, avatar: Avatar, retomar?: string) => void;
@@ -289,6 +299,7 @@ function ModoLocal({
   const online: OnlineDaHome = {
     indisponivel: servidor.ok ? null : servidor.motivo,
     podeVoltar: salaParaVoltar,
+    avatarEscolhido: avatarDosAmigos,
     salaGuardada: () => { const c = lerRecuperacao(); return c && codigoDaRecuperacao(c); },
     torneioParaVoltar: abreTorneio ? torneioParaVoltar : null,
     onVoltarAoTorneio: abreTorneio && ((codigo, nick, avatar) => abreTorneio(nick, avatar, codigo)),

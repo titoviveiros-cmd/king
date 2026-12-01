@@ -11,13 +11,16 @@ import { Sala } from "./ui/Sala.js";
 import { SaidaDaSala } from "./ui/SaidaDaSala.js";
 import { sfxTap } from "./audio/sounds.js";
 import { useBotaoVoltar } from "./ui/useBotaoVoltar.js";
+import { AVATARES, type Avatar } from "./ui/avatares.js";
 import type { Entrada } from "./modos.js";
 import type { PreparoDaHome } from "./ui/Home.js";
 import { leitorDeProgressoConfigurado } from "./auth/progresso.js";
 
 export default function ModoOnline({
-  entrada, onOpenAudio, onSair,
+  entrada, onOpenAudio, onSair, aoMudarAvatar,
 }: {
+  /** O avatar confirmado pelo servidor no lobby; `null` quando a partida começa (a próxima pede de novo). */
+  aoMudarAvatar?: (avatar: Avatar | null) => void;
   entrada: Entrada;
   onOpenAudio: () => void;
   /** Sair do online. Com `retorno`, a Home abre o painel pronto (entrada que falhou). */
@@ -38,6 +41,15 @@ export default function ModoOnline({
   }, [entrada, criarSala, entrarNaSala, voltarParaSala]);
 
   const { sairDaSala, ausentarDaSala, abandonarSala } = g;
+  // O AVATAR DO FLUXO: o que o servidor confirma no lobby, inclusive trocado ali. Pendente (o pedido estava em
+  // uso) não é uma escolha: nada muda até a pessoa escolher outro na própria sala.
+  const statusDaSala = g.sala?.status;
+  const meuAvatar = g.humanSeat === null ? undefined : AVATARES.find((a) => a === g.sala?.seats[g.humanSeat!]?.avatar);
+  useEffect(() => {
+    if (statusDaSala === "lobby") { if (meuAvatar) aoMudarAvatar?.(meuAvatar); }
+    else if (statusDaSala) aoMudarAvatar?.(null);
+  }, [statusDaSala, meuAvatar, aoMudarAvatar]);
+
   // DESISTIR DE UMA VOLTA que ainda não abriu não é sair da partida: o lugar continua guardado.
   const voltando = entrada.tipo === "voltar" && !g.sala;
   const sair = useCallback(() => {
