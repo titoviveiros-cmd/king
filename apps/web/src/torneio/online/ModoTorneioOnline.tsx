@@ -45,8 +45,10 @@ export const PARAMETRO_DO_TORNEIO = "torneio";
 export const linkDoTorneio = (codigo: string) => `${ORIGEM_DO_CONVITE}/?${PARAMETRO_DO_TORNEIO}=${codigo}`;
 
 export default function ModoTorneioOnline({
-  nick, avatar, codigoInicial, retomar, onSair, onOpenAudio,
+  nick, avatar: avatarDeEntrada, codigoInicial, retomar, onSair, onOpenAudio, aoMudarAvatar,
 }: {
+  /** O avatar confirmado pelo servidor no lobby; `null` quando o torneio começa (o próximo pede de novo). */
+  aoMudarAvatar?: (avatar: Avatar | null) => void;
   nick: string;
   avatar: Avatar;
   /** Código vindo de um convite (link) — preenche o campo, nunca entra sozinho. */
@@ -57,6 +59,16 @@ export default function ModoTorneioOnline({
   onOpenAudio: () => void;
 }) {
   const t = useTorneioOnline();
+  // UMA ESCOLHA POR FLUXO (30/11/2026): vale o avatar da Home até a pessoa trocar no lobby e o servidor
+  // confirmar. É com ele que se cria, entra ou volta. Durante o torneio, o servidor guarda o de cada um.
+  const [avatar, setAvatar] = useState<Avatar>(avatarDeEntrada);
+  const statusDoTorneio = t.estado?.status;
+  const confirmado = statusDoTorneio === "lobby" && t.voce
+    ? AVATARES.find((a) => a === t.estado?.participantes.find((p) => p.id === t.voce?.participanteId)?.avatar) : undefined;
+  useEffect(() => {
+    if (confirmado) { setAvatar(confirmado); aoMudarAvatar?.(confirmado); }
+    else if (statusDoTorneio && statusDoTorneio !== "lobby") aoMudarAvatar?.(null);
+  }, [confirmado, statusDoTorneio, aoMudarAvatar]);
   const retomou = useRef(false);
   useEffect(() => {
     if (!retomar || retomou.current) return;
@@ -273,6 +285,8 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
   const souAnfitriao = !!t.voce?.anfitriao;
   const { humanos, bots } = contagem(e);
   const [aviso, setAviso] = useState<string | null>(null);
+  // O avatar já foi escolhido na entrada: a grade só abre se a pessoa quiser trocar.
+  const [trocando, setTrocando] = useState(false);
   const convidar = async () => {
     const link = linkDoTorneio(e.codigo);
     const texto = `Vem jogar o mini-torneio do KING comigo 👑\nCódigo: ${e.codigo}\n${link}`;
@@ -306,18 +320,22 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
           </li>
         ))}
       </ul>
+      {!trocando ? (
+        <button className="tn-continuar" onClick={toque(() => setTrocando(true))}>Trocar avatar</button>
+      ) : (
       <div className="tno-bichos" role="radiogroup" aria-label="Seu avatar no torneio">
         {AVATARES.map((id) => {
           const d = desenhoDoAvatar(id);
           const marcado = eu_?.avatar === id;
           return (
             <button key={id} type="button" role="radio" aria-checked={marcado} aria-label={d.rotulo}
-              className={`hm-av ${marcado ? "tno-av-marcado" : ""}`} onClick={toque(() => t.escolherAvatar(id))}>
+              className={`hm-av ${marcado ? "tno-av-marcado" : ""}`} onClick={toque(() => { t.escolherAvatar(id); setTrocando(false); })}>
               {d.glifo}
             </button>
           );
         })}
       </div>
+      )}
       <div className="tn-acoes">
         <button className={`btn ${eu_?.confirmado ? "violet" : "gold"}`} onClick={toque(() => t.confirmar(!eu_?.confirmado))}>
           {eu_?.confirmado ? "Cancelar confirmação" : "✓ Confirmar participação"}

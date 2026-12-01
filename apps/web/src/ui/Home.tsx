@@ -73,6 +73,11 @@ export interface OnlineDaHome {
    * confirmar a volta: é ela que a entrada em outra sala substituiria.
    */
   salaGuardada?: () => string | null;
+  /**
+   * O avatar já escolhido NESTE fluxo de amigos (30/11/2026), até a partida começar. Só em memória, e só para
+   * as entradas deste painel: "Jogar agora" e o mini-torneio individual têm a própria escolha.
+   */
+  avatarEscolhido?: Avatar | null;
   onCriar: (nick: string, avatar: Avatar) => void;
   onEntrar: (codigo: string, nick: string, avatar: Avatar) => void;
   onVoltar: () => void;
@@ -258,10 +263,13 @@ export function Home({
    * O seletor não é um passo separado que a pessoa precisa lembrar de cumprir: ele é a primeira
    * metade da ação que ela já pediu, e a segunda metade acontece sozinha na sequência.
    */
-  const comAvatar = (acao: (a: Avatar) => void) => {
-    if (avatar) { acao(avatar); return; }
+  const comAvatar = (acao: (a: Avatar) => void, jaEscolhido: Avatar | null = avatar) => {
+    if (jaEscolhido) { acao(jaEscolhido); return; }
     setPedindoAvatar(() => acao);
   };
+
+  /** Nas entradas com amigos: uma escolha vale para a sala e para o torneio online. */
+  const comAvatarDosAmigos = (acao: (a: Avatar) => void) => comAvatar(acao, online?.avatarEscolhido ?? avatar);
 
   const nome = nick.trim() || "Jogador";
 
@@ -272,7 +280,7 @@ export function Home({
     if (!t || !voltar) return;
     const avatarDela = AVATARES.find((a) => a === t.quem?.avatar);
     if (t.quem && avatarDela) voltar(t.codigo, t.quem.nick, avatarDela);
-    else comAvatar((a) => voltar(t.codigo, nome, a));
+    else comAvatarDosAmigos((a) => voltar(t.codigo, nome, a));
   };
 
   /**
@@ -459,7 +467,7 @@ export function Home({
             <p className="hm-modo">Partida online</p>
             <button
               className="btn violet wide"
-              onClick={() => { sfxTap(); entrarEmSala(() => comAvatar((a) => online.onCriar(nome, a))); }}
+              onClick={() => { sfxTap(); entrarEmSala(() => comAvatarDosAmigos((a) => online.onCriar(nome, a))); }}
             >
               Criar uma sala
             </button>
@@ -480,7 +488,7 @@ export function Home({
               ref={entrarRef}
               className="btn gold wide"
               disabled={codigo.length < TAMANHO_CODIGO}
-              onClick={() => { sfxTap(); entrarEmSala(() => comAvatar((a) => online.onEntrar(codigo, nome, a)), codigo); }}
+              onClick={() => { sfxTap(); entrarEmSala(() => comAvatarDosAmigos((a) => online.onEntrar(codigo, nome, a)), codigo); }}
             >
               Entrar na sala
             </button>
@@ -492,7 +500,7 @@ export function Home({
                 <p className="hm-modo">Mini-torneio online · 16 ou 32</p>
                 <button
                   className="btn tn-home wide"
-                  onClick={() => { sfxTap(); const abrir = online.onTorneioOnline!; comAvatar((a) => abrir(nome, a)); }}
+                  onClick={() => { sfxTap(); const abrir = online.onTorneioOnline!; comAvatarDosAmigos((a) => abrir(nome, a)); }}
                 >
                   🏆 Mini-torneio online
                 </button>
