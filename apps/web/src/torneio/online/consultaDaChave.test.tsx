@@ -231,3 +231,24 @@ describe("a consulta não sai da partida (na fonte)", () => {
     expect(ramo).toContain("onFecharConsulta={fecharConsulta}");
   });
 });
+
+describe("VOLTAR do aparelho no torneio online (02/12/2026: C2 e C3)", () => {
+  it("C2: com a pergunta de saída aberta, o VOLTAR a FECHA antes de tudo (como o Escape) e fica na mesa", () => {
+    const mesa = codigo(MESA_DO_TORNEIO);
+    expect(mesa).toMatch(/const aoVoltarDoAparelho = useCallback\(\(\) => \{\s*if \(saidaAberta && onFecharSaida\) \{\s*window\.history\.pushState\(\{ king: "mesa" \}, ""\);\s*onFecharSaida\(\);\s*return;\s*\}/);
+    const ramo = codigo(MODO).match(/<MesaDoTorneioOnline[\s\S]*?\/>/)![0];
+    expect(ramo).toContain("saidaAberta={saidaAberta}");
+    expect(ramo).toContain("onFecharSaida={() => setSaidaAberta(false)}");
+  });
+
+  it("C3: fora da Mesa o VOLTAR tem dono (antes saía do site) — e nunca abandona nem fala com o servidor", () => {
+    const modo = codigo(MODO);
+    const ini = modo.indexOf('useVoltarDaTela("torneio-online", () => {');
+    expect(ini).toBeGreaterThan(0);
+    const corpo = modo.slice(ini, modo.indexOf("});", ini));
+    expect(corpo).not.toMatch(/abandonar|ausentar|t\.entrar/); // só fecha, reabre a mesa, pergunta ou vai à Home
+    expect(corpo).toMatch(/if \(saidaAberta\) \{ setSaidaAberta\(false\); return true; \}/);
+    expect(corpo).toMatch(/if \(mesaParaVoltar\) \{ mesasFechadas\.delete\(mesaParaVoltar\); setMesaAberta\(mesaParaVoltar\); return true; \}/);
+    expect(corpo).toMatch(/if \(vivo\) \{ setSaidaAberta\(true\); return true; \}/);
+  });
+});

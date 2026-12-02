@@ -34,7 +34,7 @@ import {
   marcarPronto, prazoDeVolta, restoDoIntervalo, resumoDeDuracao, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar, definirToalha,
   desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, humanosDaMesa, iniciar, inscrever, marcarAusente,
   marcarDecisaoAutomatica, marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa,
-  podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarResultado,
+  podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarJogadaHumana, registrarResultado,
   sorteioDaSemente, sorteioSeguro, temHumano, toalhaDoTorneio, totalDeFases, usarToalhaEquipada,
   type MesaOnline, type SorteioPublico, type TorneioOnline,
 } from "../torneio/coordenador.js";
@@ -498,7 +498,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       );
     }
     if (!podeVoltar(this.#t, id.playerId, Date.now())) throw new ServerError(CODIGO.TORNEIO_ABANDONADO, AVISO_DE_ABANDONO);
-    marcarPresente(this.#t, id.playerId);
+    marcarPresente(this.#t, id.playerId, Date.now());
     this.#caidos.delete(id.playerId);
     registrarAtividade(this.#t, Date.now()); // entrar pelo código é gesto; a reconexão automática (onReconnect) não
 
@@ -527,7 +527,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       void client.leave(CloseCode.CONSENTED);
       return;
     }
-    marcarPresente(this.#t, playerId);
+    marcarPresente(this.#t, playerId, Date.now());
     this.#caidos.delete(playerId);
     this.#salvar();
     const anterior = this.#conexoes.get(playerId);
@@ -663,9 +663,13 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
           if (!this.#tentativaViva(m.id, chave)) return;
           if (marcarDecisaoAutomatica(this.#t, playerId, Date.now())) { this.#salvar(); this.#mandarPrazo(playerId, true); }
         },
-        aoGestoHumano: (playerId) => {
+        aoGestoHumano: (playerId, jogada) => {
           if (!this.#tentativaViva(m.id, chave)) return;
-          if (registrarGestoHumano(this.#t, playerId, Date.now())) { this.#salvar(); this.#mandarPrazo(playerId, true); }
+          const agora = Date.now();
+          // Carta ou trunfo da própria pessoa: além de zerar a inatividade, devolve o prazo inteiro de
+          // ausência (02/12/2026). Pedir a próxima mão zera só a inatividade.
+          const devolveuPrazo = jogada && registrarJogadaHumana(this.#t, playerId, agora);
+          if (registrarGestoHumano(this.#t, playerId, agora) || devolveuPrazo) { this.#salvar(); this.#mandarPrazo(playerId, true); }
         },
       });
       const sala = await matchMaker.createRoom(SALA_KING, { mesaDoTorneio: bilhete });
@@ -952,7 +956,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   #rondaDaPresenca(): boolean {
     const conectadas = new Set([...this.#conexoes.keys()].filter((c) => !this.#caidos.has(c)));
     const marcas = () => JSON.stringify([
-      this.#t.ausencias ?? {}, this.#t.abandonos ?? {}, this.#t.inativos ?? {}, this.#t.inatividadeAcumulada ?? {},
+      this.#t.ausencias ?? {}, this.#t.ausenciaConsumida ?? {}, this.#t.abandonos ?? {}, this.#t.inativos ?? {}, this.#t.inatividadeAcumulada ?? {},
     ]);
     const antes = marcas();
     const efeito = aplicarPresenca(this.#t, conectadas, Date.now());

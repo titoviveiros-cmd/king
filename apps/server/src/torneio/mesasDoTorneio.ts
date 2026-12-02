@@ -42,8 +42,11 @@ export interface ConfigDaMesaDoTorneio {
    * esgotado). O coordenador começa/retoma a contagem de inatividade dele.
    */
   aoDecidirPeloHumano?(playerId: string): void;
-  /** Um gesto humano DELE foi aceito na mesa (carta, trunfo, próxima mão): a inatividade zera. */
-  aoGestoHumano?(playerId: string): void;
+  /**
+   * Um gesto humano DELE foi aceito na mesa (carta, trunfo, próxima mão): a inatividade zera.
+   * `jogada` = carta ou trunfo (participação efetiva): só ela devolve o prazo inteiro de ausência.
+   */
+  aoGestoHumano?(playerId: string, jogada: boolean): void;
   /** Esta conta sentou (ou voltou a sentar) na mesa. Só notícia: nenhum prazo depende disto. */
   aoSentar?(playerId: string): void;
 }

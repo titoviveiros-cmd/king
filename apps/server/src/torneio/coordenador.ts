@@ -203,6 +203,14 @@ export interface TorneioOnline {
    * reinício do servidor não zera o contador de ninguém. Arquivos anteriores não têm o campo (= {}).
    */
   ausencias?: Record<string, number>;
+  /**
+   * SERVER-ONLY. Conta → ms de AUSÊNCIA já gastos desde a última jogada humana efetiva dela (02/12/2026).
+   * Voltar ao torneio PAUSA a contagem (o tempo conectado não conta), mas não a zera: uma nova ausência
+   * continua de onde a anterior parou. Só uma jogada válida da própria pessoa na mesa (carta ou trunfo)
+   * devolve os 5 min inteiros — reconexão, recarga, heartbeat, consulta da chave e jogada de bot não.
+   * Gravado: reinício não zera. Arquivo anterior não tem (= {}).
+   */
+  ausenciaConsumida?: Record<string, number>;
   /** SERVER-ONLY. Conta → quando o abandono foi declarado. Definitivo: a conta não volta a este torneio. */
   abandonos?: Record<string, number>;
   /** SERVER-ONLY. Último GESTO humano no lobby (relógio do servidor). Ausente em arquivo antigo = `criadoEm`. */
@@ -561,9 +569,41 @@ export function registrarAtividade(t: TorneioOnline, agora: number): void {
   if (t.status === "lobby") t.atividadeEm = Math.max(t.atividadeEm ?? 0, agora);
 }
 
-/** A conta está conectada: a ausência acaba (só depois de `podeVoltar` ter dito sim). */
-export function marcarPresente(t: TorneioOnline, playerId: string): void {
-  if (t.ausencias) delete t.ausencias[playerId];
+/**
+ * A conta está conectada: a ausência acaba (só depois de `podeVoltar` ter dito sim). NOVAS AUSÊNCIAS
+ * (decisão do dono, 02/12/2026): num torneio iniciado, o tempo que ela ficou fora é GUARDADO em
+ * `ausenciaConsumida` — voltar não devolve o prazo. Ele só volta inteiro depois de uma jogada humana
+ * efetiva (`registrarJogadaHumana`).
+ */
+export function marcarPresente(t: TorneioOnline, playerId: string, agora: number): void {
+  const desde = t.ausencias?.[playerId];
+  if (desde === undefined) return;
+  delete t.ausencias![playerId];
+  if (t.status !== "andamento") return;
+  t.ausenciaConsumida ??= {};
+  t.ausenciaConsumida[playerId] = (t.ausenciaConsumida[playerId] ?? 0) + Math.max(0, agora - desde);
+}
+
+/**
+ * Quanto do prazo de ausência a conta já gastou AGORA: a ausência corrente (se está fora) mais o que
+ * sobrou das anteriores sem jogada efetiva depois. Conectada, só conta o que já foi guardado.
+ */
+export function tempoAusente(t: TorneioOnline, playerId: string, agora: number): number {
+  const desde = t.ausencias?.[playerId];
+  const corrente = desde === undefined ? 0 : Math.max(0, agora - desde);
+  return corrente + (t.ausenciaConsumida?.[playerId] ?? 0);
+}
+
+/**
+ * Uma JOGADA humana da própria conta foi aceita na mesa (carta ou trunfo; nunca pedir a próxima mão,
+ * conexão, recarga, heartbeat, consulta da chave ou jogada de bot): a próxima ausência volta a ter os
+ * 5 min inteiros. Depois do prazo, não desfaz nada. Devolve `true` se o estado mudou.
+ */
+export function registrarJogadaHumana(t: TorneioOnline, playerId: string, agora: number): boolean {
+  if (!humanoVivoNoTorneio(t, playerId) || t.ausenciaConsumida?.[playerId] === undefined) return false;
+  if (!podeVoltar(t, playerId, agora)) return false;
+  delete t.ausenciaConsumida[playerId];
+  return true;
 }
 
 /**
@@ -575,8 +615,7 @@ export function marcarPresente(t: TorneioOnline, playerId: string): void {
 export function podeVoltar(t: TorneioOnline, playerId: string, agora: number): boolean {
   if (abandonou(t, playerId)) return false;
   if (t.status !== "andamento") return true;
-  const desde = t.ausencias?.[playerId];
-  if (desde !== undefined && agora - desde >= LIMITES_DO_TORNEIO.ausenciaMaxMs) return false;
+  if (t.ausencias?.[playerId] !== undefined && tempoAusente(t, playerId, agora) >= LIMITES_DO_TORNEIO.ausenciaMaxMs) return false;
   return tempoInativo(t, playerId, agora) < LIMITES_DO_TORNEIO.inatividadeMaxMs;
 }
 
@@ -679,7 +718,7 @@ export function aplicarPresenca(t: TorneioOnline, conectadas: ReadonlySet<string
     // pendente — nunca entra aqui.
     for (const c of contas) {
       if (abandonou(t, c)) continue;
-      const ausente = !conectadas.has(c) && agora - (t.ausencias?.[c] ?? agora) >= LIMITES_DO_TORNEIO.ausenciaMaxMs;
+      const ausente = !conectadas.has(c) && tempoAusente(t, c, agora) >= LIMITES_DO_TORNEIO.ausenciaMaxMs;
       const inativo = tempoInativo(t, c, agora) >= LIMITES_DO_TORNEIO.inatividadeMaxMs;
       if (ausente || inativo) {
         t.abandonos ??= {};
@@ -783,9 +822,8 @@ export function prazoDeVolta(t: TorneioOnline, playerId: string, agora: number, 
   const p = participanteDe(t, playerId);
   if (!p || eliminado(t, p.id)) return null;
   const candidatos: PrazoDeVolta[] = [];
-  const desde = t.ausencias?.[playerId];
-  if (!conectada && desde !== undefined) {
-    candidatos.push({ restaMs: Math.max(0, desde + LIMITES_DO_TORNEIO.ausenciaMaxMs - agora), motivo: "ausencia" });
+  if (!conectada && t.ausencias?.[playerId] !== undefined) {
+    candidatos.push({ restaMs: Math.max(0, LIMITES_DO_TORNEIO.ausenciaMaxMs - tempoAusente(t, playerId, agora)), motivo: "ausencia" });
   }
   if (t.inativos?.[playerId] !== undefined) {
     candidatos.push({ restaMs: Math.max(0, LIMITES_DO_TORNEIO.inatividadeMaxMs - tempoInativo(t, playerId, agora)), motivo: "inatividade" });
@@ -1084,12 +1122,12 @@ export function desserializar(texto: string): TorneioOnline | null {
   // Presença (opcional: arquivos anteriores não têm). Conta → instante; qualquer outra forma é recusada.
   if (o.atividadeEm !== undefined && !ehInteiro(o.atividadeEm)) return null;
   // Inatividade (27/11/2026), idem: opcional, e um servidor anterior simplesmente a ignora.
-  for (const campo of ["ausencias", "abandonos", "inativos", "inatividadeAcumulada"] as const) {
+  for (const campo of ["ausencias", "ausenciaConsumida", "abandonos", "inativos", "inatividadeAcumulada"] as const) {
     const v = o[campo];
     if (v === undefined) continue;
     if (!v || typeof v !== "object" || Array.isArray(v)) return null;
     if (!Object.entries(v as Record<string, unknown>).every(([k, x]) => k !== "" && ehInteiro(x))) return null;
-    if (campo === "inatividadeAcumulada" && Object.values(v as Record<string, number>).some((x) => x < 0)) return null;
+    if ((campo === "inatividadeAcumulada" || campo === "ausenciaConsumida") && Object.values(v as Record<string, number>).some((x) => x < 0)) return null;
   }
   // Marca do XP: só `true` vale. Outra forma não condena o torneio: some (= não rende XP).
   if (o.xpLigado !== undefined && o.xpLigado !== true) delete o.xpLigado;

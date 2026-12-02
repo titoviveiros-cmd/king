@@ -275,7 +275,7 @@ describe("PRAZO DE VOLTA — dito pelo servidor, não renovável", () => {
     for (const m of mesasParaAbrir(t)) abrirMesa(t, m.id, `k-${m.id}`, T0);
     marcarAusente(t, "u0", T0);
     marcarDecisaoAutomatica(t, "u0", T0 + 30 * SEG);
-    marcarPresente(t, "u0"); // reconectou aos 2 min
+    marcarPresente(t, "u0", T0 + 2 * MIN); // reconectou aos 2 min
     expect(prazoDeVolta(t, "u0", T0 + 2 * MIN, true)).toEqual({ restaMs: 3 * MIN + 30 * SEG, motivo: "inatividade" });
   });
 

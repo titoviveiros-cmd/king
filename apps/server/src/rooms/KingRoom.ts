@@ -522,7 +522,7 @@ export class KingRoom extends Room<{
       // "Própria" é do DONO do assento no elenco congelado. Quem se sentasse num lugar que ficou vago
       // joga pelo assento, mas as cartas dele não viram participação (nem XP) de outra pessoa.
       if (r.ok && !r.duplicada) this.#contarJogada(dados.seat, dados.playerId === this.#elenco[dados.seat]?.playerId);
-      if (r.ok && !r.duplicada) this.#gestoNoTorneio(dados.playerId);
+      if (r.ok && !r.duplicada) this.#gestoNoTorneio(dados.playerId, true);
       this.#responder(client, msg?.actionId ?? "", r, "CARD_PLAYED");
     });
 
@@ -531,7 +531,7 @@ export class KingRoom extends Room<{
       if (!dados) return;
       if (this.#portaDoTorneioFechada(dados.playerId)) return;
       const r = this.autoridade.escolherTrunfo(dados.seat, dados.playerId, msg);
-      if (r.ok && !r.duplicada) this.#gestoNoTorneio(dados.playerId);
+      if (r.ok && !r.duplicada) this.#gestoNoTorneio(dados.playerId, true);
       this.#responder(client, msg?.actionId ?? "", r, "TRUMP_SELECTED");
     });
 
@@ -541,7 +541,7 @@ export class KingRoom extends Room<{
       if (this.#portaDoTorneioFechada(dados.playerId)) return;
       const r = this.autoridade.marcarPronto(dados.seat, dados.playerId, msg);
       if (!r.ok) return this.#recusar(client, msg?.actionId ?? "", r.code, r.message);
-      if (!r.duplicada) this.#gestoNoTorneio(dados.playerId);
+      if (!r.duplicada) this.#gestoNoTorneio(dados.playerId, false);
       this.#refletirProntos(r.prontos);
       difundir(this, "READY_STATE", {
         handNumber: this.autoridade.estadoAutoritativo()?.hand?.handNumber ?? 0,
@@ -745,9 +745,9 @@ export class KingRoom extends Room<{
   }
 
   /** Mesa de torneio: um gesto humano do dono do assento foi aceito — a inatividade dele zera. */
-  #gestoNoTorneio(playerId: string): void {
+  #gestoNoTorneio(playerId: string, jogada: boolean): void {
     if (!this.#torneio) return;
-    try { this.#torneio.aoGestoHumano?.(playerId); } catch { /* o torneio não derruba a mesa */ }
+    try { this.#torneio.aoGestoHumano?.(playerId, jogada); } catch { /* o torneio não derruba a mesa */ }
   }
 
   /**

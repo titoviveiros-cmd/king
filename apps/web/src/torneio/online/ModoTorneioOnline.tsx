@@ -24,6 +24,7 @@ import {
 } from "./estado.js";
 import { AvisoDaMesaFlutuante, useRelogio } from "../../ui/AvisoNaMesa.js";
 import { MesaDoTorneioOnline } from "./MesaDoTorneioOnline.js";
+import { useVoltarDaTela } from "../../ui/useBotaoVoltar.js";
 import { SaidaDoTorneioOnline } from "./SaidaDoTorneioOnline.js";
 import { prazoGuardado, relogioDoPrazo } from "./sessao.js";
 import { Confetes, TrofeuDoCampeao } from "../ConquistaFinal.js";
@@ -126,6 +127,30 @@ export default function ModoTorneioOnline({
     />
   );
 
+  // O VOLTAR DO APARELHO FORA DA MESA (02/12/2026): na chave, no lobby e na entrada ele saía do site.
+  // Agora segue a tela: pergunta aberta → fecha; chave com a sua mesa em jogo → volta para ela (o
+  // contexto anterior do torneio, como "Ir para a mesa"); participante vivo sem mesa → a mesma pergunta
+  // do "← Início"; sem nada a perder (entrada, lobby, eliminado, fim) → o mesmo "Início" da tela. Nada
+  // aqui fala com o servidor além do que o botão visível já fazia: prazos e estado seguem os dele.
+  const naMesa = !!(designada && mesaAberta === designada.mesaId && t.estado);
+  const naEntrada = !t.estado || t.conexao === "fora" || t.conexao === "erro" || t.conexao === "conectando";
+  const situacao = t.estado ? minhaSituacao(t.estado, t.voce?.participanteId ?? null) : null;
+  const vivo = !!t.estado && t.estado.status === "andamento" && t.conexao === "conectado"
+    && (situacao?.tipo === "jogando" || situacao?.tipo === "aguardando");
+  const mesaParaVoltar = situacao?.tipo === "jogando" && t.estado?.intervalo === null && designada?.mesaId === situacao.mesa.id
+    ? situacao.mesa.id : null;
+  useVoltarDaTela("torneio-online", () => {
+    if (saidaAberta) { setSaidaAberta(false); return true; }
+    if (t.saiuDeVez) { sair(); return false; }
+    if (t.indisponivel || (!naMesa && naEntrada)) { onSair(); return false; }
+    // Mesa aberta, mas ainda sem a partida na tela ("aguardando a mesa"): a Mesa não tem VOLTAR próprio.
+    if (naMesa) { setSaidaAberta(true); return true; }
+    if (mesaParaVoltar) { mesasFechadas.delete(mesaParaVoltar); setMesaAberta(mesaParaVoltar); return true; }
+    if (vivo) { setSaidaAberta(true); return true; }
+    sair();
+    return false;
+  });
+
   // SAIU DE VEZ: confirmado pelo servidor. A chave fica como estava quando a pessoa saiu — dito assim,
   // para não parecer ao vivo. Nada de mesa, nada de "Voltar ao torneio".
   if (t.saiuDeVez) {
@@ -166,6 +191,8 @@ export default function ModoTorneioOnline({
           consultaAberta={consultaEm === designada.codigo}
           onFecharConsulta={fecharConsulta}
           onPedirSaida={() => setSaidaAberta(true)}
+          saidaAberta={saidaAberta}
+          onFecharSaida={() => setSaidaAberta(false)}
         />
         {/* O prazo de volta, se o SERVIDOR disser que um está correndo (o servidor joga por você). */}
         <AvisoDoPrazo prazo={t.prazo} flutuante />
@@ -190,9 +217,7 @@ export default function ModoTorneioOnline({
 
   const e = t.estado;
   const eu = t.voce?.participanteId ?? null;
-  // Participante VIVO de um torneio em andamento: o "← Início" pergunta (ausentar-me / abandonar).
-  const situacao = minhaSituacao(e, eu);
-  const vivo = e.status === "andamento" && t.conexao === "conectado" && (situacao.tipo === "jogando" || situacao.tipo === "aguardando");
+  // Participante VIVO de um torneio em andamento (`vivo`, acima): o "← Início" pergunta (ausentar-me / abandonar).
   return (
     <Moldura titulo={FORMATOS[e.formato].nome} formato={e.formato} onSair={vivo ? () => setSaidaAberta(true) : sair} rotuloSair={e.status === "lobby" ? "Sair" : "Início"}>
       {painelDeSaida}

@@ -53,8 +53,12 @@ const botaoDe = (mao: number, multi?: MesaMultiplayer) => {
   const html = parse(renderToStaticMarkup(
     <Placar game={new LeituraDaPartida(fimDaMao(mao), 0)} onAdvance={noop} onHome={noop} onRestart={noop} mp={multi} />,
   ));
-  return html.querySelector(".pl-actions button")!;
+  // A ação principal do rodapé (o "Sair" do online, 02/12/2026, fica ao lado e não é ela).
+  return html.querySelector(".pl-actions button:not(.pl-sair)")!;
 };
+const sairDe = (mao: number, multi?: MesaMultiplayer) => parse(renderToStaticMarkup(
+  <Placar game={new LeituraDaPartida(fimDaMao(mao), 0)} onAdvance={noop} onHome={noop} onRestart={noop} mp={multi} />,
+)).querySelector(".pl-actions .pl-sair");
 
 describe("Placar da mão do Rei", () => {
   it("solo, mão 5: 'Próxima mão' nasce desabilitado, com a MESMA classe (sem mudar geometria)", () => {
@@ -76,5 +80,21 @@ describe("Placar da mão do Rei", () => {
     const b = botaoDe(5, mp());
     expect(b.text).toMatch(/Estou pronto/i);
     expect(b.hasAttribute("disabled")).toBe(false);
+  });
+});
+
+describe("Sair no Placar entre mãos (02/12/2026)", () => {
+  it("online: o Placar tem o próprio \"Sair\" (o da Mesa fica coberto), ao lado do voto, sem foco automático", () => {
+    for (const mao of [1, 5, 9]) {
+      const s = sairDe(mao, mp());
+      expect(s, `mão ${mao}`).not.toBeNull();
+      expect(s!.text).toBe("Sair");
+      expect(s!.hasAttribute("autofocus"), `mão ${mao}`).toBe(false);
+      expect(botaoDe(mao, mp()).text, `mão ${mao}`).toMatch(/Estou pronto/i);
+    }
+  });
+  it("solo e Placar Final: nada muda", () => {
+    expect(sairDe(4)).toBeNull();
+    expect(sairDe(10, mp())).toBeNull();
   });
 });

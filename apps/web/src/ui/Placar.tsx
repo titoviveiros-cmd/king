@@ -157,13 +157,20 @@ export function Placar({
                   : <button className="btn gold" autoFocus onClick={onRestart}>Nova partida</button>}
               </>
             ) : mp ? (
-              <ConsensoDaProximaMao
-                game={game}
-                mp={mp}
-                players={game.players()}
-                onAdvance={onAdvance}
-                onCancelar={mp.onCancelarProximaMao}
-              />
+              <>
+                {/* SAIR TAMBÉM NO PLACAR (02/12/2026). O Placar cobre a Mesa, e com ela o "Sair" do topo:
+                    na pausa entre mãos, só o VOLTAR do aparelho chegava às opções de saída. Este botão
+                    abre a MESMA pergunta (continuar, ausentar-me, abandonar): não sai direto, não marca
+                    pronto e não mexe no relógio nem no placar — os outros seguem normalmente. */}
+                <button className="btn ghost pl-sair" onClick={onHome}>Sair</button>
+                <ConsensoDaProximaMao
+                  game={game}
+                  mp={mp}
+                  players={game.players()}
+                  onAdvance={onAdvance}
+                  onCancelar={mp.onCancelarProximaMao}
+                />
+              </>
             ) : (
               <button
                 ref={proxima}

@@ -688,10 +688,11 @@ describe("o relógio da jogada não recomeça por causa de entradas e saídas", 
   it("um pronto repetido não conta como gesto no torneio nem rearma a jogada", async () => {
     const a = await conta();
     let gestos = 0;
+    let jogadas = 0; // pedir a próxima mão é gesto, mas não é jogada (não devolve o prazo de ausência)
     const bilhete = depositarMesa({
       torneioId: "t", mesaId: "f0m6", chave: "k",
       assentos: [a.sub, null, null, null].map((playerId, i) => ({ playerId, nick: `N${i}`, avatar: AVATARES[i] })),
-      aoTerminar: () => {}, aoPerder: () => {}, aoGestoHumano: () => { gestos++; },
+      aoTerminar: () => {}, aoPerder: () => {}, aoGestoHumano: (_, jogada) => { gestos++; if (jogada) jogadas++; },
     });
     configurarTempos({ turno: 5, trunfo: 5 });
     const { roomId } = await matchMaker.createRoom("king", { mesaDoTorneio: bilhete });
@@ -711,6 +712,7 @@ describe("o relógio da jogada não recomeça por causa de entradas e saídas", 
       await new Promise((r) => setTimeout(r, 100));
     }
     expect(gestos).toBe(2);
+    expect(jogadas).toBe(0);
     expect(versao(room)).toBeGreaterThan(antes);
     expect(Date.now() - inicio).toBeLessThan(3_000);
   }, 60_000);

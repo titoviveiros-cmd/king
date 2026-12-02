@@ -8,11 +8,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { jogarMesaDeBots } from "@king/engine";
 import {
-  AVISO_DE_ABANDONO, LIMITES_DO_TORNEIO, MOTIVO_DE_ABANDONO, abandonou, abrirMesa, aplicarPresenca, confirmar,
+  AVISO_DE_ABANDONO, LIMITES_DO_TORNEIO, MOTIVO_DE_ABANDONO, abandonarDeVez, abandonou, abrirMesa, aplicarPresenca, confirmar,
   criarTorneio, desserializar, humanosAtivos, humanosDaMesa, inscrever, marcarAusente, marcarDecisaoAutomatica,
   marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa, podeVoltar,
-  prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarResultado, restaurarLimites,
-  serializar, tempoInativo,
+  prazoDeVolta, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarJogadaHumana,
+  registrarResultado, restaurarLimites, serializar, tempoAusente, tempoInativo,
   type MesaOnline, type TorneioOnline,
 } from "./coordenador.js";
 import { iniciar } from "../testes/torneioReproduzivel.js";
@@ -69,15 +69,18 @@ describe("os prazos da decisão", () => {
 });
 
 describe("ausência de UM participante, com outro humano jogando", () => {
-  it("volta com 4 min 59 s (queda curta, tela bloqueada, recarga): permitida, e o contador zera", () => {
+  it("volta com 4 min 59 s (queda curta, tela bloqueada, recarga): permitida; a nova ausência SÓ tem prazo novo depois de jogar", () => {
     const t = iniciado();
+    mesaDe(t, "u1");
     marcarAusente(t, "u1", T0 + MIN);
     expect(podeVoltar(t, "u1", T0 + MIN + 5 * MIN - SEG)).toBe(true);
     expect(aplicarPresenca(t, so("u0"), T0 + MIN + 5 * MIN - SEG).abandonaram).toEqual([]);
-    marcarPresente(t, "u1");
-    // uma ausência NOVA começa do zero
+    marcarPresente(t, "u1", T0 + MIN + 5 * MIN - SEG);
+    // voltou e jogou de verdade (carta ou trunfo dele): uma ausência NOVA tem os 5 min inteiros
+    expect(registrarJogadaHumana(t, "u1", T0 + 7 * MIN)).toBe(true);
     marcarAusente(t, "u1", T0 + 10 * MIN);
     expect(podeVoltar(t, "u1", T0 + 14 * MIN)).toBe(true);
+    expect(podeVoltar(t, "u1", T0 + 15 * MIN)).toBe(false);
   });
 
   it("a partir de 5 min — no instante exato: a porta fecha, mesmo antes da ronda declarar", () => {
@@ -96,7 +99,7 @@ describe("ausência de UM participante, com outro humano jogando", () => {
     expect(t.status).toBe("andamento");
     expect(abandonou(t, "u1")).toBe(true);
     // definitivo: mesmo "presente" de novo, não volta — e a inscrição recusa com o motivo
-    marcarPresente(t, "u1");
+    marcarPresente(t, "u1", T0 + 6 * MIN);
     expect(podeVoltar(t, "u1", T0 + 6 * MIN + 1)).toBe(false);
     const r = inscrever(t, { playerId: "u1" });
     expect(r).toMatchObject({ ok: false, code: "PRAZO_DE_VOLTA_ESGOTADO", message: AVISO_DE_ABANDONO });
@@ -168,7 +171,7 @@ describe("INATIVIDADE: humano CONECTADO que deixa o servidor jogar por ele", () 
     marcarDecisaoAutomatica(t, "u1", T0);
     // o socket cai e volta sozinho (reconexão automática), a ronda vê a conexão viva várias vezes
     marcarAusente(t, "u1", T0 + MIN);
-    marcarPresente(t, "u1");
+    marcarPresente(t, "u1", T0 + MIN);
     for (let k = 2; k <= 4; k++) expect(aplicarPresenca(t, so("u0", "u1"), T0 + k * MIN).abandonaram).toEqual([]);
     registrarAtividade(t, T0 + 4 * MIN); // "atividade de lobby" não existe no torneio iniciado
     expect(tempoInativo(t, "u1", T0 + 4 * MIN)).toBe(4 * MIN);
@@ -400,8 +403,8 @@ describe("reinício do servidor", () => {
     const r2 = desserializar(serializar(r))!;
     expect(r2.inatividadeAcumulada).toEqual({ u1: 3 * MIN });
     // o u1 volta conectado e a mesa reaberta decide por ele de novo: retoma dos 3 min
-    marcarPresente(r2, "u1");
-    marcarPresente(r2, "u0");
+    marcarPresente(r2, "u1", boot);
+    marcarPresente(r2, "u0", boot);
     marcarDecisaoAutomatica(r2, "u1", boot + MIN);
     expect(aplicarPresenca(r2, so("u0", "u1"), boot + 3 * MIN - 1).abandonaram).toEqual([]);
     expect(aplicarPresenca(r2, so("u0", "u1"), boot + 3 * MIN).abandonaram).toEqual(["u1"]);
@@ -454,5 +457,99 @@ describe("o arquivo", () => {
     ]) {
       expect(desserializar(JSON.stringify({ ...JSON.parse(serializar(t)), ...ruim })), JSON.stringify(ruim)).toBeNull();
     }
+  });
+});
+
+// ─────────────── NOVAS AUSÊNCIAS (decisão do dono, 02/12/2026) ───────────────
+// O prazo de 5 min só volta inteiro depois de um retorno legítimo ao assento E de uma jogada humana
+// efetiva da própria pessoa (carta ou trunfo). Reconexão, recarga, heartbeat, consulta da chave, pedir a
+// próxima mão e jogada de bot não renovam. O tempo conectado não conta como ausência.
+describe("novas ausências: prazo novo só depois de jogar de verdade", () => {
+  it("voltar SEM jogar: a segunda ausência continua de onde a primeira parou (o tempo conectado não conta)", () => {
+    const t = iniciado();
+    mesaDe(t, "u1");
+    marcarAusente(t, "u1", T0);
+    marcarPresente(t, "u1", T0 + 2 * MIN); // ficou 2 min fora
+    // 10 min conectado, sem jogar (esperando a vez ou a próxima mesa): nada corre
+    expect(aplicarPresenca(t, so("u0", "u1"), T0 + 12 * MIN).abandonaram).toEqual([]);
+    expect(tempoAusente(t, "u1", T0 + 12 * MIN)).toBe(2 * MIN);
+    marcarAusente(t, "u1", T0 + 12 * MIN);
+    expect(prazoDeVolta(t, "u1", T0 + 12 * MIN, false)).toEqual({ restaMs: 3 * MIN, motivo: "ausencia" });
+    expect(podeVoltar(t, "u1", T0 + 15 * MIN - 1)).toBe(true);
+    expect(aplicarPresenca(t, so("u0"), T0 + 15 * MIN - 1).abandonaram).toEqual([]);
+    expect(podeVoltar(t, "u1", T0 + 15 * MIN)).toBe(false);
+    expect(aplicarPresenca(t, so("u0"), T0 + 15 * MIN).abandonaram).toEqual(["u1"]);
+  });
+
+  it("renovação ARTIFICIAL: recarregar/reconectar várias vezes não devolve o prazo", () => {
+    const t = iniciado();
+    mesaDe(t, "u1");
+    for (let k = 0; k < 4; k++) {
+      marcarAusente(t, "u1", T0 + k * 10 * MIN);
+      marcarPresente(t, "u1", T0 + k * 10 * MIN + MIN); // 1 min fora, volta, sai de novo
+    }
+    // 4 min já gastos: a quinta saída tem só 1 min
+    marcarAusente(t, "u1", T0 + 50 * MIN);
+    expect(podeVoltar(t, "u1", T0 + 51 * MIN - 1)).toBe(true);
+    expect(aplicarPresenca(t, so("u0"), T0 + 51 * MIN).abandonaram).toEqual(["u1"]);
+  });
+
+  it("pedir a próxima mão (gesto) zera a inatividade, mas NÃO devolve o prazo de ausência; carta/trunfo devolve", () => {
+    const t = iniciado();
+    mesaDe(t, "u1");
+    marcarAusente(t, "u1", T0);
+    marcarPresente(t, "u1", T0 + 3 * MIN);
+    registrarGestoHumano(t, "u1", T0 + 4 * MIN); // "próxima mão"
+    expect(tempoAusente(t, "u1", T0 + 4 * MIN)).toBe(3 * MIN);
+    expect(registrarJogadaHumana(t, "u1", T0 + 5 * MIN)).toBe(true); // carta dele
+    expect(tempoAusente(t, "u1", T0 + 5 * MIN)).toBe(0);
+    expect(registrarJogadaHumana(t, "u1", T0 + 5 * MIN)).toBe(false); // nada mais a devolver
+    marcarAusente(t, "u1", T0 + 6 * MIN);
+    expect(prazoDeVolta(t, "u1", T0 + 6 * MIN, false)).toEqual({ restaMs: 5 * MIN, motivo: "ausencia" });
+  });
+
+  it("jogada de BOT, conta abandonada e jogada depois do prazo não devolvem nada", () => {
+    const t = iniciado();
+    mesaDe(t, "u1");
+    expect(registrarJogadaHumana(t, "bot:2", T0)).toBe(false);
+    marcarAusente(t, "u1", T0);
+    marcarPresente(t, "u1", T0 + 4 * MIN);
+    abandonarDeVez(t, "u1", T0 + 4 * MIN + SEG);
+    expect(registrarJogadaHumana(t, "u1", T0 + 4 * MIN + 2 * SEG)).toBe(false);
+    expect(t.ausenciaConsumida).toEqual({ u1: 4 * MIN });
+  });
+
+  it("o tempo gasto sobrevive ao REINÍCIO do servidor (o boot não renova)", () => {
+    const t = iniciado();
+    mesaDe(t, "u1");
+    marcarAusente(t, "u1", T0);
+    marcarPresente(t, "u1", T0 + 3 * MIN);
+    const r = desserializar(serializar(t))!;
+    expect(r.ausenciaConsumida).toEqual({ u1: 3 * MIN });
+    const boot = T0 + 20 * MIN;
+    prepararPresencaNaRecuperacao(r, boot);
+    expect(podeVoltar(r, "u1", boot + 2 * MIN - 1)).toBe(true);
+    expect(podeVoltar(r, "u1", boot + 2 * MIN)).toBe(false);
+    // valor inválido no arquivo: recusado
+    expect(desserializar(JSON.stringify({ ...JSON.parse(serializar(t)), ausenciaConsumida: { u1: -1 } }))).toBeNull();
+  });
+
+  it("todos os humanos fora: o encerramento continua contando da saída REAL do último (5 min)", () => {
+    const t = iniciado();
+    mesaDe(t, "u1");
+    marcarAusente(t, "u0", T0);
+    marcarPresente(t, "u0", T0 + 2 * MIN); // u0 já gastou 2 min
+    marcarAusente(t, "u0", T0 + 10 * MIN);
+    marcarAusente(t, "u1", T0 + 10 * MIN);
+    expect(aplicarPresenca(t, nenhum, T0 + 13 * MIN)).toEqual({ abandonaram: ["u0"], encerrado: false });
+    expect(aplicarPresenca(t, nenhum, T0 + 15 * MIN - 1).encerrado).toBe(false);
+    expect(aplicarPresenca(t, nenhum, T0 + 15 * MIN).encerrado).toBe(true);
+  });
+
+  it("no LOBBY, sair e voltar não acumula nada", () => {
+    const t = lobby();
+    marcarAusente(t, "u1", T0);
+    marcarPresente(t, "u1", T0 + 4 * MIN);
+    expect(t.ausenciaConsumida).toBeUndefined();
   });
 });

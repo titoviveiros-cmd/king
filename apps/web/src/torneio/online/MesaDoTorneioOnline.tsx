@@ -20,7 +20,7 @@ import { provedorDoTorneio } from "./sessao.js";
 
 export function MesaDoTorneioOnline({
   codigo, nick, avatar, titulo, onVoltarAChave, onOpenAudio, onConsultarChave, consultaAberta = false, onFecharConsulta,
-  onPedirSaida,
+  onPedirSaida, saidaAberta = false, onFecharSaida,
 }: {
   codigo: string;
   nick: string;
@@ -39,6 +39,9 @@ export function MesaDoTorneioOnline({
    * Final), o "Início" volta à chave direto, como sempre.
    */
   onPedirSaida?: () => void;
+  /** A pergunta de saída está aberta agora: o VOLTAR do aparelho a FECHA (como o Escape) e fica na mesa. */
+  saidaAberta?: boolean;
+  onFecharSaida?: () => void;
 }) {
   const abridor = useMemo(() => {
     const s = servidorConfigurado();
@@ -58,6 +61,13 @@ export function MesaDoTorneioOnline({
   // `popstate` já consumiu a entrada da Mesa no histórico: ela é reposta, para o próximo VOLTAR
   // continuar valendo para a Mesa (e a limpeza do `useBotaoVoltar` seguir achando a dela).
   const aoVoltarDoAparelho = useCallback(() => {
+    // O 2º VOLTAR com a pergunta aberta FECHA a pergunta e preserva a partida (02/12/2026), como o
+    // Escape e como na sala com amigos. Nunca abandona: abandonar exige os dois toques confirmados.
+    if (saidaAberta && onFecharSaida) {
+      window.history.pushState({ king: "mesa" }, "");
+      onFecharSaida();
+      return;
+    }
     if (consultaAberta && onFecharConsulta) {
       window.history.pushState({ king: "mesa" }, "");
       onFecharConsulta();
@@ -69,7 +79,7 @@ export function MesaDoTorneioOnline({
       return;
     }
     voltar();
-  }, [consultaAberta, onFecharConsulta, onPedirSaida, voltar, g.game]);
+  }, [saidaAberta, onFecharSaida, consultaAberta, onFecharConsulta, onPedirSaida, voltar, g.game]);
   useBotaoVoltar(g.screen === "mesa", aoVoltarDoAparelho);
 
   if (g.screen !== "mesa" || !g.game) {
