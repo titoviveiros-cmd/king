@@ -1615,8 +1615,14 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 /* Seletor de avatar. Oito escolhas numa grade — cabe na tela do celular sem rolar, e a escolha
    é um toque só. O rótulo de cada um vai em aria-label: identidade não pode depender de enxergar
    um glifo pequeno. */
-.hm-avatares{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;width:100%;
+.hm-avatares{display:grid;grid-template-columns:repeat(16,1fr);gap:4px;width:100%;
   border:none;padding:0;margin:0;min-width:0;}
+/* OS TRÊS ESPECIAIS CENTRALIZADOS (02/12/2026). Com 8 colunas, eles ficavam nas três primeiras da segunda
+   linha, encostados à esquerda; 3 em 8 não centraliza (sobram 5). Em 16 meias-colunas, cada avatar ocupa 2
+   (o mesmo tamanho de antes: 2 colunas + 1 vão = 1/8 da linha), e o primeiro especial começa na 6ª:
+   5 meias-colunas livres de cada lado. A ordem e o resto da grade não mudam. */
+.hm-avatares > .hm-av{grid-column:span 2;}
+.hm-avatares > .hm-av:not(.av-raro) + .hm-av.av-raro{grid-column:6 / span 2;}
 .hm-avatares legend{font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.7);
   letter-spacing:.14em;text-transform:uppercase;color:var(--faint);padding:0;margin-bottom:4px;}
 .hm-av{aspect-ratio:1;display:grid;place-items:center;cursor:pointer;

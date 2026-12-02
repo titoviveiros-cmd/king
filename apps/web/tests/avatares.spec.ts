@@ -174,3 +174,33 @@ test("avatar guardado por versões antigas é ignorado, não pré-seleciona nada
   const marcados = await page.locator('.hm-avdialogo .hm-av[aria-checked="true"]').count();
   expect(marcados, "o valor guardado voltou a pré-selecionar um avatar").toBe(0);
 });
+
+/**
+ * OS TRÊS ESPECIAIS CENTRALIZADOS na segunda linha (02/12/2026), com o mesmo tamanho dos outros oito
+ * e na mesma ordem. Medido em cada tela do projeto, não olhado.
+ */
+test("os três especiais ficam centralizados na segunda linha, do mesmo tamanho e na mesma ordem", async ({ page }) => {
+  await abrirSeletor(page);
+  const grade = (await page.locator(".hm-avdialogo .hm-avatares").boundingBox())!;
+  const caixas = await page.locator(".hm-avdialogo .hm-av").evaluateAll((bs) => bs.map((b) => {
+    const r = b.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height, rotulo: b.getAttribute("aria-label") ?? "" };
+  }));
+  expect(caixas).toHaveLength(11);
+  for (const [i, nome] of COLECAO.entries()) expect(caixas[i].rotulo, `posição ${i + 1}`).toContain(nome);
+  const [primeira, especiais] = [caixas.slice(0, 8), caixas.slice(8)];
+  // a primeira linha continua com os oito, lado a lado
+  for (const c of primeira) expect(Math.abs(c.y - primeira[0].y)).toBeLessThan(1);
+  // os especiais: uma linha abaixo, do mesmo tamanho, e o bloco centralizado na grade
+  for (const c of especiais) {
+    expect(c.y).toBeGreaterThan(primeira[0].y + primeira[0].h - 1);
+    expect(Math.abs(c.y - especiais[0].y)).toBeLessThan(1);
+    expect(Math.abs(c.w - primeira[0].w), "especial de outro tamanho").toBeLessThan(1);
+  }
+  const esquerda = especiais[0].x - grade.x;
+  const direita = grade.x + grade.width - (especiais[2].x + especiais[2].w);
+  expect(Math.abs(esquerda - direita), `sobra ${esquerda.toFixed(1)} à esquerda e ${direita.toFixed(1)} à direita`).toBeLessThan(1.5);
+  // o vão entre os especiais é o mesmo da primeira linha
+  expect(Math.abs((especiais[1].x - especiais[0].x) - (primeira[1].x - primeira[0].x))).toBeLessThan(1);
+  if (process.env.KING_SHOTS) await page.locator(".hm-avdialogo").screenshot({ path: `${process.env.KING_SHOTS}/seletor-especiais-centralizados-${test.info().project.name}.png` });
+});
