@@ -4,7 +4,7 @@
 // persistência refaz esta lista a partir dessas duas coisas, e é por isso que um save adulterado
 // não consegue trocar o nome ou o bicho de ninguém.
 import { createRng, shuffle, NOMES_EXTRAS_DO_TORNEIO } from "@king/engine";
-import { AVATARES, type Avatar } from "../ui/avatares.js";
+import { AVATARES_DE_BOT, type Avatar } from "../ui/avatares.js";
 import { NOMES_DE_BOT, NOME_DO_HUMANO } from "../game/adversarios.js";
 import type { Formato } from "./formatos.js";
 import { ASSENTOS_POR_MESA } from "./formatos.js";
@@ -45,7 +45,8 @@ export function sortearParticipantes(formato: Formato, semente: number, avatarDo
   const n = formato.participantes;
   const nomes = shuffle(NOMES_DO_TORNEIO, createRng(derivar(semente, USO.nomes))).slice(0, n - 1);
   const ordem = shuffle(Array.from({ length: n }, (_, i) => i), createRng(derivar(semente, USO.sorteio)));
-  const ciclo = AVATARES.filter((a) => a !== avatarDoHumano);
+  // os especiais nunca vão para um bot: são conquista de quem joga
+  const ciclo = AVATARES_DE_BOT.filter((a) => a !== avatarDoHumano);
 
   const participantes: Participante[] = [{ id: 0, nome: NOME_DO_HUMANO, avatar: avatarDoHumano, humano: true }];
   // O k-ésimo bot NA ORDEM DO SORTEIO recebe ciclo[k % 7]: é o que mantém a mesa sem bicho repetido.

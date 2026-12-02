@@ -179,7 +179,7 @@ test("o avatar escolhido no lobby é o que aparece na mesa dos dois", async ({ b
   // como Leão". Ele foi o último a entrar no catálogo, então é ele que um servidor velho não
   // conhece e troca pelo padrão em silêncio — o canário desta família de defeito.
   const m = await mesaEmPartida(browser, vp, {
-    avatares: { anfitriao: "Sapo", convidado: "Unicórnio" },
+    avatares: { anfitriao: "Sapo", convidado: "Panda" },
   });
 
   try {
@@ -192,7 +192,7 @@ test("o avatar escolhido no lobby é o que aparece na mesa dos dois", async ({ b
       // asserção do caso, e não se acrescenta um "não contém Leão" ao lado: o Leão é um avatar
       // legítimo, que um bot pode receber, e um teste que proibisse o bicho em vez de exigir o
       // certo quebraria por motivo errado no dia em que a distribuição dos bots mudasse.
-      expect(rotulos, "o Unicórnio da convidada virou outra coisa").toContain("Unicórnio");
+      expect(rotulos, "o Panda da convidada virou outra coisa").toContain("Panda");
       // e nenhum assento humano virou o padrão por falta de identidade
       expect(new Set(rotulos).size, "dois assentos com o mesmo desenho").toBe(rotulos.length);
     }
@@ -242,7 +242,7 @@ test("no lobby, o avatar de outro humano aparece como Em uso", async ({ browser 
     if (PASTA) await convidado.screenshot({ path: `${PASTA}/lobby-lapis-editar.png` });
 
     await convidado.locator(".sl-lugar.voce .sl-av-troca").click();
-    await expect(convidado.locator(".sl-avop")).toHaveCount(8, { timeout: 20_000 });
+    await expect(convidado.locator(".sl-avop")).toHaveCount(11, { timeout: 20_000 });
 
     // O Sapo é do Tito: para a Raiza ele é "em uso".
     const sapo = convidado.locator('.sl-avop[aria-label*="Sapo"]');

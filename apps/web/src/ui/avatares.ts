@@ -25,11 +25,32 @@
 // Quando a arte chegar, muda este arquivo e nada mais: nem o protocolo, nem o servidor, nem os
 // testes de contrato.
 
-/** As oito etiquetas. Espelha `AVATARES` de `apps/server/src/rooms/identidade.ts`. */
+// ONZE AVATARES (decisão do dono, 01/12/2026): quatro livres e sete desbloqueáveis por experiência, na ordem da
+// vitrine. Os três especiais têm ILUSTRAÇÃO PRÓPRIA (`arteDosAvatares.ts`); os outros oito seguem com o marcador
+// provisório descrito acima.
+import { SVG_DRAGAO, SVG_FENIX, SVG_LEAO_IMPERIAL, src } from "./arteDosAvatares.js";
+
+/** As etiquetas. Espelha `AVATARES` de `apps/server/src/rooms/identidade.ts`. */
 export const AVATARES = [
-  "leao", "coruja", "raposa", "macaco", "panda", "tucano", "unicornio", "sapo",
+  "leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio", "leao-imperial", "fenix", "dragao",
 ] as const;
 export type Avatar = (typeof AVATARES)[number];
+
+/** O nível em que cada avatar libera. Espelho de `king_private.nivel_do_avatar` e do servidor (teste de contrato). */
+export const NIVEL_DO_AVATAR: Readonly<Record<Avatar, number>> = {
+  leao: 1, coruja: 1, panda: 1, sapo: 1, raposa: 3, macaco: 6, tucano: 9, unicornio: 12, "leao-imperial": 20, fenix: 23, dragao: 26,
+};
+/** De todo mundo, com ou sem conta: é o que vale quando o progresso não pode ser verificado. */
+export const AVATARES_LIVRES: readonly Avatar[] = AVATARES.filter((a) => NIVEL_DO_AVATAR[a] === 1);
+/** Os três especiais: conquista de quem joga, e nunca de um bot. */
+export const AVATARES_ESPECIAIS: readonly Avatar[] = ["leao-imperial", "fenix", "dragao"];
+export const AVATARES_DE_BOT: readonly Avatar[] = AVATARES.filter((a) => !AVATARES_ESPECIAIS.includes(a));
+
+/**
+ * Pode ser escolhido AGORA, com este nível? Sem nível verificável (`null`: sem conta, sem progresso lido), só os
+ * livres. É apresentação: online, quem decide é o servidor, perguntando ao banco.
+ */
+export const avatarLiberado = (id: Avatar, nivel: number | null): boolean => NIVEL_DO_AVATAR[id] <= (nivel ?? 1);
 
 export const AVATAR_PADRAO: Avatar = "leao";
 
@@ -42,6 +63,10 @@ export interface Desenho {
   persona: string;
   /** `true` enquanto o emoji não for o bicho certo. Some quando a ilustração entrar. */
   aproximado?: boolean;
+  /** A ILUSTRAÇÃO PRÓPRIA (`data:` SVG). Quando existe, é ela que aparece, e não o `glifo`. */
+  arte?: string;
+  /** Só os especiais. */
+  raridade?: "epico" | "lendario" | "supremo";
 }
 
 const DESENHOS: Record<Avatar, Desenho> = {
@@ -53,6 +78,9 @@ const DESENHOS: Record<Avatar, Desenho> = {
   tucano:   { glifo: "🦜", rotulo: "Tucano",   persona: "O Anunciador", aproximado: true },
   unicornio:{ glifo: "🦄", rotulo: "Unicórnio", persona: "O Sonhador" },
   sapo:     { glifo: "🐸", rotulo: "Sapo",     persona: "O Malandro" },
+  "leao-imperial": { glifo: "", rotulo: "Leão Imperial", persona: "O Monarca", arte: src(SVG_LEAO_IMPERIAL), raridade: "epico" },
+  fenix:    { glifo: "", rotulo: "Fênix Dourada", persona: "A Renascida", arte: src(SVG_FENIX), raridade: "lendario" },
+  dragao:   { glifo: "", rotulo: "Dragão Real", persona: "O Guardião da Coroa", arte: src(SVG_DRAGAO), raridade: "supremo" },
 };
 
 /** Nunca falha: etiqueta desconhecida cai no padrão, do mesmo jeito que o servidor faz. */

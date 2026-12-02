@@ -22,7 +22,9 @@ import { analytics } from "../analytics/analytics.js";
 import { enviarConvite, linkDoConvite } from "../net/convite.js";
 import type { AssentoLido, EstadoDaSalaLido } from "../net/clienteKing.js";
 import type { EstadoDaConexao } from "../game/useKingOnline.js";
-import { AVATARES, desenhoDoAvatar } from "./avatares.js";
+import { AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar } from "./avatares.js";
+import { PreviaDoAvatar, RostoDoAvatar, SeloDeBloqueio, usePreviaDoAvatar } from "./RostoDoAvatar.js";
+import { nivelLembrado } from "../auth/cosmeticos.js";
 import { classeDaMoldura } from "./Insignia.js";
 import { CopiarCodigo } from "./CopiarCodigo.js";
 import { EscolhaDaMesa, nomeDaToalha } from "./EscolhaDaMesa.js";
@@ -302,7 +304,9 @@ export function Sala({
  * O que está aqui é APRESENTAÇÃO. Quem recusa de verdade é o servidor: entre esta grade e a
  * mensagem chegando lá cabe a escolha de outra pessoa, e essa corrida tem teste no servidor.
  */
-export function SeletorDeAvatar({ atual, emUso, travado, onEscolher }: {
+export function SeletorDeAvatar({ atual, emUso, travado, onEscolher, nivel = nivelLembrado() }: {
+  /** O nível que destrava avatares (o último lido do banco). Sem ele, só os livres. */
+  nivel?: number | null;
   atual: string | undefined;
   /** Os bichos dos OUTROS assentos ocupados — humanos e bots. */
   emUso: ReadonlySet<string>;
@@ -310,6 +314,7 @@ export function SeletorDeAvatar({ atual, emUso, travado, onEscolher }: {
   travado?: boolean;
   onEscolher: (avatar: string) => void;
 }) {
+  const previa = usePreviaDoAvatar();
   return (
     <div className="sl-avpainel" role="dialog" aria-label="Escolha o seu avatar">
       <span className="sl-mesa-lb">Seu avatar</span>
@@ -318,24 +323,29 @@ export function SeletorDeAvatar({ atual, emUso, travado, onEscolher }: {
           const d = desenhoDoAvatar(id);
           const ocupado = emUso.has(id);
           const meuAtual = atual === id;
+          // O DE AGORA nunca aparece bloqueado: a partida em que ele foi escolhido continua com ele.
+          const bloqueado = !meuAtual && !avatarLiberado(id, nivel);
           return (
             <button
               key={id}
               type="button"
               role="radio"
               aria-checked={meuAtual}
-              aria-label={ocupado ? `${d.rotulo} — em uso` : d.rotulo}
-              className={`sl-avop${meuAtual ? " on" : ""}${ocupado ? " emuso" : ""}`}
+              aria-disabled={bloqueado || undefined}
+              aria-label={bloqueado ? `${d.rotulo} — bloqueado, nível ${NIVEL_DO_AVATAR[id]}` : ocupado ? `${d.rotulo} — em uso` : d.rotulo}
+              className={`sl-avop${meuAtual ? " on" : ""}${ocupado ? " emuso" : ""}${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}`}
               disabled={ocupado || !!travado}
-              title={ocupado ? `${d.rotulo} — em uso` : `${d.rotulo} — ${d.persona}`}
-              onClick={() => onEscolher(id)}
+              title={bloqueado ? `${d.rotulo} — libera no nível ${NIVEL_DO_AVATAR[id]}` : ocupado ? `${d.rotulo} — em uso` : `${d.rotulo} — ${d.persona}`}
+              onClick={() => (bloqueado ? previa.abrir(id) : onEscolher(id))}
             >
-              <i aria-hidden>{d.glifo}</i>
+              <i aria-hidden><RostoDoAvatar d={d} /></i>
               {ocupado && <b>Em uso</b>}
+              {bloqueado && !ocupado && <SeloDeBloqueio id={id} />}
             </button>
           );
         })}
       </div>
+      {previa.previa && <PreviaDoAvatar id={previa.previa} onFechar={previa.fechar} />}
     </div>
   );
 }
@@ -362,7 +372,7 @@ function Insignia({ vazio, bot, avatar, moldura }: { vazio: boolean; bot: boolea
   if (!avatar) return <span className="sl-av pendente" aria-label="avatar ainda não escolhido">?</span>;
   const d = desenhoDoAvatar(avatar);
   // A moldura (Entregas B e C), decidida pelo servidor: um aro por fora, o bicho igual.
-  return <span className={`sl-av${classeDaMoldura(moldura)}`} aria-label={d.rotulo}>{d.glifo}</span>;
+  return <span className={`sl-av${classeDaMoldura(moldura)}`} aria-label={d.rotulo}><RostoDoAvatar d={d} /></span>;
 }
 
 /** O que a sala diz e permite AGORA — a regra inteira numa função pura, testável sem renderizar. */

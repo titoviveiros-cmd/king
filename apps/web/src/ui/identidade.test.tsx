@@ -145,7 +145,7 @@ describe("os oito avatares atravessam a sessão", () => {
   });
 
   it("nenhum avatar do catálogo colide com outro — a mesa é sempre legível", () => {
-    expect(new Set(AVATARES.map((a) => desenhoDoAvatar(a).glifo)).size).toBe(AVATARES.length);
+    expect(new Set(AVATARES.map((a) => desenhoDoAvatar(a).arte ?? desenhoDoAvatar(a).glifo)).size).toBe(AVATARES.length);
   });
 });
 

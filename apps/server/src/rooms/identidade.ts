@@ -17,18 +17,35 @@
 //
 // ⚠ A ARTE FINAL AINDA NÃO EXISTE. Estas são as ETIQUETAS, que é o que o servidor precisa saber;
 // o desenho vive no cliente e hoje é provisório. Trocar o desenho depois não toca aqui.
+// ONZE AVATARES (decisão do dono, 01/12/2026): quatro livres e sete desbloqueáveis por experiência, na ordem da
+// vitrine. Os níveis são os de `king_private.nivel_do_avatar` (migração 20261202120000_avatares.sql).
 export const AVATARES = [
-  "leao",     // O Soberano — a juba é a coroa; o padrão da casa
-  "coruja",   // A Paciente — espera doze vazas para dar o bote
-  "raposa",   // A Calculista — conta cartas e sorri quando você erra
-  "macaco",   // O Bagunceiro — manda "Essa doeu" antes de todo mundo
-  "panda",    // O Tranquilo — leva -160 e ri
-  "tucano",   // O Anunciador — fala primeiro, pensa depois
-  "unicornio",// O Sonhador — joga pelo espetáculo, não pelo placar
-  "sapo",     // O Malandro — a ponte com o Verbete, em interpretação própria
+  "leao",     // O Soberano — a juba é a coroa; o padrão da casa          (livre)
+  "coruja",   // A Paciente — espera doze vazas para dar o bote           (livre)
+  "panda",    // O Tranquilo — leva -160 e ri                             (livre)
+  "sapo",     // O Malandro — a ponte com o Verbete, em interpretação própria (livre)
+  "raposa",   // A Calculista — conta cartas e sorri quando você erra     (nível 3)
+  "macaco",   // O Bagunceiro — manda "Essa doeu" antes de todo mundo     (nível 6)
+  "tucano",   // O Anunciador — fala primeiro, pensa depois               (nível 9)
+  "unicornio",// O Sonhador — joga pelo espetáculo, não pelo placar       (nível 12)
+  "leao-imperial", // Leão Imperial — épico                                 (nível 20)
+  "fenix",    // Fênix Dourada — lendário                                 (nível 23)
+  "dragao",   // Dragão Real — supremo                                     (nível 26)
 ] as const;
 
 export type Avatar = (typeof AVATARES)[number];
+
+/** O nível em que cada avatar libera. Espelho de `king_private.nivel_do_avatar` (teste de contrato). */
+export const NIVEL_DO_AVATAR: Readonly<Record<Avatar, number>> = {
+  leao: 1, coruja: 1, panda: 1, sapo: 1, raposa: 3, macaco: 6, tucano: 9, unicornio: 12, "leao-imperial": 20, fenix: 23, dragao: 26,
+};
+/** De todo mundo, com ou sem conta: é o que vale quando o progresso não pode ser verificado. */
+export const AVATARES_LIVRES: readonly Avatar[] = AVATARES.filter((a) => NIVEL_DO_AVATAR[a] === 1);
+/** Os três especiais. Nunca vão para um bot: são conquista de quem joga. */
+export const AVATARES_ESPECIAIS: readonly Avatar[] = ["leao-imperial", "fenix", "dragao"];
+/** Os que um bot pode receber. */
+export const AVATARES_DE_BOT: readonly Avatar[] = AVATARES.filter((a) => !AVATARES_ESPECIAIS.includes(a));
+export const avatarLivre = (a: string): boolean => (NIVEL_DO_AVATAR as Record<string, number>)[a] === 1;
 
 // ═══════════════════════════════ TEMA DA MESA ═══════════════════════════════
 //
@@ -142,8 +159,9 @@ export function nomeDeBotLivre(ocupados: readonly string[], rnd: () => number = 
  * de verdade. Então o determinismo cede quando há colisão, e só então.
  */
 export function avatarDeBot(seat: number, ocupados: readonly string[] = []): Avatar {
-  const preferido = AVATARES[((seat % AVATARES.length) + AVATARES.length) % AVATARES.length];
+  const lista = AVATARES_DE_BOT;
+  const preferido = lista[((seat % lista.length) + lista.length) % lista.length];
   const usados = new Set(ocupados);
   if (!usados.has(preferido)) return preferido;
-  return AVATARES.find((a) => !usados.has(a)) ?? preferido;
+  return lista.find((a) => !usados.has(a)) ?? preferido;
 }

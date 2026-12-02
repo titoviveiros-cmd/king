@@ -2974,3 +2974,28 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .nr-toque{color:var(--faint);font-size:clamp(.62rem,1.5vh,.74rem);}
 @media (max-height: 360px){ .nr-coroa{display:none;} }
 @media (prefers-reduced-motion: reduce){ .novorecorde,.novorecorde.saindo,.nr-cartao,.nr-coroa,.nr-brilho{animation:none;} .nr-brilho{display:none;} }
+
+/* ══ AVATARES DESBLOQUEÁVEIS (01/12/2026) ══════════════════════════════════════════════════════════
+   A arte própria dos especiais acompanha o tamanho do texto, como o emoji dos outros. Bloqueado: apagado,
+   com o selo do nível por baixo, e ainda tocável (abre a prévia; nunca escolhe). Especial: o aro da raridade. */
+.av-arte{width:1.12em;height:1.12em;display:inline-block;vertical-align:-.16em;object-fit:contain;pointer-events:none;}
+.hm-av,.sl-avop{position:relative;}
+.hm-av.bloqueado,.sl-avop.bloqueado{opacity:.62;}
+.hm-av.bloqueado .av-arte,.sl-avop.bloqueado i{filter:grayscale(.8) brightness(.85);}
+.av-bloqueio{position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);font:800 9px/1.35 var(--disp);color:#ffe27a;
+  background:#2a1240;border:1px solid rgba(244,197,66,.65);border-radius:999px;padding:0 5px;white-space:nowrap;pointer-events:none;}
+.raridade-epico{--raro:#d4872a;}
+.raridade-lendario{--raro:#ff9f1c;}
+.raridade-supremo{--raro:#a64ee0;}
+.av-raro{box-shadow:0 0 0 2px var(--raro),0 0 12px -2px var(--raro);}
+.av-previa{display:flex;align-items:center;gap:10px;margin:10px auto 0;padding:8px 10px;border-radius:14px;max-width:min(92vw,420px);
+  background:rgba(42,18,64,.94);border:1.5px solid rgba(244,197,66,.45);text-align:left;}
+.av-previa.raro{border-color:var(--raro);box-shadow:0 0 16px -4px var(--raro);}
+.av-previa-rosto{font-size:44px;line-height:1;display:grid;place-items:center;width:58px;height:58px;flex:none;border-radius:50%;
+  background:radial-gradient(#3a1c5c,#1b0b2e);}
+.av-previa-texto{display:flex;flex-direction:column;gap:1px;font-size:.82rem;color:#e9dcff;min-width:0;}
+.av-previa-texto b{color:#ffe27a;font-family:var(--disp);}
+.av-previa-texto em{font-style:normal;font-weight:800;color:var(--raro,#ffe27a);text-transform:uppercase;font-size:.7rem;letter-spacing:.06em;}
+.av-previa-fechar{margin-left:auto;flex:none;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:999px;
+  padding:6px 12px;min-height:32px;cursor:pointer;}
+.av-previa-fechar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}

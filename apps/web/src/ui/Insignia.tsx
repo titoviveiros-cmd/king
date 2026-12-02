@@ -19,6 +19,7 @@
 // de uma partida abrirem o mesmo bicho, e o defeito só apareceu na mão de uma pessoa jogando.
 // Quem recebe `undefined` decide o que fazer — e o único lugar onde isso é legítimo é um estado
 // que não deveria acontecer numa partida normal.
+import { RostoDoAvatar } from "./RostoDoAvatar.js";
 import type { Seat } from "@king/engine";
 import type { LeituraDaPartida } from "../game/leituraDaPartida.js";
 import type { AssentoLido } from "../net/clienteKing.js";
@@ -66,7 +67,7 @@ export function Insignia({ seat, avatar, nome, classe = "av", selo, moldura }: {
 }) {
   const d = avatar ? desenhoDoAvatar(avatar) : null;
   const cls = `${classe} s${seat}${classeDaMoldura(moldura)}`;
-  const conteudo = d ? d.glifo : (nome[0] ?? "?");
+  const conteudo = d ? <RostoDoAvatar d={d} /> : (nome[0] ?? "?");
   return selo
     ? <i className={cls} aria-label={d?.rotulo}>{conteudo}</i>
     : <div className={cls} aria-label={d?.rotulo}>{conteudo}</div>;
@@ -89,7 +90,7 @@ export function InsigniaEmLinha({ seat, avatar, nome, classe, moldura }: {
   const d = avatar ? desenhoDoAvatar(avatar) : null;
   return (
     <span className={`${classe} s${seat}${classeDaMoldura(moldura)}`} aria-label={d?.rotulo}>
-      {d ? d.glifo : (nome[0] ?? "?")}
+      {d ? <RostoDoAvatar d={d} /> : (nome[0] ?? "?")}
     </span>
   );
 }

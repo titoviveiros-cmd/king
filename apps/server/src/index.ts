@@ -18,7 +18,7 @@ import { resumoSeguro } from "./progresso/falhas.js";
 import { repositorioPg } from "./progresso/repositorio.js";
 import { ServicoDeProgresso, configurarProgresso } from "./progresso/servico.js";
 import { configurarCosmeticos, fonteDeCosmeticosPg } from "./progresso/cosmeticos.js";
-import { TEMAS_DA_MESA } from "./rooms/identidade.js";
+import { AVATARES, TEMAS_DA_MESA } from "./rooms/identidade.js";
 import { armazemEmDisco, armazemEmMemoria, configurarArmazem, type ArmazemDeTorneios } from "./torneio/armazem.js";
 import { ConfiguracaoDeTorneioInvalida, resolverArmazemDeTorneios, verificarDiretorio } from "./torneio/configuracao.js";
 import { marcarEncerramentoDoProcesso, recuperarTorneios } from "./rooms/TorneioRoom.js";
@@ -52,8 +52,9 @@ try {
     configurarCosmeticos(fonteDeCosmeticosPg({
       consultar: (ids) => repositorio.cosmeticosDaSala(ids),
       consultarMesa: (id) => repositorio.mesaDoAnfitriao(id),
+      consultarAvatares: (id) => repositorio.avataresDoJogador(id),
       pronto: () => servico.estado === "closed",
-    }, TEMAS_DA_MESA));
+    }, TEMAS_DA_MESA, AVATARES));
     console.log("[king] progress mode: database");
     // UMA sonda e, se passar, as pendências de um boot anterior. NÃO segura a subida: o jogo sobe
     // mesmo com o banco recusando a credencial (open_auth) ou com o pooler bloqueado (open_circuit).

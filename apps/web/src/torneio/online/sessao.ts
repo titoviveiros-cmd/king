@@ -96,6 +96,7 @@ export function mensagemDoTorneio(e: unknown): string {
   if (e instanceof PrazoDaEntradaEsgotado) return "O servidor demorou a responder. Confira sua internet e tente de novo.";
   const m = `${(e as { code?: unknown })?.code ?? ""} ${(e as Error)?.message ?? ""}`;
   if (/4014/.test(m)) return AVISO_DE_PRAZO_ESGOTADO;
+  if (/4016/.test(m)) return "Esse avatar ainda não foi liberado para a sua conta. Escolha outro e tente de novo.";
   if (/4006/.test(m)) return "O torneio online precisa de conta. Ele está disponível na versão publicada do KING.";
   if (/4005|4003/.test(m)) return "Não foi possível confirmar a sua conta agora. Tente de novo em instantes.";
   if (/4009/.test(m)) return "Este torneio já começou — só os participantes podem voltar a ele.";

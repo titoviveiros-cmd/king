@@ -11,7 +11,7 @@ import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { cardId, type Seat } from "@king/engine";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { SALA_KING, servidor } from "../app.js";
-import { AVATARES } from "./identidade.js";
+import { AVATARES_LIVRES } from "./identidade.js";
 import { PROTOCOL_VERSION, type AcaoRecusada, type AtualizacaoDeEstado, type BoasVindas } from "../protocol/index.js";
 import { ASSENTOS } from "./KingRoom.js";
 import {
@@ -81,7 +81,8 @@ function escutar(sdk: SdkRoom): Cliente {
  * quer exercitar o conflito passa o avatar explicitamente.
  */
 let proximoAvatar = 0;
-const avatarDeTeste = () => AVATARES[proximoAvatar++ % AVATARES.length];
+// Só os quatro livres: os outros sete exigem conta com nível (01/12/2026) e ficariam pendentes.
+const avatarDeTeste = () => AVATARES_LIVRES[proximoAvatar++ % AVATARES_LIVRES.length];
 
 const opcoes = (nick: string) =>
   ({ protocolVersion: PROTOCOL_VERSION, nick, avatar: avatarDeTeste() });

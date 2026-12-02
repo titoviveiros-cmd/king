@@ -4,6 +4,7 @@
 // de quem já jogou. Fases que ainda não existem aparecem como vagas "a definir" — a pessoa vê o
 // tamanho do caminho desde a primeira tela. Rola por dentro (as 8 mesas da Copa não cabem em 393px
 // de altura), e nunca de lado na página.
+import { RostoDoAvatar } from "../ui/RostoDoAvatar.js";
 import { desenhoDoAvatar } from "../ui/avatares.js";
 import { FORMATOS, mesasNaFase, CLASSIFICADOS_POR_MESA } from "./formatos.js";
 import {
@@ -76,7 +77,7 @@ function CartaoDaMesa({ torneio: t, mesa: m, agora = false }: { torneio: Torneio
               key={id}
               className={`tn-linha ${passou ? "tn-passou" : ""} ${m.resultado && pos >= (final ? 1 : CLASSIFICADOS_POR_MESA) ? "tn-caiu" : ""} ${id === ID_DO_HUMANO ? "tn-eu" : ""}`}
             >
-              <span className="tn-av" aria-hidden>{desenhoDoAvatar(p.avatar).glifo}</span>
+              <span className="tn-av" aria-hidden><RostoDoAvatar d={desenhoDoAvatar(p.avatar)} /></span>
               <span className="tn-nome">{p.nome}</span>
               {pts !== null && <span className="tn-pts">{pts}</span>}
               {passou && (final

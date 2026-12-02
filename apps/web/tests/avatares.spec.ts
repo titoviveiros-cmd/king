@@ -1,9 +1,9 @@
 /**
  * O SELETOR DE AVATARES no navegador de verdade.
  *
- * A coleção é fechada em oito, e a ordem é a do produto. O que só o navegador prova é que as oito
+ * A coleção é fechada em onze (quatro livres e sete por nível, 01/12/2026), e a ordem é a do produto. O que só o navegador prova é que as onze
  * cabem na tela e são alcançáveis por um dedo — inclusive nos viewports mais apertados, onde uma
- * fileira de oito é justamente o que costuma vazar para fora.
+ * fileira de onze é justamente o que costuma vazar para fora.
  */
 import { test, expect, type Page } from "@playwright/test";
 import { insideViewport, fmt, type Box } from "./helpers/geometry.js";
@@ -13,8 +13,12 @@ const SUBPIXEL = 1;
 
 /** A coleção final, na ordem oficial. Espelha `AVATARES`. */
 const COLECAO = [
-  "Leão", "Coruja", "Raposa", "Macaco", "Panda", "Tucano", "Unicórnio", "Sapo",
+  "Leão", "Coruja", "Panda", "Sapo", "Raposa", "Macaco", "Tucano", "Unicórnio", "Leão Imperial", "Fênix Dourada", "Dragão Real",
 ];
+/** Sem progresso verificável (este build não tem conta), só os quatro primeiros são escolhíveis. */
+const LIVRES = COLECAO.slice(0, 4);
+const NIVEIS = [3, 6, 9, 12, 20, 23, 26];
+const rotuloNoSeletor = (nome: string, i: number) => (i < 4 ? nome : `${nome} — bloqueado, nível ${NIVEIS[i - 4]}`);
 
 async function abrirSeletor(page: Page, trocandoASalva = false): Promise<void> {
   await page.addInitScript(() => {
@@ -34,16 +38,16 @@ async function abrirSeletor(page: Page, trocandoASalva = false): Promise<void> {
   await expect(page.locator(".hm-avdialogo")).toBeVisible({ timeout: 15_000 });
 }
 
-test("são oito, na ordem oficial, com Macaco e Unicórnio", async ({ page }) => {
+test("são onze, na ordem oficial, com os três especiais no fim", async ({ page }) => {
   await abrirSeletor(page);
 
   const opcoes = page.locator(".hm-avdialogo .hm-av");
-  await expect(opcoes).toHaveCount(8);
+  await expect(opcoes).toHaveCount(11);
 
   const rotulos = await opcoes.evaluateAll(
     (bs) => bs.map((b) => b.getAttribute("aria-label") ?? b.getAttribute("title") ?? b.textContent ?? ""),
   );
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 11; i++) {
     expect(rotulos[i], `posição ${i + 1}`).toContain(COLECAO[i]);
   }
 
@@ -59,8 +63,8 @@ test("são oito, na ordem oficial, com Macaco e Unicórnio", async ({ page }) =>
  * existe estado intermediário de "escolhido mas parado", e é por isso que este teste não procura
  * mais um `aria-pressed` que sobrevive ao clique.
  */
-test("Macaco, Unicórnio e Sapo são escolhíveis, e a escolha inicia a partida", async ({ page }) => {
-  for (const [i, nome] of ["Macaco", "Unicórnio", "Sapo"].entries()) {
+test("Panda, Sapo e Coruja (livres) são escolhíveis, e a escolha inicia a partida", async ({ page }) => {
+  for (const [i, nome] of ["Panda", "Sapo", "Coruja"].entries()) {
     await abrirSeletor(page, i > 0); // a partida da volta anterior ficou salva
     const b = page.locator(`.hm-avdialogo .hm-av[aria-label="${nome}"]`);
     await expect(b, `${nome} não está no seletor`).toBeVisible();
@@ -78,13 +82,50 @@ test("Macaco, Unicórnio e Sapo são escolhíveis, e a escolha inicia a partida"
  */
 test("o avatar escolhido é o do jogador na partida contra bots", async ({ page }) => {
   await abrirSeletor(page);
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Unicórnio"]').click();
+  await page.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
   await expect(page.locator(".mesa")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".youtag .av"), "o solo ignorou a escolha")
-    .toHaveAttribute("aria-label", "Unicórnio");
+    .toHaveAttribute("aria-label", "Panda");
 });
 
-test("as oito cabem na tela, alcançáveis pelo dedo", async ({ page }, ti) => {
+/**
+ * OS BLOQUEADOS (01/12/2026): cadeado e nível, prévia ao tocar (pelo mouse e pelo teclado), e NUNCA escolhidos.
+ * Os especiais têm o aro da raridade. Sem conta, só os quatro livres começam a partida.
+ */
+test("os sete bloqueados: cadeado e nível, prévia sem escolher, especiais diferenciados; os livres seguem", async ({ page }) => {
+  await abrirSeletor(page);
+  const botoes = page.locator(".hm-avdialogo .hm-av");
+  await expect(botoes).toHaveCount(11);
+  for (const [i, nome] of COLECAO.entries()) await expect(botoes.nth(i)).toHaveAttribute("aria-label", rotuloNoSeletor(nome, i));
+  await expect(page.locator(".hm-avdialogo .hm-av.bloqueado")).toHaveCount(7);
+  await expect(page.locator(".hm-avdialogo .hm-av.bloqueado .av-bloqueio")).toHaveText(["🔒 3", "🔒 6", "🔒 9", "🔒 12", "🔒 20", "🔒 23", "🔒 26"]);
+  await expect(page.locator(".hm-avdialogo .hm-av.av-raro")).toHaveCount(3);
+  await expect(page.locator(".hm-avdialogo .hm-av.raridade-supremo img.av-arte")).toHaveCount(1);
+  // tocar num bloqueado abre a PRÉVIA e não começa nada
+  await page.locator('.hm-avdialogo .hm-av[aria-label^="Dragão Real"]').click({ force: true }); // aria-disabled: o Playwright não clica sozinho, a pessoa clica
+  await expect(page.locator(".av-previa")).toContainText("Dragão Real");
+  await expect(page.locator(".av-previa")).toContainText("Supremo");
+  await expect(page.locator(".av-previa")).toContainText("Libera no nível 26");
+  await page.waitForTimeout(600);
+  await expect(page.locator(".hm-avdialogo")).toHaveCount(1);
+  await expect(page.locator(".mesa")).toHaveCount(0);
+  // pelo TECLADO também: Enter num bloqueado só mostra
+  await page.locator('.hm-avdialogo .hm-av[aria-label^="Raposa"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".av-previa")).toContainText("Libera no nível 3");
+  await page.waitForTimeout(400);
+  await expect(page.locator(".mesa")).toHaveCount(0);
+  const caixa = await page.locator(".av-previa").boundingBox();
+  const vp = page.viewportSize()!;
+  expect(caixa!.x).toBeGreaterThanOrEqual(0);
+  expect(caixa!.x + caixa!.width).toBeLessThanOrEqual(vp.width);
+  await page.getByRole("button", { name: "Fechar" }).click();
+  await expect(page.locator(".av-previa")).toHaveCount(0);
+  await page.locator(`.hm-avdialogo .hm-av[aria-label="${LIVRES[2]}"]`).click();
+  await expect(page.locator(".mesa")).toBeVisible({ timeout: 20_000 });
+});
+
+test("as onze cabem na tela, alcançáveis pelo dedo", async ({ page }, ti) => {
   await abrirSeletor(page);
   const vp = page.viewportSize()!;
   const opcoes = page.locator(".hm-avdialogo .hm-av");
@@ -129,7 +170,7 @@ test("avatar guardado por versões antigas é ignorado, não pré-seleciona nada
   await page.locator(".home .btn.gold").click();
   await expect(page.locator(".hm-avdialogo")).toBeVisible({ timeout: 15_000 });
 
-  // NENHUM dos oito aparece marcado — nem o migrado, nem o padrão.
+  // NENHUM dos onze aparece marcado — nem o migrado, nem o padrão.
   const marcados = await page.locator('.hm-avdialogo .hm-av[aria-checked="true"]').count();
   expect(marcados, "o valor guardado voltou a pré-selecionar um avatar").toBe(0);
 });

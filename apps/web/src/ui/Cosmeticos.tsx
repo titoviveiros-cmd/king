@@ -5,6 +5,8 @@
 // No topo, quanto falta para o PRÓXIMO desbloqueio: a progressão aparece sem virar painel. Nada de loja, preço, moeda, sorteio ou "falta pouco":
 // o único caminho para um item é jogar online e subir de nível, e a vitrine diz isso com todas as
 // letras, para ninguém achar que uma partida contra os bots vai liberar alguma coisa.
+import { desenhoDoAvatar } from "./avatares.js";
+import { RostoDoAvatar } from "./RostoDoAvatar.js";
 import { useEffect, useRef, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
@@ -32,6 +34,11 @@ export function AmostraDoItem({ id }: { id: ItemId }) {
   if (!item) return null;
   // a MESA: um pedaço oval da toalha, com os MESMOS tokens do pano da partida
   if (item.toalha) return <span className="it-amostra" aria-hidden><span className="it-mesa tema-amostra" data-tema={item.toalha}><i /></span></span>;
+  // o AVATAR: o rosto dele, no círculo de sempre (os especiais com o acabamento da raridade)
+  if (item.categoria === "avatar") {
+    const d = desenhoDoAvatar(item.valor);
+    return <span className="it-amostra" aria-hidden><span className={`sl-av s0${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}`}><RostoDoAvatar d={d} /></span></span>;
+  }
   if (item.categoria === "moldura") {
     return <span className="it-amostra" aria-hidden><span className={`sl-av s0${classeDaMoldura(item.valor)}`}>🦁</span></span>;
   }
@@ -77,7 +84,8 @@ function ItemDaVitrine({ item, exclusiva, nivel, equipados, ocupado, podeEquipar
     : livreSempre ? "Livre"
     : exclusiva ? (estado === "equipado" ? "Em uso" : item.nivel <= 1 ? "Livre" : "Desbloqueado")
     : ROTULO[estado];
-  const comBotao = podeEquipar && estado !== "bloqueado" && !livreSempre && !(exclusiva && estado === "equipado");
+  // o avatar não se equipa: vale na escolha de avatar de cada partida
+  const comBotao = item.categoria !== "avatar" && podeEquipar && estado !== "bloqueado" && !livreSempre && !(exclusiva && estado === "equipado");
   return (
     <li className={`it-item ${estado}`} data-item={item.id}>
       <span className="it-quadro">

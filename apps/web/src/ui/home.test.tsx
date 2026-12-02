@@ -78,8 +78,8 @@ describe("o fluxo de entrada", () => {
 });
 
 describe("a coleção oferecida", () => {
-  it("são oito, e o padrão está entre elas", () => {
-    expect(AVATARES).toHaveLength(8);
+  it("são onze, e o padrão está entre elas", () => {
+    expect(AVATARES).toHaveLength(11);
     expect(AVATARES as readonly string[]).toContain(AVATAR_PADRAO);
   });
 

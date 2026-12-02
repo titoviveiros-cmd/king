@@ -60,11 +60,21 @@ const CURVA: [ItemId, number][] = [
   ["moldura-onix", 11], ["mesa-preta", 12], ["baralho-ouro-negro", 13], ["reacao-aplauso", 14], ["moldura-diamante", 15],
   ["moldura-esmeralda", 16], ["baralho-rubi", 17], ["baralho-marfim", 18],
 ];
+/** Os SETE avatares (01/12/2026): os níveis dos 18 itens acima não mudam. */
+const AVATARES_NA_CURVA: readonly (readonly [string, number])[] = [
+  ["avatar-raposa", 3], ["avatar-macaco", 6], ["avatar-tucano", 9], ["avatar-unicornio", 12],
+  ["avatar-leao-imperial", 20], ["avatar-fenix", 23], ["avatar-dragao", 26],
+];
+/** A curva inteira, na ordem da celebração: por nível, e no mesmo nível os itens antigos antes do avatar. */
+const CURVA_TODA = [...CURVA, ...AVATARES_NA_CURVA].sort((x, y) => x[1] - y[1]);
 
 describe("o catálogo é FECHADO, por categoria, e é o mesmo do banco", () => {
-  it("22 itens em quatro categorias; a curva combinada N2–N15 (+16/17/18); livres: duas mesas e duas reações", () => {
-    expect(CATEGORIAS.map((c) => c.id)).toEqual(["moldura", "baralho", "mesa", "reacao"]);
-    expect(CATALOGO).toHaveLength(22);
+  it("29 itens em cinco categorias (25 desbloqueáveis); a curva dos 18 não muda; livres: duas mesas e duas reações", () => {
+    expect(CATEGORIAS.map((c) => c.id)).toEqual(["avatar", "moldura", "baralho", "mesa", "reacao"]);
+    expect(CATALOGO).toHaveLength(29);
+    expect(DESBLOQUEAVEIS).toHaveLength(25);
+    expect(CATALOGO.filter((i) => i.categoria === "avatar").map((i) => i.nome))
+      .toEqual(["Raposa", "Macaco", "Tucano", "Unicórnio", "Leão Imperial", "Fênix Dourada", "Dragão Real"]);
     expect(CATALOGO.filter((i) => i.categoria === "moldura").map((i) => i.nome))
       .toEqual(["Moldura Real", "Moldura Rubi Real", "Moldura Ônix Imperial", "Moldura Diamante do Rei", "Moldura Esmeralda Suprema"]);
     expect(CATALOGO.filter((i) => i.categoria === "baralho").map((i) => i.nome))
@@ -75,16 +85,24 @@ describe("o catálogo é FECHADO, por categoria, e é o mesmo do banco", () => {
       .toEqual(["Risada", "Choro", "Fogo", "Coroa", "Caveira / Azar", "Aplauso"]);
     expect(CATALOGO.filter((i) => i.nivel <= 1).map((i) => i.id)).toEqual(["mesa-imperial", "mesa-verde", "reacao-risada", "reacao-choro"]);
     // a curva, EM ORDEM de nível (é a ordem da celebração e do "próximo")
-    expect(DESBLOQUEAVEIS.map((i) => [i.id, i.nivel])).toEqual(CURVA);
-    // de 2 a 15, exatamente um desbloqueio por nível — e o 10 com a Esmeralda Real, que já era dele
+    expect(DESBLOQUEAVEIS.map((i) => [i.id, i.nivel])).toEqual(CURVA_TODA);
+    // os 18 de antes: de 2 a 15, exatamente um por nível — e o 10 com a Esmeralda Real, que já era dele
     for (let n = 2; n <= 15; n++) expect(CURVA.filter(([, x]) => x === n).length, `nível ${n}`).toBe(n === 10 ? 2 : 1);
+    // depois do 18, só os especiais, cada um num nível mais alto
+    expect(CURVA_TODA.filter(([, x]) => x > 18).map(([i]) => i)).toEqual(["avatar-leao-imperial", "avatar-fenix", "avatar-dragao"]);
     expect(CATEGORIAS.filter((c) => c.exclusiva).map((c) => c.id)).toEqual(["mesa"]);
-    expect(CATALOGO.some((i) => i.categoria === "avatar")).toBe(false);
+    expect(CATALOGO.filter((i) => i.categoria === "avatar")).toHaveLength(7);
   });
 
   it("os níveis daqui são os MESMOS da migração do catálogo (o banco é quem recusa) — e as toalhas e reações, as MESMAS do servidor", () => {
     const sql = ler("../../../../supabase/migrations/20261119120000_cosmeticos_catalogo.sql");
-    for (const i of CATALOGO.filter((x) => !x.toalha && x.nivel > 1)) expect(sql).toMatch(new RegExp(`when p_item = '${i.id}'\\s+then\\s+${i.nivel}\\b`));
+    const avatares = ler("../../../../supabase/migrations/20261202120000_avatares.sql");
+    const servidor0 = ler("../../../server/src/rooms/identidade.ts");
+    for (const i of CATALOGO.filter((x) => x.categoria === "avatar")) {
+      expect(avatares).toMatch(new RegExp(`when p_avatar = '${i.valor}'\\s+then\\s+${i.nivel}\\b`));
+      expect(servidor0).toMatch(new RegExp(`"?${i.valor}"?: ${i.nivel}\\b`));
+    }
+    for (const i of CATALOGO.filter((x) => !x.toalha && x.nivel > 1 && x.categoria !== "avatar")) expect(sql).toMatch(new RegExp(`when p_item = '${i.id}'\\s+then\\s+${i.nivel}\\b`));
     for (const i of CATALOGO.filter((x) => x.toalha)) expect(sql).toMatch(new RegExp(`when p_toalha = '${i.toalha}'\\s+then\\s+${i.nivel}\\b`));
     // e o catálogo das COLUNAS do banco é o mesmo daqui
     expect(sql).toContain(`check (moldura in (${MOLDURAS.map((m) => `'${m}'`).join(", ")}))`);
@@ -103,13 +121,13 @@ describe("o catálogo é FECHADO, por categoria, e é o mesmo do banco", () => {
   });
 
   it("estado de cada desbloqueio nas BORDAS de nível; as livres nunca bloqueiam", () => {
-    for (const [id, nivel] of CURVA) {
+    for (const [id, nivel] of CURVA_TODA) {
       const i = CATALOGO.find((x) => x.id === id)!;
       expect(estadoDoItem(i, nivel - 1, NADA_EQUIPADO), `${id} no ${nivel - 1}`).toBe("bloqueado");
       expect(estadoDoItem(i, nivel, NADA_EQUIPADO), `${id} no ${nivel}`).toBe("desbloqueado");
     }
     for (const n of [1, 2, 10, 18, 40]) {
-      expect(liberadosNo(n).length).toBe(CURVA.filter(([, x]) => x <= n).length);
+      expect(liberadosNo(n).length).toBe(CURVA_TODA.filter(([, x]) => x <= n).length);
       expect(estadoDoItem(itemDaToalha("verde"), n, NADA_EQUIPADO)).toBe("desbloqueado");
       expect(estadoDoItem(itemDaToalha("imperial"), n, NADA_EQUIPADO)).toBe("equipado"); // a padrão
       expect(estadoDoItem(CATALOGO.find((i) => i.id === "reacao-risada")!, n, NADA_EQUIPADO)).toBe("equipado"); // livre, sempre
@@ -121,7 +139,10 @@ describe("o catálogo é FECHADO, por categoria, e é o mesmo do banco", () => {
     expect(proximoDesbloqueio(9)?.id).toBe("mesa-esmeralda");
     expect(proximoDesbloqueio(14)?.id).toBe("moldura-diamante");
     expect(proximoDesbloqueio(17)?.id).toBe("baralho-marfim");
-    expect(proximoDesbloqueio(18)).toBeNull();
+    // depois do 18, os especiais; no topo da curva (26), nada mais
+    expect(proximoDesbloqueio(18)?.id).toBe("avatar-leao-imperial");
+    expect(proximoDesbloqueio(23)?.id).toBe("avatar-dragao");
+    expect(proximoDesbloqueio(26)).toBeNull();
   });
 });
 
@@ -255,15 +276,15 @@ describe("a celebração: uma vez por item, por conta", () => {
     expect(paraCelebrar(2, "a").map((i) => i.id)).toEqual(["moldura-real"]);
     marcarCelebrados("a", ["moldura-real"]);
     expect(paraCelebrar(2, "a")).toEqual([]);
-    expect(paraCelebrar(4, "a").map((i) => i.id)).toEqual(["mesa-vinho", "baralho-imperial"]);
-    marcarCelebrados("a", ["mesa-vinho", "baralho-imperial"]);
+    expect(paraCelebrar(4, "a").map((i) => i.id)).toEqual(["mesa-vinho", "avatar-raposa", "baralho-imperial"]);
+    marcarCelebrados("a", ["mesa-vinho", "avatar-raposa", "baralho-imperial"]);
     expect(paraCelebrar(10, "a").map((i) => i.id))
-      .toEqual(["reacao-fogo", "reacao-coroa", "moldura-rubi", "mesa-azul", "baralho-safira", "mesa-esmeralda", "reacao-caveira"]);
+      .toEqual(["reacao-fogo", "reacao-coroa", "avatar-macaco", "moldura-rubi", "mesa-azul", "baralho-safira", "avatar-tucano", "mesa-esmeralda", "reacao-caveira"]);
   });
 
   it("outra conta no mesmo aparelho não herda o que a primeira já viu", () => {
     marcarCelebrados("a", ["moldura-real", "mesa-vinho"]);
-    expect(paraCelebrar(3, "b").map((i) => i.id)).toEqual(["moldura-real", "mesa-vinho"]);
+    expect(paraCelebrar(3, "b").map((i) => i.id)).toEqual(["moldura-real", "mesa-vinho", "avatar-raposa"]);
   });
 
   it("armazenamento quebrado ou corrompido não derruba nada", () => {
@@ -282,6 +303,16 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
   ));
   const vitrine = (nivel: number, equipados: Equipados = NADA_EQUIPADO): HTMLElement => desenhar(progressoNo(nivel), equipados);
   const item = (r: HTMLElement, id: string) => r.querySelector(`[data-item="${id}"]`)!;
+
+  it("AVATAR não se equipa: liberado, ele não tem botão; vale na escolha de avatar de cada partida", () => {
+    const r = vitrine(26);
+    expect(item(r, "moldura-real").querySelector("button")).not.toBeNull(); // a vitrine deixa equipar o resto
+    for (const i of CATALOGO.filter((x) => x.categoria === "avatar")) {
+      expect(item(r, i.id).querySelector("button"), i.id).toBeNull();
+      expect(item(r, i.id).querySelector(".it-estado")!.text, i.id).toBe("Desbloqueado");
+    }
+    expect(item(vitrine(19), "avatar-leao-imperial").querySelector(".it-estado")!.text).toBe("🔒 Nível 20");
+  });
 
   it("nível 1: todos os desbloqueios trancados, cada um com o nível que libera; mesas e reações livres", () => {
     const r = vitrine(1);
@@ -308,14 +339,17 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
   it("organizada por CATEGORIA, na ordem do catálogo, com a amostra de verdade de cada item", () => {
     const r = vitrine(8);
     const secoes = r.querySelectorAll(".it-categoria");
-    expect(secoes.map((s) => s.querySelector(".it-cat-titulo")!.text)).toEqual(["Molduras", "Baralhos", "Mesas", "Reações"]);
+    expect(secoes.map((s) => s.querySelector(".it-cat-titulo")!.text)).toEqual(["Avatares", "Molduras", "Baralhos", "Mesas", "Reações"]);
     expect(secoes.map((s) => s.querySelectorAll(".it-item").map((li) => li.getAttribute("data-item"))))
       .toEqual(CATEGORIAS.map((c) => CATALOGO.filter((i) => i.categoria === c.id).map((i) => i.id)));
     expect(item(r, "mesa-azul").querySelector(".it-estado")!.text).toBe("Desbloqueado");
     expect(item(r, "mesa-preta").querySelector(".it-estado")!.text).toBe("🔒 Nível 12");
-    expect(r.querySelector(".it-contagem")!.text).toBe(`✓ 7 desbloqueados · 🔒 ${DESBLOQUEAVEIS.length - 7} bloqueados`);
+    // no nível 8: os 7 itens de antes e os avatares Raposa (3) e Macaco (6)
+    expect(r.querySelector(".it-contagem")!.text).toBe(`✓ 9 desbloqueados · 🔒 ${DESBLOQUEAVEIS.length - 9} bloqueados`);
+    expect(DESBLOQUEAVEIS.length - 9).toBe(16);
     expect(r.querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Baralho Safira Noturna no nível 9");
-    expect(vitrine(18).querySelector(".it-proximo")!.text).toBe("Todos os itens da Coroa desbloqueados");
+    expect(vitrine(18).querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Leão Imperial no nível 20");
+    expect(vitrine(26).querySelector(".it-proximo")!.text).toBe("Todos os itens da Coroa desbloqueados");
     // as amostras usam as MESMAS classes da partida
     expect(item(r, "mesa-azul").querySelector(".tema-amostra")!.getAttribute("data-tema")).toBe("azul");
     expect(item(r, "moldura-onix").querySelector(".sl-av.mold.moldura-onix")).not.toBeNull();
@@ -384,7 +418,7 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
     expect(dois.querySelector(".ni-mais")).toBeNull();
     const todos = parse(renderToStaticMarkup(<NovoItemDesbloqueado itens={DESBLOQUEAVEIS} onVer={noop} onFechar={noop} />));
     expect(todos.querySelectorAll(".ni-itens li").map((l) => l.childNodes[l.childNodes.length - 1].text))
-      .toEqual(["Moldura Diamante do Rei", "Moldura Esmeralda Suprema", "Baralho Imperial Rubi", "Baralho Marfim Real"]);
+      .toEqual(["Baralho Marfim Real", "Leão Imperial", "Fênix Dourada", "Dragão Real"]);
     expect(todos.querySelector(".ni-mais")!.text).toBe(`e mais ${DESBLOQUEAVEIS.length - MAX_NA_CELEBRACAO} itens`);
   });
 });

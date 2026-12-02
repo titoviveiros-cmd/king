@@ -17,6 +17,7 @@
 // SOM: o motivo da coroa (`sfxVictory`, o mesmo da vitória na partida solo), UMA vez por
 // celebração. Ele passa pelo motor de áudio, que já obedece às preferências da pessoa (efeitos
 // desligados = silêncio; vibração desligada = sem vibrar). Nada aqui decide som por conta própria.
+import { RostoDoAvatar } from "../ui/RostoDoAvatar.js";
 import { useEffect, useRef } from "react";
 import { sfxVictory } from "../audio/sounds.js";
 import { Crown } from "../ui/Crown.js";
@@ -89,7 +90,7 @@ export function Celebracao({
       <div className="tn-celebra-centro">
         <div className="tn-brilho" aria-hidden />
         <Crown size={110} className="tn-coroa" />
-        <div className="tn-campeao-av" aria-hidden>{d.glifo}</div>
+        <div className="tn-campeao-av" aria-hidden><RostoDoAvatar d={d} /></div>
         <p className="tn-celebra-titulo tn-caixa-alta" role="status">{titulo}</p>
         {frase && <p className="tn-celebra-frase">{frase}</p>}
         <p className="tn-celebra-nome">{nome} <span className="tn-sr">({d.rotulo})</span></p>

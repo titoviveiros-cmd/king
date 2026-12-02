@@ -26,7 +26,9 @@ import {
   type Classificacao, type FatosDaMesa, type FormatoId,
 } from "@king/engine";
 import { embaralharSeguro, inteiroSeguro } from "../match/baralho.js";
-import { AVATARES, NOMES_DE_BOT, TEMAS_DA_MESA, TEMAS_LIVRES, avatarValido, temaValido, type TemaDaMesa } from "../rooms/identidade.js";
+import { AVATARES, AVATARES_DE_BOT, NIVEL_DO_AVATAR, NOMES_DE_BOT, TEMAS_DA_MESA, TEMAS_LIVRES, avatarValido, temaValido, type Avatar, type TemaDaMesa } from "../rooms/identidade.js";
+/** A frase da recusa de um avatar ainda bloqueado para a conta. */
+const MENSAGEM_DO_AVATAR_BLOQUEADO = (a: Avatar): string => `Esse avatar libera no nível ${NIVEL_DO_AVATAR[a]}. Escolha outro.`;
 
 /** Os limites operacionais. Decisões de produto, num lugar só. */
 export const LIMITES_PADRAO = Object.freeze({
@@ -235,6 +237,7 @@ export interface TorneioOnline {
 }
 
 export type Recusa =
+  | "AVATAR_BLOQUEADO"
   | "TORNEIO_JA_COMECOU" | "TORNEIO_CHEIO" | "TORNEIO_ENCERRADO" | "NAO_INSCRITO" | "NAO_ANFITRIAO"
   | "HUMANOS_INSUFICIENTES" | "AVATAR_INVALIDO" | "TOALHA_INVALIDA" | "TOALHA_BLOQUEADA" | "FORA_DA_FASE" | "PRAZO_DE_VOLTA_ESGOTADO";
 
@@ -294,7 +297,7 @@ function apelidoUnico(t: TorneioOnline, bruto: unknown, playerId: string): strin
  * fechado, e quem não é participante humano recebe `TORNEIO_JA_COMECOU`.
  */
 export function inscrever(
-  t: TorneioOnline, p: { playerId: string; nick?: unknown; avatar?: unknown },
+  t: TorneioOnline, p: { playerId: string; nick?: unknown; avatar?: unknown; podeUsar?: (avatar: string) => boolean },
 ): Resposta<{ inscrito: Inscrito | null; participante: ParticipanteOnline | null; novo: boolean }> {
   if (t.status === "andamento" || t.status === "encerrado") {
     const participante = t.participantes.find((x) => x.humano && x.playerId === p.playerId) ?? null;
@@ -306,10 +309,13 @@ export function inscrever(
   const existente = t.inscritos.find((i) => i.playerId === p.playerId);
   if (existente) return { ok: true, inscrito: existente, participante: null, novo: false };
   if (t.inscritos.length >= capacidade(t)) return recusa("TORNEIO_CHEIO", "O torneio já está completo");
+  // SÓ NA INSCRIÇÃO NOVA: quem já está no torneio fica com o avatar que tinha (acima).
+  const avatar = avatarValido(p.avatar);
+  if (p.podeUsar && !p.podeUsar(avatar)) return recusa("AVATAR_BLOQUEADO", MENSAGEM_DO_AVATAR_BLOQUEADO(avatar));
   const inscrito: Inscrito = {
     playerId: p.playerId,
     nick: apelidoUnico(t, p.nick, p.playerId),
-    avatar: avatarValido(p.avatar),
+    avatar,
     confirmado: false,
     ordem: t.proximaOrdem++,
   };
@@ -332,13 +338,14 @@ export function desinscrever(t: TorneioOnline, playerId: string): boolean {
   return true;
 }
 
-export function definirAvatar(t: TorneioOnline, playerId: string, avatar: unknown): Resposta {
+export function definirAvatar(t: TorneioOnline, playerId: string, avatar: unknown, podeUsar?: (avatar: string) => boolean): Resposta {
   if (t.status !== "lobby") return recusa("FORA_DA_FASE", "O torneio já começou");
   const i = t.inscritos.find((x) => x.playerId === playerId);
   if (!i) return recusa("NAO_INSCRITO", "Você não está inscrito neste torneio");
   if (typeof avatar !== "string" || !(AVATARES as readonly string[]).includes(avatar)) {
     return recusa("AVATAR_INVALIDO", "Avatar desconhecido");
   }
+  if (podeUsar && !podeUsar(avatar)) return recusa("AVATAR_BLOQUEADO", MENSAGEM_DO_AVATAR_BLOQUEADO(avatar as Avatar));
   i.avatar = avatar;
   return { ok: true };
 }
@@ -442,12 +449,13 @@ export function iniciar(
   for (let m = 0; m < ordem.length; m += ASSENTOS_POR_MESA) {
     const mesa = ordem.slice(m, m + ASSENTOS_POR_MESA);
     const usados = new Set(mesa.map((id) => participantes[id]).filter((p) => p.humano).map((p) => p.avatar));
-    let k = sorteio.inteiro(AVATARES.length, m);
+    // Os especiais nunca vão para um bot: são conquista de quem joga.
+    let k = sorteio.inteiro(AVATARES_DE_BOT.length, m);
     for (const id of mesa) {
       const p = participantes[id];
       if (p.humano) continue;
-      while (usados.has(AVATARES[k % AVATARES.length])) k++;
-      p.avatar = AVATARES[k % AVATARES.length];
+      while (usados.has(AVATARES_DE_BOT[k % AVATARES_DE_BOT.length])) k++;
+      p.avatar = AVATARES_DE_BOT[k % AVATARES_DE_BOT.length];
       usados.add(p.avatar);
     }
   }

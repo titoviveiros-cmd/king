@@ -11,6 +11,7 @@
 //
 // FALHA NUNCA ATRAPALHA: sem sessão, sem a migração aplicada, banco fora ou resposta estranha, a
 // vitrine some (`null`) e o jogo é o de sempre.
+import { NIVEL_DO_AVATAR, type Avatar } from "../ui/avatares.js";
 import { clienteCompartilhado } from "./clienteSupabase.js";
 import { identidadeConfigurada } from "./identidade.js";
 import { chaveDaSessao } from "./progresso.js";
@@ -22,7 +23,7 @@ import { marcadorDeSessao } from "./sessaoNativa.js";
 // uma linha em `CATEGORIAS` e os itens dela no `CATALOGO` — mais a coluna e a porta no banco, com o
 // nível conferido lá. A vitrine, a celebração e o contador da Home já leem tudo daqui.
 //
-// Hoje existem as quatro abaixo. "avatar" está no tipo para marcar o lugar, e NÃO tem item.
+// Desde 01/12/2026, os AVATARES também: os sete desbloqueáveis (os quatro livres não são conquista).
 export type Categoria = "moldura" | "baralho" | "mesa" | "reacao" | "avatar";
 
 export interface DescricaoDaCategoria {
@@ -37,6 +38,7 @@ export interface DescricaoDaCategoria {
 
 /** As categorias com item, NA ORDEM da vitrine. */
 export const CATEGORIAS: readonly DescricaoDaCategoria[] = [
+  { id: "avatar", nome: "Avatares", exclusiva: false },
   { id: "moldura", nome: "Molduras", exclusiva: false },
   { id: "baralho", nome: "Baralhos", exclusiva: false },
   { id: "mesa", nome: "Mesas", exclusiva: true },
@@ -64,6 +66,7 @@ export type Reacao = (typeof REACOES)[number];
 export const REACOES_LIVRES: readonly Reacao[] = ["risada", "choro"];
 
 export type ItemId =
+  | `avatar-${Avatar}`
   | `moldura-${EstiloDeMoldura}` | `baralho-${EstiloDeBaralho}` | `mesa-${Toalha}` | `reacao-${Reacao}`;
 
 export interface ItemDoCatalogo {
@@ -79,7 +82,7 @@ export interface ItemDoCatalogo {
   toalha?: Toalha;
 }
 
-const item = (categoria: Exclude<Categoria, "avatar">, valor: string, nivel: number, nome: string, descricao: string): ItemDoCatalogo => ({
+const item = (categoria: Categoria, valor: string, nivel: number, nome: string, descricao: string): ItemDoCatalogo => ({
   id: `${categoria}-${valor}` as ItemId, categoria, nivel, nome, descricao, valor,
   ...(categoria === "mesa" ? { toalha: valor as Toalha } : {}),
 });
@@ -112,6 +115,14 @@ export const CATALOGO: readonly ItemDoCatalogo[] = [
   item("reacao", "coroa", 6, "Coroa", "“Viva o Rei! 👑” no balão de ouro. Uma por mão."),
   item("reacao", "caveira", 10, "Caveira / Azar", "💀 “Que azar!” no balão grande. Uma por mão."),
   item("reacao", "aplauso", 14, "Aplauso", "👏 “Aplausos!” no balão grande. Uma por mão."),
+  // os avatares não se equipam: ficam disponíveis na escolha de avatar de todas as modalidades
+  item("avatar", "raposa", NIVEL_DO_AVATAR.raposa, "Raposa", "A Calculista. Na escolha de avatar, em todas as modalidades."),
+  item("avatar", "macaco", NIVEL_DO_AVATAR.macaco, "Macaco", "O Bagunceiro. Na escolha de avatar, em todas as modalidades."),
+  item("avatar", "tucano", NIVEL_DO_AVATAR.tucano, "Tucano", "O Anunciador. Na escolha de avatar, em todas as modalidades."),
+  item("avatar", "unicornio", NIVEL_DO_AVATAR.unicornio, "Unicórnio", "O Sonhador. Na escolha de avatar, em todas as modalidades."),
+  item("avatar", "leao-imperial", NIVEL_DO_AVATAR["leao-imperial"], "Leão Imperial", "Épico. Juba de fogo e coroa de ouro cravejada. Os quatro da mesa veem."),
+  item("avatar", "fenix", NIVEL_DO_AVATAR.fenix, "Fênix Dourada", "Lendário. Asas em chamas e penacho de ouro. Os quatro da mesa veem."),
+  item("avatar", "dragao", NIVEL_DO_AVATAR.dragao, "Dragão Real", "Supremo. Chifres de ouro e a coroa do KING com os naipes. Os quatro da mesa veem."),
 ];
 
 /** O item de uma toalha. */

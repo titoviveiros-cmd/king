@@ -22,8 +22,10 @@ import { randomUUID } from "node:crypto";
 import { ClientState, CloseCode, Room, ServerError, generateId, type Client } from "colyseus";
 import { liberarCodigo, reservarCodigo } from "./codigos.js";
 import {
-  AVATAR_PADRAO, AVATARES, TEMA_PADRAO, TEMAS_DA_MESA, TEMAS_LIVRES, avatarDeBot, avatarValido, nomeDeBotLivre, temaValido,
+  AVATAR_PADRAO, AVATARES, NIVEL_DO_AVATAR, TEMA_PADRAO, TEMAS_DA_MESA, TEMAS_LIVRES, avatarDeBot, avatarLivre, avatarValido,
+  nomeDeBotLivre, temaValido, type Avatar,
 } from "./identidade.js";
+import { AvataresDaSala } from "./avataresDaConta.js";
 import { DURACAO_MS, REACAO_DA_COROA, RitmoSocial, ehReacao, ehReacaoLivre, mensagemValida } from "./social.js";
 import { cosmeticosEmUso } from "../progresso/cosmeticos.js";
 import { ArraySchema, schema } from "@colyseus/schema";
@@ -322,6 +324,10 @@ export class KingRoom extends Room<{
   #pediuAbandono = new WeakSet<ClienteDoKing>();
   /** Quem está fora com a credencial ainda valendo (a espera do framework), por conta. `assumida`: voltou pelo código. */
   #reservas = new Map<string, { espera: ReturnType<Room["allowReconnection"]>; assumida: boolean }>();
+  /** Os avatares bloqueados que cada conta liberou, pelo banco (01/12/2026). */
+  readonly #avatares = new AvataresDaSala();
+  /** Quantas escolhas de avatar cada conta já mandou: só a mais nova vale depois de esperar o banco. */
+  readonly #pedidoDeAvatar = new Map<string, number>();
   /** SERVER-ONLY. Quem abandonou ESTA partida: um bot ficou com o lugar, e a conta não entra mais nela. */
   #abandonaram = new Set<string>();
   /** Quem está fora e já virou notícia na mesa (só a volta dessas pessoas é contada), e as quedas a contar. */
@@ -599,10 +605,18 @@ export class KingRoom extends Room<{
       if (!(AVATARES as readonly string[]).includes(pedido ?? "")) {
         return this.#recusar(client, "", "INVALID_PAYLOAD", "Avatar desconhecido");
       }
+      // A escolha MAIS NOVA vale: um bloqueado que ainda espera o banco não passa por cima de uma troca posterior.
+      const vez = (this.#pedidoDeAvatar.get(dados.playerId) ?? 0) + 1;
+      this.#pedidoDeAvatar.set(dados.playerId, vez);
       const assento = this.state.seats[dados.seat];
       if (assento.avatar === pedido) return; // já é o dele; nada a fazer e nada a recusar
       if (this.#avataresEmUso(dados.seat).includes(pedido as string)) {
         return this.#recusar(client, "", "AVATAR_TAKEN", "Esse avatar já está em uso na mesa");
+      }
+      const conta = dados.identidadePermanente ? dados.playerId : null;
+      if (!this.#avatares.podeUsar(conta, pedido as string)) {
+        return void this.#trocarParaBloqueado(client, dados, pedido as string, vez)
+          .catch((e) => registrarErroContido("mesa", e, "troca de avatar bloqueado"));
       }
       assento.avatar = pedido as string;
     });
@@ -1493,10 +1507,11 @@ export class KingRoom extends Room<{
       throw new ServerError(CODIGO.TORNEIO_EXIGE_CONTA, "O torneio online exige conta verificada");
     }
     if (!verificador) return true;
+    let id: IdentidadeVerificada;
     try {
       // `verificar(undefined)` já recusa com o motivo `sem-token`: a ausência de credencial é
       // uma recusa como outra qualquer, e não um caso especial tratado antes da verificação.
-      return await verificador.verificar(options?.accessToken);
+      id = await verificador.verificar(options?.accessToken);
     } catch (e) {
       const motivo = e instanceof IdentidadeRecusada ? e.motivo : "assinatura-invalida";
       // O MOTIVO VAI, O TOKEN NÃO. Registrar a credencial inteira num log a transformaria numa
@@ -1506,6 +1521,12 @@ export class KingRoom extends Room<{
         `Identidade recusada: ${motivo}`,
       );
     }
+    // AVATAR BLOQUEADO PEDIDO NA ENTRADA: o banco diz, antes de sentar, se esta conta já o liberou. Livre não espera nada.
+    const pedido = options?.avatar;
+    if (!this.#torneio && typeof pedido === "string" && (AVATARES as readonly string[]).includes(pedido) && !avatarLivre(pedido)) {
+      await this.#avatares.ler(id.playerId);
+    }
+    return id;
   }
 
   onJoin(client: ClienteDoKing, options?: Partial<OpcoesDeEntrada>): void {
@@ -1603,7 +1624,9 @@ export class KingRoom extends Room<{
     // conversa — só não fica pronta nem deixa a partida começar. Ver `#identidadePendente`.
     const pedido = avatarValido(options?.avatar);
     const ocupado = this.#avataresEmUso(seat).includes(pedido);
-    assento.avatar = ocupado ? AVATAR_PENDENTE : pedido;
+    // BLOQUEADO é como ocupado: a pessoa escolhe outro, sem nenhum bicho trocado em silêncio.
+    const bloqueado = !this.#avatares.podeUsar(identidade?.playerId, pedido);
+    assento.avatar = ocupado || bloqueado ? AVATAR_PENDENTE : pedido;
     // Cosméticos começam DESLIGADOS e só acendem com a resposta do banco, depois de sentar.
     // Quem sentou tem o prazo cheio a partir da PRÓXIMA decisão. A que já está correndo não é rearmada:
     // sair e voltar renderia tempo.
@@ -1624,6 +1647,28 @@ export class KingRoom extends Room<{
       },
     });
     difundir(this, "PLAYER_JOINED", { seat, playerId: dados.playerId, nick }, { except: client });
+    if (bloqueado) this.#recusar(client, "", "AVATAR_LOCKED", this.#motivoDoBloqueio(identidade?.playerId, pedido));
+  }
+
+  /** O motivo dito à pessoa: o nível só quando o banco respondeu; sem resposta, dizer "nível N" seria um palpite. */
+  #motivoDoBloqueio(conta: string | null | undefined, pedido: string): string {
+    return this.#avatares.conhecida(conta)
+      ? `Esse avatar libera no nível ${NIVEL_DO_AVATAR[pedido as Avatar]}. Escolha outro.`
+      : "Não deu para conferir seu nível agora. Escolha um avatar livre ou tente de novo.";
+  }
+
+  /** Um avatar bloqueado pedido no lobby: o banco diz se esta conta já o liberou, e só então vale (se ainda couber). */
+  async #trocarParaBloqueado(client: ClienteDoKing, dados: DadosDaConexao, pedido: string, vez: number): Promise<void> {
+    if (dados.identidadePermanente) await this.#avatares.ler(dados.playerId);
+    const assento = this.state.seats[dados.seat];
+    if (client.userData !== dados || assento.playerId !== dados.playerId || this.state.status !== "lobby") return;
+    if (this.#pedidoDeAvatar.get(dados.playerId) !== vez) return; // outra escolha chegou depois desta
+    const conta = dados.identidadePermanente ? dados.playerId : null;
+    if (!this.#avatares.podeUsar(conta, pedido)) {
+      return this.#recusar(client, "", "AVATAR_LOCKED", this.#motivoDoBloqueio(conta, pedido));
+    }
+    if (this.#avataresEmUso(dados.seat).includes(pedido)) return this.#recusar(client, "", "AVATAR_TAKEN", "Esse avatar já está em uso na mesa");
+    assento.avatar = pedido;
   }
 
   /**

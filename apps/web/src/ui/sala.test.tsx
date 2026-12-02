@@ -209,7 +209,8 @@ describe("avatar pendente no lobby", () => {
     expect(circulo.classNames).toContain("pendente");
     expect(circulo.getAttribute("aria-label")).toContain("não escolhido");
     // e nenhum glifo do catálogo foi desenhado ali
-    for (const a of AVATARES) expect(circulo.text).not.toContain(desenhoDoAvatar(a).glifo);
+    for (const a of AVATARES) if (desenhoDoAvatar(a).glifo) expect(circulo.text).not.toContain(desenhoDoAvatar(a).glifo);
+    expect(circulo.querySelector("img")).toBeNull();
   });
 
   it("o lugar inteiro fica marcado como pendente", () => {

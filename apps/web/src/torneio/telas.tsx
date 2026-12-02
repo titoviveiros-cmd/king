@@ -3,6 +3,7 @@
 // Cada tela se lê PARADA: o que muda o jogo (quem passou, por qual critério, em que fase você
 // caiu) está em texto, com papéis e rótulos. A animação (entrada, brilho, avanço no trilho) é
 // enfeite por cima, e some com `prefers-reduced-motion`.
+import { RostoDoAvatar } from "../ui/RostoDoAvatar.js";
 import type { ReactNode } from "react";
 import { desenhoDoAvatar } from "../ui/avatares.js";
 import { sfxTap } from "../audio/sounds.js";
@@ -52,7 +53,7 @@ function Pessoa({ torneio: t, id, extra }: { torneio: Torneio; id: number; extra
   const d = desenhoDoAvatar(p.avatar);
   return (
     <span className={`tn-pessoa ${p.humano ? "tn-eu" : ""}`}>
-      <span className="tn-av" role="img" aria-label={d.rotulo}>{d.glifo}</span>
+      <span className="tn-av" role="img" aria-label={d.rotulo}><RostoDoAvatar d={d} /></span>
       <span className="tn-nome">{p.nome}{!p.humano && <span className="tn-bot"> bot</span>}</span>
       {extra}
     </span>

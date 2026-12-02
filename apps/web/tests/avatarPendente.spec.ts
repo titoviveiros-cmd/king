@@ -37,7 +37,7 @@ const circuloDe = (page: Page, seat: number) =>
   page.locator(`.sl-lugar.s${seat} .sl-av`).first();
 
 for (const [ocupado, escolhido, glifoEscolhido] of [
-  ["Unicórnio", "Raposa", "🦊"],
+  ["Leão", "Coruja", "🦉"],
   ["Sapo", "Panda", "🐼"],
 ] as const) {
   test(`quem pede o ${ocupado} ocupado fica pendente e escolhe o ${escolhido}`, async ({ browser }, ti) => {
@@ -73,8 +73,8 @@ for (const [ocupado, escolhido, glifoEscolhido] of [
       if (PASTA) await b.screenshot({ path: `${PASTA}/avatar-bloqueado-${ocupado}.png` });
 
       // ── 5 · O SELETOR JÁ ESTÁ ABERTO, com o ocupado marcado e inclicável ──
-      await expect(b.locator(".sl-avop"), "o seletor não abriu sozinho").toHaveCount(8);
-      const oOcupado = b.locator(`.sl-avop[aria-label*="${ocupado}"]`);
+      await expect(b.locator(".sl-avop"), "o seletor não abriu sozinho").toHaveCount(11);
+      const oOcupado = b.locator(`.sl-avop[aria-label^="${ocupado} —"]`);
       await expect(oOcupado).toHaveClass(/emuso/);
       await expect(oOcupado).toBeDisabled();
       await expect(oOcupado).toContainText("Em uso");

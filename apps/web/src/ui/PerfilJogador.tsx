@@ -26,6 +26,7 @@
 // ══ NADA TÉCNICO ATRAVESSA ══
 // `playerId`, `sessionToken`, credencial de retorno, código da sala e `roomId` não entram nesta
 // tela em hipótese nenhuma. O teste cobra.
+import { RostoDoAvatar } from "./RostoDoAvatar.js";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { Seat } from "@king/engine";
@@ -140,7 +141,7 @@ export function PerfilJogador({
         <button ref={fechar} className="pf-x" onClick={sair} aria-label="Fechar o perfil">✕</button>
 
         <div className="pf-topo">
-          <span className={`pf-av s${assento}`} aria-label={avatar.rotulo}>{avatar.glifo}</span>
+          <span className={`pf-av s${assento}`} aria-label={avatar.rotulo}><RostoDoAvatar d={avatar} /></span>
           <div className="pf-id">
             <b>{nome}{eu && <i className="pf-voce">você</i>}</b>
             {situacao && <span className="pf-situacao">{situacao}</span>}

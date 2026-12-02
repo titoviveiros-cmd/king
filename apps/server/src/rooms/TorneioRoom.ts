@@ -22,6 +22,8 @@ import { partidaDeBots, type FatosDaMesa } from "@king/engine";
 import { baralhoSeguro } from "../match/baralho.js";
 import { protegerEntrada, registrarErroContido } from "./contencao.js";
 import { IdentidadeRecusada, verificadorEmUso, type IdentidadeVerificada } from "../auth/identidade.js";
+import { AVATARES, avatarLivre } from "./identidade.js";
+import { AvataresDaSala } from "./avataresDaConta.js";
 import {
   CODIGO, PROTOCOL_VERSION,
   type DefinirAvatar, type DefinirConfirmacao, type DefinirTemaDaMesa, type OpcoesDoTorneio,
@@ -222,6 +224,10 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   #sorteio: SorteioPublico = sorteioSeguro;
   /** Conta → conexão ativa. A nova vence. */
   #conexoes = new Map<string, ClienteDoTorneio>();
+  /** Os avatares bloqueados que cada conta liberou, pelo banco (01/12/2026). */
+  readonly #avatares = new AvataresDaSala();
+  /** Quantas escolhas de avatar cada conta já mandou: só a mais nova vale depois de esperar o banco. */
+  readonly #pedidoDeAvatar = new Map<string, number>();
   /** Mesa → roomId da KingRoom aberta para ela (tentativa atual). */
   #salasDasMesas = new Map<string, string>();
   #ritmo = new Map<string, { janela: number; n: number }>();
@@ -338,7 +344,22 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
 
     this.onMessage("TORNEIO_AVATAR", (client: ClienteDoTorneio, msg: DefinirAvatar) => {
       if (!this.#noRitmo(client)) return;
-      const r = definirAvatar(this.#t, client.userData?.playerId ?? "", msg?.avatar);
+      const conta = client.userData?.playerId ?? "";
+      // A escolha MAIS NOVA vale: um bloqueado que ainda espera o banco não passa por cima de uma troca posterior.
+      const vez = (this.#pedidoDeAvatar.get(conta) ?? 0) + 1;
+      this.#pedidoDeAvatar.set(conta, vez);
+      // Bloqueado e ainda sem a resposta do banco: pergunta, e só então decide.
+      if (typeof msg?.avatar === "string" && (AVATARES as readonly string[]).includes(msg.avatar) && !this.#avatares.podeUsar(conta, msg.avatar)) {
+        void this.#avatares.ler(conta).then(() => {
+          if (client.userData?.playerId !== conta || this.#pedidoDeAvatar.get(conta) !== vez) return;
+          const r = definirAvatar(this.#t, conta, msg.avatar, (x) => this.#avatares.podeUsar(conta, x));
+          if (!r.ok) return this.#recusar(client, r.code, r.message);
+          registrarAtividade(this.#t, Date.now());
+          this.#mudou();
+        }).catch((e) => registrarErroContido("torneio", e, "troca de avatar bloqueado"));
+        return;
+      }
+      const r = definirAvatar(this.#t, conta, msg?.avatar, (x) => this.#avatares.podeUsar(conta, x));
       if (!r.ok) return this.#recusar(client, r.code, r.message);
       registrarAtividade(this.#t, Date.now());
       this.#mudou();
@@ -423,6 +444,10 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
         `Identidade recusada: ${motivo}`,
       );
     }
+    // AVATAR BLOQUEADO PEDIDO NA ENTRADA: o banco diz, antes de inscrever, se esta conta já o liberou.
+    if (typeof options?.avatar === "string" && (AVATARES as readonly string[]).includes(options.avatar) && !avatarLivre(options.avatar)) {
+      await this.#avatares.ler(id.playerId);
+    }
     const t = this.#t;
     // O CÓDIGO NÃO É CREDENCIAL: depois do início, só entra quem é participante humano do torneio.
     if (t.status !== "lobby") {
@@ -461,10 +486,13 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   onJoin(client: ClienteDoTorneio, options?: Partial<OpcoesDoTorneio>, auth?: unknown): void {
     const id = identidadeDe(auth ?? client.auth);
     if (!id) throw new ServerError(CODIGO.CREDENCIAL_AUSENTE, "O torneio online exige conta verificada");
-    const r = inscrever(this.#t, { playerId: id.playerId, nick: options?.nick, avatar: options?.avatar });
+    const r = inscrever(this.#t, {
+      playerId: id.playerId, nick: options?.nick, avatar: options?.avatar, podeUsar: (x) => this.#avatares.podeUsar(id.playerId, x),
+    });
     if (!r.ok) {
       throw new ServerError(
         r.code === "TORNEIO_CHEIO" ? CODIGO.TORNEIO_CHEIO
+          : r.code === "AVATAR_BLOQUEADO" ? CODIGO.AVATAR_BLOQUEADO
           : r.code === "PRAZO_DE_VOLTA_ESGOTADO" ? CODIGO.TORNEIO_ABANDONADO : CODIGO.TORNEIO_JA_COMECOU,
         r.message,
       );

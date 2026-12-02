@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { AudioButton } from "./AudioPanel.js";
 import { FullscreenButton } from "./FullscreenButton.js";
 import { sfxTap } from "../audio/sounds.js";
-import { AVATARES, desenhoDoAvatar, type Avatar } from "./avatares.js";
+import { AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar, type Avatar } from "./avatares.js";
+import { PreviaDoAvatar, RostoDoAvatar, SeloDeBloqueio, usePreviaDoAvatar } from "./RostoDoAvatar.js";
+import { nivelLembrado } from "../auth/cosmeticos.js";
 import { RegraDosHumanos } from "./RegraDosHumanos.js";
 import { DialogoDeEscolha } from "./DialogoDeEscolha.js";
 import type { ContaDaHome } from "../auth/useConta.js";
@@ -258,6 +260,9 @@ export function Home({
   const [avatar, setAvatar] = useState<Avatar | null>(null);
   /** A ação que espera a escolha. `null` = seletor fechado. */
   const [pedindoAvatar, setPedindoAvatar] = useState<((a: Avatar) => void) | null>(null);
+  // O NÍVEL que destrava avatares: o lido do banco nesta tela, ou o último lido nesta execução. Sem ele, só os livres.
+  const nivelParaAvatar = progresso?.nivel ?? nivelLembrado();
+  const previaDoAvatar = usePreviaDoAvatar();
 
   /**
    * Executa `acao` — pedindo o avatar antes, se ainda não houver um.
@@ -593,28 +598,33 @@ export function Home({
             <div className="hm-avatares" role="radiogroup" aria-label="Escolha o seu avatar">
               {AVATARES.map((id) => {
                 const d = desenhoDoAvatar(id);
+                const bloqueado = !avatarLiberado(id, nivelParaAvatar);
                 return (
                   <button
                     key={id}
                     type="button"
                     role="radio"
                     aria-checked={false}
-                    aria-label={d.rotulo}
-                    title={`${d.rotulo} — ${d.persona}`}
-                    className="hm-av"
+                    aria-disabled={bloqueado || undefined}
+                    aria-label={bloqueado ? `${d.rotulo} — bloqueado, nível ${NIVEL_DO_AVATAR[id]}` : d.rotulo}
+                    title={bloqueado ? `${d.rotulo} — libera no nível ${NIVEL_DO_AVATAR[id]}` : `${d.rotulo} — ${d.persona}`}
+                    className={`hm-av${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}`}
                     onClick={() => {
                       sfxTap();
+                      if (bloqueado) { previaDoAvatar.abrir(id); return; }
                       const acao = pedindoAvatar;
                       setAvatar(id);
                       setPedindoAvatar(null);
                       acao(id);
                     }}
                   >
-                    {d.glifo}
+                    <RostoDoAvatar d={d} />
+                    {bloqueado && <SeloDeBloqueio id={id} />}
                   </button>
                 );
               })}
             </div>
+            {previaDoAvatar.previa && <PreviaDoAvatar id={previaDoAvatar.previa} onFechar={previaDoAvatar.fechar} />}
             <button className="hm-avcancela" onClick={() => { sfxTap(); setPedindoAvatar(null); }}>
               agora não
             </button>

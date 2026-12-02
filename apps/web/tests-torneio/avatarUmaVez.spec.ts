@@ -44,9 +44,9 @@ test("escolheu uma vez: voltar ao início, criar 16, trocar por vontade própria
     await expect(meuNoLobby(p)).toHaveAttribute("aria-label", "Coruja", { timeout: 20_000 });
     await expect(grade(p), "a grade repetia a pergunta já respondida").toHaveCount(0);
     if (process.env.KING_SHOTS) await p.screenshot({ path: `${process.env.KING_SHOTS}/avatar-lobby-800x360.png` });
-    // trocar continua possível antes de começar: os mesmos oito, e a grade fecha depois
+    // trocar continua possível antes de começar: os mesmos onze, e a grade fecha depois
     await p.getByRole("button", { name: "Trocar avatar" }).click();
-    await expect(grade(p).getByRole("radio")).toHaveCount(8);
+    await expect(grade(p).getByRole("radio")).toHaveCount(11);
     await grade(p).getByRole("radio", { name: "Sapo" }).click();
     await expect(meuNoLobby(p)).toHaveAttribute("aria-label", "Sapo", { timeout: 10_000 });
     await expect(grade(p)).toHaveCount(0);
@@ -77,15 +77,15 @@ for (const formato of [/Criar Mini-torneio online: 16/, /Criar Copa Completa onl
       await b.page.getByRole("button", { name: "Entrar no torneio" }).click();
       await expect(meuNoLobby(b.page)).toHaveAttribute("aria-label", "Coruja", { timeout: 20_000 });
       await a.page.getByRole("button", { name: "Trocar avatar" }).click();
-      await grade(a.page).getByRole("radio", { name: "Tucano" }).click();
-      await expect(meuNoLobby(a.page)).toHaveAttribute("aria-label", "Tucano", { timeout: 10_000 });
+      await grade(a.page).getByRole("radio", { name: "Panda" }).click();
+      await expect(meuNoLobby(a.page)).toHaveAttribute("aria-label", "Panda", { timeout: 10_000 });
       for (const x of [a, b]) await x.page.getByRole("button", { name: /Confirmar participação/ }).click();
       await expect(a.page.getByRole("button", { name: /Iniciar torneio/ })).toBeEnabled({ timeout: 10_000 });
       await a.page.getByRole("button", { name: /Iniciar torneio/ }).click();
 
       const meuNaMesa = (p: Page) => p.getByRole("button", { name: /^Ver o seu perfil/ }).locator("[aria-label]").first();
       const p = a.page;
-      await expect(meuNaMesa(p)).toHaveAttribute("aria-label", "Tucano", { timeout: 30_000 });
+      await expect(meuNaMesa(p)).toHaveAttribute("aria-label", "Panda", { timeout: 30_000 });
       // ausentar-se e voltar pela Home; depois, recarregar e voltar
       await p.getByRole("button", { name: "Sair", exact: true }).first().click();
       await p.getByRole("button", { name: /Ausentar-me/ }).click();
@@ -95,7 +95,7 @@ for (const formato of [/Criar Mini-torneio online: 16/, /Criar Copa Completa onl
         await p.locator(".home .row").getByRole("button", { name: /Voltar ao torneio/ }).click({ timeout: 15_000 });
         await expect(seletor(p)).toHaveCount(0);
         // a mesa, ou a chave se a partida dela já acabou: nas duas, o avatar é o mesmo
-        await expect(meuNaMesa(p).or(p.locator(".tn-eu .tn-av").first()).first()).toHaveAttribute("aria-label", "Tucano", { timeout: 25_000 });
+        await expect(meuNaMesa(p).or(p.locator(".tn-eu .tn-av").first()).first()).toHaveAttribute("aria-label", "Panda", { timeout: 25_000 });
       }
     } finally { await a.ctx.close(); await b.ctx.close(); }
   });
@@ -111,10 +111,10 @@ for (const formato of [/Criar Mini-torneio online: 16/, /Criar Copa Completa onl
     for (let tentativa = 1; tentativa <= 6 && !visto; tentativa++) {
       const [a, b] = [await pessoa(browser), await pessoa(browser)];
       try {
-        await abrirTorneio(a.page, "Tucano");
+        await abrirTorneio(a.page, "Panda");
         await a.page.getByRole("button", { name: formato }).click();
         const codigo = (await a.page.locator(".tno-codigo-num").textContent({ timeout: 20_000 }))!.trim();
-        await abrirTorneio(b.page, "Raposa");
+        await abrirTorneio(b.page, "Sapo");
         await b.page.getByLabel("Código do torneio").fill(codigo);
         await b.page.getByRole("button", { name: "Entrar no torneio" }).click();
         for (const x of [a, b]) await x.page.getByRole("button", { name: /Confirmar participação/ }).click({ timeout: 20_000 });
@@ -129,7 +129,7 @@ for (const formato of [/Criar Mini-torneio online: 16/, /Criar Copa Completa onl
         }
         const fim = Date.now() + 50_000;
         while (Date.now() < fim && !visto) {
-          for (const [x, avatar] of [[a, "Tucano"], [b, "Raposa"]] as const) {
+          for (const [x, avatar] of [[a, "Panda"], [b, "Sapo"]] as const) {
             if (visto || !(await x.page.locator(".mesa").isVisible())) continue;
             await expect(x.page.getByRole("button", { name: /^Ver o seu perfil/ }).locator("[aria-label]").first()).toHaveAttribute("aria-label", avatar);
             await expect(seletor(x.page)).toHaveCount(0);

@@ -9,7 +9,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { sfxTap } from "../../audio/sounds.js";
-import { AVATARES, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
+import { AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
+import { PreviaDoAvatar, RostoDoAvatar, SeloDeBloqueio, usePreviaDoAvatar } from "../../ui/RostoDoAvatar.js";
+import { nivelLembrado } from "../../auth/cosmeticos.js";
 import { CopiarCodigo } from "../../ui/CopiarCodigo.js";
 import { EscolhaDaMesa, nomeDaToalha } from "../../ui/EscolhaDaMesa.js";
 import { ORIGEM_DO_CONVITE } from "../../net/convite.js";
@@ -306,6 +308,7 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
   const [aviso, setAviso] = useState<string | null>(null);
   // O avatar já foi escolhido na entrada: a grade só abre se a pessoa quiser trocar.
   const [trocando, setTrocando] = useState(false);
+  const previaDoAvatar = usePreviaDoAvatar();
   const [escolhendoToalha, setEscolhendoToalha] = useState(false);
   // Sem o campo, o servidor é anterior e não oferece a escolha.
   const comToalha = e.toalha !== "";
@@ -334,7 +337,7 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
       <ul className="tn-elenco tno-inscritos" aria-label="Inscritos">
         {e.participantes.map((p) => (
           <li key={p.id} className={`tno-inscrito ${p.id === eu ? "tn-eu" : ""}`}>
-            <span className="tn-av" role="img" aria-label={desenhoDoAvatar(p.avatar).rotulo}>{desenhoDoAvatar(p.avatar).glifo}</span>
+            <span className="tn-av" role="img" aria-label={desenhoDoAvatar(p.avatar).rotulo}><RostoDoAvatar d={desenhoDoAvatar(p.avatar)} /></span>
             <span className="tn-nome">{p.nome}{p.id === eu && " (você)"}</span>
             {p.anfitriao && <span className="tno-selo" title="Anfitrião">anfitrião</span>}
             <span className={`tno-estado ${p.confirmado ? "tno-ok" : ""}`}>{p.confirmado ? "✓ confirmado" : "aguardando"}</span>
@@ -368,15 +371,21 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
         {AVATARES.map((id) => {
           const d = desenhoDoAvatar(id);
           const marcado = eu_?.avatar === id;
+          // o da inscrição nunca aparece bloqueado: o torneio em que ele foi escolhido continua com ele
+          const bloqueado = !marcado && !avatarLiberado(id, nivelLembrado());
           return (
-            <button key={id} type="button" role="radio" aria-checked={marcado} aria-label={d.rotulo}
-              className={`hm-av ${marcado ? "tno-av-marcado" : ""}`} onClick={toque(() => { t.escolherAvatar(id); setTrocando(false); })}>
-              {d.glifo}
+            <button key={id} type="button" role="radio" aria-checked={marcado} aria-disabled={bloqueado || undefined}
+              aria-label={bloqueado ? `${d.rotulo} — bloqueado, nível ${NIVEL_DO_AVATAR[id]}` : d.rotulo}
+              className={`hm-av ${marcado ? "tno-av-marcado" : ""}${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}`}
+              onClick={toque(() => { if (bloqueado) { previaDoAvatar.abrir(id); return; } t.escolherAvatar(id); setTrocando(false); })}>
+              <RostoDoAvatar d={d} />
+              {bloqueado && <SeloDeBloqueio id={id} />}
             </button>
           );
         })}
       </div>
       )}
+      {trocando && previaDoAvatar.previa && <PreviaDoAvatar id={previaDoAvatar.previa} onFechar={previaDoAvatar.fechar} />}
       <div className="tn-acoes">
         <button data-enter={eu_?.confirmado ? undefined : ""} className={`btn ${eu_?.confirmado ? "violet" : "gold"}`} onClick={toque(() => t.confirmar(!eu_?.confirmado))}>
           {eu_?.confirmado ? "Cancelar confirmação" : "✓ Confirmar participação"}
@@ -528,7 +537,7 @@ export function PainelDoIntervalo({ e, eu, intervalo, onPronto }: {
           const ok = e.prontos.includes(id);
           return (
             <li key={id} className={`tno-pronto ${ok ? "tno-ok" : ""} ${id === eu ? "tn-eu" : ""}`}>
-              <span className="tn-av" aria-hidden>{desenhoDoAvatar(p?.avatar).glifo}</span>
+              <span className="tn-av" aria-hidden><RostoDoAvatar d={desenhoDoAvatar(p?.avatar)} /></span>
               <span className="tn-nome">{p?.nome ?? "?"}{id === eu && " (você)"}</span>
               <span className="tno-estado">{ok ? "✓ pronto" : "aguardando"}</span>
             </li>
@@ -617,7 +626,7 @@ export function PodioOnline({ e, eu }: { e: EstadoDoTorneio; eu: number | null }
           >
             <span className="tno-medalha" aria-hidden>{MEDALHA[l.posicao]}</span>
             <span className="tno-lugar-titulo" aria-hidden>{TITULO_DO_LUGAR[l.posicao]}</span>
-            <span className="tn-av" aria-hidden>{d.glifo}</span>
+            <span className="tn-av" aria-hidden><RostoDoAvatar d={d} /></span>
             <span className="tno-lugar-nome" aria-hidden>{nome}{bot && <span className="tn-bot"> bot</span>}{l.id === eu && " (você)"}</span>
             {l.pontos !== null && <span className="tno-lugar-pts" aria-hidden>{l.pontos}</span>}
           </li>
@@ -759,7 +768,7 @@ function CartaoDaMesaOnline({ e, m, eu, agora = false }: { e: EstadoDoTorneio; m
           const pts = m.ordem.length ? m.pontos[m.assentos.indexOf(id)] : null;
           return (
             <li key={id} className={`tn-linha ${foi ? "tn-passou" : ""} ${m.ordem.length && !foi ? "tn-caiu" : ""} ${id === eu ? "tn-eu" : ""}`}>
-              <span className="tn-av" aria-hidden>{desenhoDoAvatar(p?.avatar).glifo}</span>
+              <span className="tn-av" aria-hidden><RostoDoAvatar d={desenhoDoAvatar(p?.avatar)} /></span>
               <span className="tn-nome">{p?.nome ?? "?"}{p && !p.humano && <span className="tn-bot"> bot</span>}</span>
               {pts !== null && pts !== undefined && <span className="tn-pts">{pts}</span>}
               {foi && (final ? <span className="tn-selo" aria-label="campeão">♛</span> : <span className="tn-selo" aria-label="avança">✓</span>)}

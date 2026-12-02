@@ -10,6 +10,7 @@
 //   • a FESTA (confetes, brilho) é curta (uma passada de ~5 s), não bloqueia toque nenhum
 //     (`pointer-events: none`) e some com `prefers-reduced-motion`. Partículas determinísticas
 //     (posição pelo índice), como na celebração de 8 s.
+import { RostoDoAvatar } from "../ui/RostoDoAvatar.js";
 import type { ReactNode } from "react";
 import type { ResultadoDoXp } from "../game/celebracaoDoXp.js";
 import { XpConquistado } from "../ui/CelebracaoDoXp.js";
@@ -71,7 +72,7 @@ export function PodioDosQuatro({ lugares, classeDaLista = "", classeDoLugar = ()
             aria-label={l.rotulo}
           >
             <span className="tn-degrau-quem" aria-hidden>
-              <span className="tn-av">{d.glifo}</span>
+              <span className="tn-av"><RostoDoAvatar d={d} /></span>
               <span className="tn-degrau-nome">{l.nome}{l.bot && <span className="tn-bot"> bot</span>}{l.eu && l.nome !== "Você" && " (você)"}</span>
               {l.pontos !== null && <span className="tn-degrau-pts">{l.pontos}</span>}
             </span>
@@ -91,7 +92,7 @@ export function TrofeuDoCampeao({ campeao, titulo = "Campeão" }: { campeao: { n
       <div className="tn-taca" aria-hidden><span>🏆</span></div>
       <p className="tn-faixa-campeao" aria-hidden>{titulo.toUpperCase()}</p>
       <p className="tn-placa-campeao" role="status" aria-label={`Campeão: ${campeao.nome}${campeao.bot ? " (bot)" : ""}`}>
-        <span className="tn-av" aria-hidden>{d.glifo}</span>
+        <span className="tn-av" aria-hidden><RostoDoAvatar d={d} /></span>
         <b>{campeao.nome}</b>{campeao.bot && <span className="tn-bot"> bot</span>}
       </p>
     </>

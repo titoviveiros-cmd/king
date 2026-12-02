@@ -26,7 +26,9 @@ import { mascarar, type LancamentoConfirmado, type ResultadoDaPartida } from "./
 const lancamento = (l: { player_id: string; posicao: number; xp_delta: number; novo: boolean }): LancamentoConfirmado => ({
   playerId: l.player_id, posicao: l.posicao, xpDelta: l.xp_delta, novo: l.novo,
 });
-import { CHAMADA_DA_MESA, CHAMADA_DOS_COSMETICOS, type LinhaDaMesa, type LinhaDeCosmeticos } from "./cosmeticos.js";
+import {
+  CHAMADA_DA_MESA, CHAMADA_DOS_AVATARES, CHAMADA_DOS_COSMETICOS, type LinhaDaMesa, type LinhaDeCosmeticos, type LinhaDosAvatares,
+} from "./cosmeticos.js";
 
 export interface RepositorioDeProgresso {
   /** UMA consulta trivial (`select 1`): prova conexão, TLS e credencial, sem tocar em dado nenhum. */
@@ -132,6 +134,7 @@ const SEM_A_V2 = "42883";
 export type RepositorioPg = RepositorioDeProgresso & {
   cosmeticosDaSala(ids: string[]): Promise<LinhaDeCosmeticos[]>;
   mesaDoAnfitriao(id: string): Promise<LinhaDaMesa[]>;
+  avataresDoJogador(id: string): Promise<LinhaDosAvatares[]>;
 };
 
 export function repositorioPg(origem: { connectionString: string; ca: string } | { pool: pg.Pool }): RepositorioPg {
@@ -218,6 +221,10 @@ export function repositorioPg(origem: { connectionString: string; ca: string } |
     async mesaDoAnfitriao(id) {
       const { rows } = await pool.query(CHAMADA_DA_MESA, [id]);
       return rows as LinhaDaMesa[];
+    },
+    async avataresDoJogador(id) {
+      const { rows } = await pool.query(CHAMADA_DOS_AVATARES, [id]);
+      return rows as LinhaDosAvatares[];
     },
     async encerrar() {
       await pool.end();

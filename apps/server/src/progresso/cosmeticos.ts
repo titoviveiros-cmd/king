@@ -49,6 +49,8 @@ export interface FonteDeCosmeticos {
   doJogador(playerId: string): Promise<CosmeticosDoAssento>;
   /** `null` = não deu para saber (sem banco, prazo, forma estranha): a sala fica nas mesas livres. */
   mesaDoJogador?(playerId: string): Promise<MesaDoJogador | null>;
+  /** Os avatares que a conta liberou, pelo XP do banco. `null` = não deu para saber: só os livres. */
+  avataresDoJogador?(playerId: string): Promise<readonly string[] | null>;
 }
 
 export const COSMETICOS_DESLIGADOS: FonteDeCosmeticos = { doJogador: async () => SEM_COSMETICOS };
@@ -85,8 +87,16 @@ export interface OpcoesDaFonte {
   pronto(): boolean;
   /** A mesa do anfitrião (parte 2). Sem ela, a fonte não sabe de toalha nenhuma. */
   consultarMesa?(playerId: string): Promise<LinhaDaMesa[]>;
+  /** Os avatares liberados (01/12/2026). Sem ela, só os livres. */
+  consultarAvatares?(playerId: string): Promise<LinhaDosAvatares[]>;
   prazoMs?: number;
   log?: (m: string) => void;
+}
+
+export const CHAMADA_DOS_AVATARES = "select king_private.avatares_do_jogador($1::uuid) as avatares";
+
+export interface LinhaDosAvatares {
+  avatares: unknown;
 }
 
 export const CHAMADA_DA_MESA = "select toalha, liberadas from king_private.toalhas_do_anfitriao($1::uuid)";
@@ -104,7 +114,9 @@ function lerMesa(l: LinhaDaMesa | undefined, catalogo: readonly string[]): MesaD
 }
 
 /** A fonte real. Qualquer falha — erro, prazo, forma estranha — vira "sem cosméticos". */
-export function fonteDeCosmeticosPg(o: OpcoesDaFonte, catalogoDasMesas: readonly string[] = []): FonteDeCosmeticos {
+export function fonteDeCosmeticosPg(
+  o: OpcoesDaFonte, catalogoDasMesas: readonly string[] = [], catalogoDosAvatares: readonly string[] = [],
+): FonteDeCosmeticos {
   const prazo = o.prazoMs ?? PRAZO_MS;
   const log = o.log ?? ((m: string) => console.log(m));
   /** A consulta com prazo; `null` em qualquer falha, com o CÓDIGO no log e nada mais. */
@@ -137,6 +149,15 @@ export function fonteDeCosmeticosPg(o: OpcoesDaFonte, catalogoDasMesas: readonly
       if (!consultar || !UUID.test(playerId) || !o.pronto()) return null;
       const linhas = await comPrazo(playerId, () => consultar(playerId));
       return lerMesa(Array.isArray(linhas) ? linhas[0] : undefined, catalogoDasMesas);
+    },
+    async avataresDoJogador(playerId) {
+      const consultar = o.consultarAvatares;
+      if (!consultar || !UUID.test(playerId) || !o.pronto()) return null;
+      const linhas = await comPrazo(playerId, () => consultar(playerId));
+      const lista = Array.isArray(linhas) ? linhas[0]?.avatares : undefined;
+      // Só passa se for uma lista de etiquetas do catálogo; qualquer coisa estranha vira "não deu para saber".
+      if (!Array.isArray(lista) || !lista.every((x) => typeof x === "string" && catalogoDosAvatares.includes(x))) return null;
+      return lista as string[];
     },
   };
 }

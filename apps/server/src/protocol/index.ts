@@ -117,6 +117,8 @@ export const CODIGO = {
   TORNEIO_ABANDONADO: 4014,
   /** Partida comum: esta conta a abandonou, e um bot ficou com o lugar. Aditivo (cliente anterior: frase genérica). */
   PARTIDA_ABANDONADA: 4015,
+  /** Torneio online: o avatar pedido ainda não foi liberado para esta conta (01/12/2026). */
+  AVATAR_BLOQUEADO: 4016,
 } as const;
 
 /**

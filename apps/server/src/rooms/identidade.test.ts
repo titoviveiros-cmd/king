@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
+import { NIVEL_DO_AVATAR, AVATARES_LIVRES,
   AVATAR_PADRAO, AVATARES, avatarDeBot, avatarValido, NOMES_DE_BOT, nomeDeBotLivre,
 } from "./identidade.js";
 
@@ -33,11 +33,11 @@ describe("avatar: conjunto fechado", () => {
     expect(new Set(AVATARES).size).toBe(AVATARES.length);
   });
 
-  it("a coleção oficial tem os oito bichos aprovados — com Sapo, sem Tigre", () => {
+  it("a coleção oficial (01/12/2026): onze, quatro livres primeiro e sete por nível — com Sapo, sem Tigre", () => {
     expect([...AVATARES]).toEqual(
-      ["leao", "coruja", "raposa", "macaco", "panda", "tucano", "unicornio", "sapo"],
+      ["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio", "leao-imperial", "fenix", "dragao"],
     );
-    expect(AVATARES).toHaveLength(8);
+    expect(AVATARES).toHaveLength(11);
     expect(AVATARES as readonly string[]).toContain("sapo");
     expect(AVATARES as readonly string[]).not.toContain("tigre");
   });
@@ -136,9 +136,13 @@ describe("contrato com o cliente", () => {
  * castor, que ao lado do 🐵 do macaco lia-se como um segundo primata menor.
  */
 describe("a coleção depois da troca", () => {
-  it("são exatamente oito, e o número não muda em silêncio", () => {
-    expect(AVATARES).toHaveLength(8);
-    expect(new Set(AVATARES).size).toBe(8);
+  it("são exatamente onze, e o número não muda em silêncio; os níveis são os da migração do banco", () => {
+    expect(AVATARES).toHaveLength(11);
+    expect(new Set(AVATARES).size).toBe(11);
+    const sql = readFileSync(fileURLToPath(new URL("../../../../supabase/migrations/20261202120000_avatares.sql", import.meta.url)), "utf8");
+    for (const a of AVATARES.filter((x) => NIVEL_DO_AVATAR[x] > 1)) expect(sql).toMatch(new RegExp(`when p_avatar = '${a}'\\s+then\\s+${NIVEL_DO_AVATAR[a]}\\b`));
+    expect(sql).toContain(`when p_avatar in (${AVATARES_LIVRES.map((x) => `'${x}'`).join(", ")}) then  1`);
+    expect(sql).toContain(`array[${AVATARES.slice(0, 8).map((x) => `'${x}'`).join(", ")},`);
   });
 
   it("o macaco está de volta e a capivara saiu", () => {
@@ -147,9 +151,9 @@ describe("a coleção depois da troca", () => {
     expect(AVATARES as readonly string[]).not.toContain("capivara");
   });
 
-  it("quem está à esquerda do sapo é o unicórnio", () => {
-    const i = AVATARES.indexOf("sapo");
-    expect(AVATARES[i - 1]).toBe("unicornio");
+  it("o sapo fecha os livres, e o unicórnio, os desbloqueáveis comuns", () => {
+    expect(AVATARES.indexOf("sapo")).toBe(AVATARES_LIVRES.length - 1);
+    expect(AVATARES[7]).toBe("unicornio");
   });
 
   it("o servidor RECUSA a etiqueta aposentada — conjunto fechado é conjunto fechado", () => {

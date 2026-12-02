@@ -130,7 +130,7 @@ describe("dado corrompido ou adulterado é descartado inteiro", () => {
     ["a ver de mesa só de bots", (o) => ({ ...o, aVer: Object.keys(o.resultados as object).find((k) => k !== "f0m0") })],
     ["porBots ausente no esquema 3", (o) => { const c = { ...o }; delete c.porBots; return c; }],
     ["formato desconhecido", (o) => ({ ...o, formato: "copa64" })],
-    ["avatar fora da coleção", (o) => ({ ...o, avatar: "dragao" })],
+    ["avatar fora da coleção", (o) => ({ ...o, avatar: "tigre" })],
     ["semente negativa", (o) => ({ ...o, semente: -1 })],
     ["resultado de mesa que não existe", (o) => ({ ...o, resultados: { ...(o.resultados as object), f2m0: { pontos: [0, 0, 0, 0], negativas: [-325, -325, -325, -325], ilesas: [0, 0, 0, 0] } } })],
     ["vitória fabricada (checksum quebrado)", (o) => {

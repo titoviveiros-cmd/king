@@ -2,6 +2,7 @@
 //
 // A regra que este arquivo protege: o `localStorage` LEMBRA, não MANDA. O avatar que os outros
 // veem é o do estado autoritativo; aqui só mora a conveniência de já vir pré-selecionado.
+import { AVATARES_DE_BOT, AVATARES_ESPECIAIS, AVATARES_LIVRES, NIVEL_DO_AVATAR, avatarLiberado } from "./avatares.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   AVATAR_PADRAO, AVATARES, avatarValido, desenhoDoAvatar,
@@ -21,22 +22,22 @@ function comArmazenamento(inicial: Record<string, string> = {}) {
 afterEach(() => { delete (globalThis as Record<string, unknown>).localStorage; });
 
 describe("desenho", () => {
-  it("todo avatar da lista tem glifo e ROTULO legível — identidade não pode ser só símbolo", () => {
+  it("todo avatar da lista tem desenho (arte própria ou glifo) e ROTULO legível — identidade não pode ser só símbolo", () => {
     for (const a of AVATARES) {
       const d = desenhoDoAvatar(a);
-      expect(d.glifo.length).toBeGreaterThan(0);
+      expect((d.arte ?? d.glifo).length).toBeGreaterThan(0);
       expect(d.rotulo.length).toBeGreaterThan(0);
     }
   });
 
-  it("os oito são distinguíveis entre si", () => {
-    expect(new Set(AVATARES.map((a) => desenhoDoAvatar(a).glifo)).size).toBe(AVATARES.length);
+  it("os onze são distinguíveis entre si", () => {
+    expect(new Set(AVATARES.map((a) => desenhoDoAvatar(a).arte ?? desenhoDoAvatar(a).glifo)).size).toBe(AVATARES.length);
     expect(new Set(AVATARES.map((a) => desenhoDoAvatar(a).rotulo)).size).toBe(AVATARES.length);
   });
 
-  it("a coleção oficial: oito bichos, com Sapo e sem Tigre", () => {
+  it("a coleção oficial (01/12/2026): onze, quatro livres primeiro, depois os sete por nível; com Sapo e sem Tigre", () => {
     expect([...AVATARES]).toEqual(
-      ["leao", "coruja", "raposa", "macaco", "panda", "tucano", "unicornio", "sapo"],
+      ["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio", "leao-imperial", "fenix", "dragao"],
     );
     expect(AVATARES as readonly string[]).toContain("sapo");
     expect(AVATARES as readonly string[]).not.toContain("tigre");
@@ -84,16 +85,43 @@ describe("desenho", () => {
  * ela guardada no aparelho. Descartar em silêncio joga a pessoa no padrão sem explicação, e ela
  * reabre o jogo achando que perdeu a escolha.
  */
-describe("a coleção final: oito, com o Macaco e o Unicórnio", () => {
+describe("a coleção final: onze, com o Macaco, o Unicórnio e os três especiais", () => {
   /**
    * TRIPWIRE. A coleção é fechada em OITO, e o número não pode mudar em silêncio: cada avatar a
    * mais é arte a mais no brief, uma linha a mais no seletor e um caso a mais no servidor.
    */
-  it("são exatamente oito, na ordem oficial", () => {
-    expect(AVATARES).toEqual(
-      ["leao", "coruja", "raposa", "macaco", "panda", "tucano", "unicornio", "sapo"],
-    );
-    expect(AVATARES).toHaveLength(8);
+  it("são exatamente onze: 4 livres e 7 desbloqueáveis, nos níveis da decisão de 01/12/2026", () => {
+    expect(AVATARES).toHaveLength(11);
+    expect(AVATARES_LIVRES).toEqual(["leao", "coruja", "panda", "sapo"]);
+    expect(AVATARES.filter((a) => NIVEL_DO_AVATAR[a] > 1).map((a) => [a, NIVEL_DO_AVATAR[a]])).toEqual([
+      ["raposa", 3], ["macaco", 6], ["tucano", 9], ["unicornio", 12], ["leao-imperial", 20], ["fenix", 23], ["dragao", 26],
+    ]);
+    expect(AVATARES_ESPECIAIS).toEqual(["leao-imperial", "fenix", "dragao"]);
+    expect(AVATARES_DE_BOT).toHaveLength(8);
+    expect(AVATARES_DE_BOT.some((a) => AVATARES_ESPECIAIS.includes(a))).toBe(false);
+  });
+
+  it("os ESPECIAIS têm ilustração PRÓPRIA (SVG, sem emoji nem imagem externa) e raridade crescente", () => {
+    expect(AVATARES_ESPECIAIS.map((a) => desenhoDoAvatar(a).raridade)).toEqual(["epico", "lendario", "supremo"]);
+    for (const a of AVATARES_ESPECIAIS) {
+      const d = desenhoDoAvatar(a);
+      expect(d.glifo).toBe("");
+      expect(d.arte).toMatch(/^data:image\/svg\+xml,/);
+      const svg = decodeURIComponent(d.arte!.slice("data:image/svg+xml,".length));
+      expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 64 64">/);
+      expect(svg).not.toMatch(/<image|<text|href=|<script|@import|url\(http/i);
+      expect(svg).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+    }
+    expect(NIVEL_DO_AVATAR["leao-imperial"]).toBeLessThan(NIVEL_DO_AVATAR.fenix);
+    expect(NIVEL_DO_AVATAR.fenix).toBeLessThan(NIVEL_DO_AVATAR.dragao);
+  });
+
+  it("sem nível verificável, só os quatro livres; com nível, até ele, e nunca além", () => {
+    expect(AVATARES.filter((a) => avatarLiberado(a, null))).toEqual([...AVATARES_LIVRES]);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 2))).toEqual([...AVATARES_LIVRES]);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 3))).toEqual([...AVATARES_LIVRES, "raposa"]);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 25))).not.toContain("dragao");
+    expect(AVATARES.filter((a) => avatarLiberado(a, 26))).toHaveLength(11);
   });
 
   it("os IDs são únicos, e os rótulos também", () => {
@@ -117,9 +145,9 @@ describe("a coleção final: oito, com o Macaco e o Unicórnio", () => {
     expect(d.aproximado).toBeUndefined();
   });
 
-  it("o SAPO continua no fim, e quem está à esquerda dele agora é o Unicórnio", () => {
-    expect(AVATARES[AVATARES.length - 1]).toBe("sapo");
-    expect(AVATARES[AVATARES.length - 2]).toBe("unicornio");
+  it("o SAPO fecha os livres, e o Unicórnio fecha os desbloqueáveis comuns, antes dos especiais", () => {
+    expect(AVATARES[3]).toBe("sapo");
+    expect(AVATARES[7]).toBe("unicornio");
   });
 
   it("a CAPIVARA saiu da coleção visível", () => {
@@ -149,7 +177,7 @@ describe("migração das etiquetas aposentadas", () => {
   });
 
   it("etiqueta que nunca existiu continua caindo no padrão", () => {
-    expect(avatarValido("dragao")).toBe(AVATAR_PADRAO);
+    expect(avatarValido("tigre")).toBe(AVATAR_PADRAO);
     expect(avatarValido(42)).toBe(AVATAR_PADRAO);
     expect(avatarValido(undefined)).toBe(AVATAR_PADRAO);
   });
