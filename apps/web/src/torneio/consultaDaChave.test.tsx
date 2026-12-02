@@ -223,7 +223,7 @@ describe("a consulta não mexe no torneio (na fonte)", () => {
 
   it("consultar a chave NÃO é sair (27/11/2026): o painel não conclui a partida", () => {
     // pausar ou encerrar só pelo "Sair do mini-torneio?" — nunca pela consulta. E nada mais conclui a partida pelos bots.
-    expect(modo).toContain("{saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onEncerrar={encerrar} />}");
+    expect(modo).toContain("{saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onEncerrar={encerrar} semSalvar={semSalvar} />}");
     expect(modo).not.toMatch(/concluirComBots|concluirNaSaida/);
     for (const proibido of ["concluirComBots", "encerrar", "apagarTorneio", "perguntarSaida"]) expect(painel, proibido).not.toContain(proibido);
   });
