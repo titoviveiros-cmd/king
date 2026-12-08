@@ -11,3 +11,4 @@ export * from "./botView.js";
 export * from "./playerView.js";
 export * from "./botNormal.js";
 export * from "./torneio.js";
+export * from "./xp/economia.js";
