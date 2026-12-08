@@ -6,6 +6,7 @@ dist-e2e-sequencia/
 dist-e2e-nativo/
 dist-e2e-torneio/
 dist-e2e-xp-torneio/
+dist-e2e-ranking/
 build/
 *.log
 .DS_Store

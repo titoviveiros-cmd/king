@@ -1,0 +1,96 @@
+/* ══════════════════ RANKING (07/12/2026) ══════════════════
+   O cartão rola por dentro: título, abas e "Voltar" sempre à vista; a linha do próprio jogador fica fixa no
+   pé da lista. XP (progressão) em turquesa/violeta; Pontos (recordes, competitivo) em ouro. O 1º–3º em
+   ouro, prata e bronze, o 1º com coroa. */
+.ovcard.ranking{width:min(94vw,600px);text-align:left;display:flex;flex-direction:column;max-height:calc(var(--alturaUtil) - 16px);
+  padding:clamp(10px,2vh,22px) clamp(12px,2.6vw,26px);overflow:hidden;}
+.ovcard.ranking h2{text-align:center;}
+.rk-demo{margin:0 auto 6px;padding:3px 10px;border-radius:999px;background:var(--magenta);color:#fff;font-family:var(--disp);
+  font-weight:800;font-size:clamp(.6rem,1.6vh,.72rem);letter-spacing:.12em;text-align:center;}
+
+/* AS ABAS: dois grupos com rótulo, XP e Pontos */
+.rk-abas{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 10px;margin:0 0 clamp(6px,1.4vh,12px);flex:none;}
+.rk-grupo{display:inline-flex;align-items:center;border-radius:999px;overflow:hidden;flex:none;}
+.rk-grupo small{padding:0 8px;font-family:var(--disp);font-weight:800;font-size:clamp(.52rem,1.3vh,.62rem);letter-spacing:.14em;
+  text-transform:uppercase;align-self:stretch;display:grid;place-items:center;}
+.rk-grupo.xp{border:1px solid rgba(45,212,191,.5);}
+.rk-grupo.xp small{background:rgba(45,212,191,.16);color:var(--turq);}
+.rk-grupo.pontos{border:1px solid rgba(244,197,66,.5);}
+.rk-grupo.pontos small{background:rgba(244,197,66,.16);color:var(--gold);}
+.rk-aba{min-height:32px;min-width:44px;padding:2px clamp(7px,1.6vw,12px);border:0;background:transparent;color:var(--muted);cursor:pointer;
+  font-family:var(--disp);font-weight:800;font-size:clamp(.66rem,1.7vh,.8rem);white-space:nowrap;}
+.rk-grupo.xp .rk-aba.on{background:rgba(45,212,191,.22);color:#fff;}
+.rk-grupo.pontos .rk-aba.on{background:rgba(244,197,66,.2);color:var(--gold);}
+.rk-aba:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;}
+
+.rk-painel{flex:1;min-height:0;display:flex;flex-direction:column;}
+.rk-painel.pontos{overflow:hidden;}
+.rk-painel.pontos .rec-lista{flex:1;}
+.rk-corpo{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;}
+.rk-periodo{margin:0;display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-family:var(--disp);font-weight:800;
+  font-size:clamp(.62rem,1.6vh,.76rem);letter-spacing:.08em;flex:none;}
+.rk-total{color:var(--faint);}
+.rk-aviso{margin:0;color:var(--muted);font-size:clamp(.72rem,1.9vh,.9rem);line-height:1.4;}
+.rk-aviso b{color:#fff;}
+.rk-vazio{padding:clamp(10px,2.4vh,20px) 8px;text-align:center;color:#fff;font-family:var(--disp);font-weight:800;}
+.rk-nota{margin:0;color:var(--faint);font-size:clamp(.62rem,1.5vh,.74rem);}
+.rk-tentar{align-self:flex-start;min-height:36px;padding:4px 14px;border-radius:999px;border:1px solid var(--turq);background:transparent;
+  color:var(--turq);font-family:var(--disp);font-weight:800;cursor:pointer;}
+
+/* A LISTA */
+.rk-lista{list-style:none;margin:0;padding:0 2px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;min-height:0;flex:1;
+  overscroll-behavior:contain;}
+.rk-linha{flex:none;display:flex;align-items:center;gap:clamp(6px,1.4vw,10px);padding:4px 10px;border-radius:12px;
+  background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.06);min-height:clamp(34px,7vh,44px);}
+.rk-pos{flex:none;min-width:2.2em;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--disp);font-weight:800;color:var(--muted);
+  font-variant-numeric:tabular-nums;font-size:clamp(.74rem,1.9vh,.9rem);}
+.rk-coroa{display:block;line-height:0;margin:-2px 0 -1px;}
+.rk-rosto{flex:none;display:grid;place-items:center;width:clamp(26px,5.6vh,34px);height:clamp(26px,5.6vh,34px);border-radius:50%;
+  background:rgba(255,255,255,.08);font-size:clamp(.95rem,2.6vh,1.25rem);overflow:hidden;}
+.rk-rosto.sem{color:var(--faint);font-family:var(--disp);font-weight:800;}
+.rk-rosto .av-arte{width:100%;height:100%;object-fit:cover;}
+.rk-quem{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.15;}
+.rk-nome{font-family:var(--disp);font-weight:800;color:#fff;font-size:clamp(.74rem,2vh,.92rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rk-nome em{font-style:normal;color:var(--turq);}
+.rk-nivel,.rk-falta{color:var(--faint);font-size:clamp(.6rem,1.5vh,.72rem);}
+.rk-falta{color:var(--muted);white-space:normal;}
+.rk-xp{flex:none;margin-left:auto;font-family:var(--disp);font-weight:800;color:var(--turq);font-variant-numeric:tabular-nums;
+  font-size:clamp(.8rem,2.2vh,1rem);}
+.rk-xp small{font-size:.7em;color:var(--muted);}
+
+.rk-linha.ouro{border-color:rgba(244,197,66,.5);background:linear-gradient(90deg,rgba(244,197,66,.16),rgba(0,0,0,.15));}
+.rk-linha.prata{border-color:rgba(214,222,236,.4);background:linear-gradient(90deg,rgba(214,222,236,.1),rgba(0,0,0,.15));}
+.rk-linha.bronze{border-color:rgba(214,140,80,.45);background:linear-gradient(90deg,rgba(205,127,69,.12),rgba(0,0,0,.15));}
+.rk-linha.ouro .rk-pos{color:var(--gold);}
+.rk-linha.prata .rk-pos{color:#dfe5ef;}
+.rk-linha.bronze .rk-pos{color:#e09a64;}
+.rk-linha.ouro .rk-rosto{box-shadow:0 0 0 2px var(--gold);}
+.rk-linha.prata .rk-rosto{box-shadow:0 0 0 2px #cfd6e2;}
+.rk-linha.bronze .rk-rosto{box-shadow:0 0 0 2px #cd7f45;}
+.rk-linha.ouro .rk-coroa{animation:rkCoroa 2.8s ease-in-out infinite;}
+.rk-linha.minha{outline:2px solid var(--turq);outline-offset:-2px;}
+@keyframes rkCoroa{0%,100%{transform:translateY(0);}50%{transform:translateY(-1px);}}
+
+/* A LINHA FIXA DO PRÓPRIO JOGADOR */
+.rk-eu{flex:none;display:flex;align-items:center;gap:clamp(6px,1.4vw,10px);padding:6px 10px;border-radius:12px;
+  background:linear-gradient(90deg,rgba(45,212,191,.16),rgba(155,108,255,.14));border:1px solid rgba(45,212,191,.55);}
+.rk-eu .rk-pos{color:var(--turq);}
+
+/* CARREGANDO: um esqueleto discreto */
+.rk-lista.esqueleto .rk-linha{background:rgba(255,255,255,.05);animation:rkPulso 1.2s ease-in-out infinite;}
+@keyframes rkPulso{0%,100%{opacity:.55;}50%{opacity:1;}}
+
+.rk-fechar{display:block;margin:clamp(6px,1.4vh,12px) auto 0;flex:none;}
+
+/* TELA BAIXA (celular deitado): tudo um pouco mais justo */
+@media (max-height:400px){
+  .ovcard.ranking h2{font-size:1rem;margin-bottom:2px;}
+  .rk-abas{margin-bottom:4px;}
+  .rk-aba{min-height:28px;}
+  .rk-linha{min-height:30px;padding:2px 8px;}
+  .rk-fechar{margin-top:6px;padding-top:.45em;padding-bottom:.45em;}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .rk-linha.ouro .rk-coroa,.rk-lista.esqueleto .rk-linha{animation:none;}
+}

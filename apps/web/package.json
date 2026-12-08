@@ -22,7 +22,9 @@
     "build:e2e-xp-torneio": "vite build --mode e2e-xp-torneio --outDir dist-e2e-xp-torneio",
     "test:e2e:xp-torneio": "npm run build:e2e-xp-torneio && playwright test -c playwright.xp-torneio.config.ts",
     "build:e2e-torneio": "vite build --mode e2e-torneio --outDir dist-e2e-torneio",
-    "test:e2e:torneio": "npm run build:e2e-torneio && playwright test -c playwright.torneio.config.ts"
+    "test:e2e:torneio": "npm run build:e2e-torneio && playwright test -c playwright.torneio.config.ts",
+    "build:e2e-ranking": "vite build --mode e2e-ranking --outDir dist-e2e-ranking",
+    "test:e2e:ranking": "npm run build:e2e-ranking && playwright test -c playwright.ranking.config.ts"
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

@@ -57,6 +57,25 @@ export function MeusRecordes({ progresso, leitor, onFechar }: {
   leitor: LeitorDeRecordes | null;
   onFechar: () => void;
 }) {
+  return (
+    <div className="ov" onClick={onFechar}>
+      <div className="ovcard recordes" role="dialog" aria-modal="true" aria-labelledby="rec-titulo" onClick={(e) => e.stopPropagation()}>
+        <h2 id="rec-titulo"><span aria-hidden>🏆</span> Meus Recordes</h2>
+        <ConteudoDosRecordes progresso={progresso} leitor={leitor} />
+        <button className="btn gold rec-fechar" onClick={() => { sfxTap(); onFechar(); }}>Voltar</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * O CORPO de "Meus recordes" — evolução, próximo desbloqueio, Top 3 Solo/Online (com o Top 3 "neste aparelho")
+ * e últimas partidas — sem moldura. É o mesmo na tela própria (🏆) e na aba "Meus recordes" do Ranking.
+ */
+export function ConteudoDosRecordes({ progresso, leitor }: {
+  progresso: ProgressoDoJogador | null;
+  leitor: LeitorDeRecordes | null;
+}) {
   const [aba, setAba] = useState<Modalidade>("solo");
   const [solo] = useState<Recorde[]>(() => topSolo());
   const [online, setOnline] = useState<DadosOnline | null>(null);
@@ -79,9 +98,6 @@ export function MeusRecordes({ progresso, leitor, onFechar }: {
   const fracaoDoNivel = progresso && progresso.xpDoNivel > 0 ? Math.min(1, progresso.xpNoNivel / progresso.xpDoNivel) : 0;
 
   return (
-    <div className="ov" onClick={onFechar}>
-      <div className="ovcard recordes" role="dialog" aria-modal="true" aria-labelledby="rec-titulo" onClick={(e) => e.stopPropagation()}>
-        <h2 id="rec-titulo"><span aria-hidden>🏆</span> Meus Recordes</h2>
         <div className="rec-lista">
           {/* ── MINHA EVOLUÇÃO ── */}
           <section className="rec-secao rec-evolucao" aria-labelledby="rec-evo">
@@ -173,9 +189,6 @@ export function MeusRecordes({ progresso, leitor, onFechar }: {
             </section>
           )}
         </div>
-        <button className="btn gold rec-fechar" onClick={() => { sfxTap(); onFechar(); }}>Voltar</button>
-      </div>
-    </div>
   );
 }
 

@@ -41,6 +41,8 @@ import { cosmeticosConfigurados, DESBLOQUEAVEIS, liberadosNo } from "./auth/cosm
 import { NovoItemDesbloqueado, VitrineDeItens } from "./ui/Cosmeticos.js";
 import { MeusRecordes } from "./ui/Recordes.js";
 import { leitorDeRecordesConfigurado } from "./auth/recordes.js";
+import { Ranking, pedeDemoDoRanking } from "./ui/Ranking.js";
+import { leitorDeRankingConfigurado } from "./auth/ranking.js";
 
 /**
  * Dois modos, uma Mesa.
@@ -284,11 +286,12 @@ function ModoLocal({
   const [demoXp, setDemoXp] = useState(() => DemoDoXp !== null && pedeDemoDoXp());
   const [itensAbertos, setItensAbertos] = useState(false);
   const [recordesAbertos, setRecordesAbertos] = useState(false);
+  const [rankingAberto, setRankingAberto] = useState(false);
   // O progresso, OS ITENS DA COROA (Entrega B, lidos junto com ele), o XP QUE CHEGOU DEPOIS (28/11/2026) e a vitrine
   // junto com o painel da subida: nunca repetem o mesmo item, e um item só é marcado como visto quando a tela que o
   // mostra abre de verdade (ver `useCelebracoesDaHome`). Atrás de outra tela, nada aparece nem é marcado.
   const { progresso, cosmeticos, vitrinePainel } = useCelebracoesDaHome(
-    leitorDeProgressoConfigurado(), cosmeticosConfigurados(), naHome, itensAbertos || contaAberta || recordesAbertos,
+    leitorDeProgressoConfigurado(), cosmeticosConfigurados(), naHome, itensAbertos || contaAberta || recordesAbertos || rankingAberto,
   );
 
   // Lidos direto dos módulos puros: saber se há servidor configurado não exige abrir conexão
@@ -334,9 +337,15 @@ function ModoLocal({
             : undefined}
           onAbrirItens={() => setItensAbertos(true)}
           onAbrirRecordes={() => setRecordesAbertos(true)}
+          // O ranking existe onde há identidade (ou na demonstração dos builds de teste): sem conta possível, nada a mostrar.
+          onAbrirRanking={leitorDeRankingConfigurado() || pedeDemoDoRanking() ? () => setRankingAberto(true) : undefined}
           // Relido aqui: recuperar um jogo (ou a conta aparecer) redesenha só este modo.
           torneio={torneio && { ...torneio, podeContinuar: haTorneioParaContinuar() }}
         />
+        {rankingAberto && (
+          <Ranking progresso={progresso} leitor={leitorDeRankingConfigurado()} leitorDeRecordes={leitorDeRecordesConfigurado()}
+            onFechar={() => setRankingAberto(false)} />
+        )}
         {recordesAbertos && (
           <MeusRecordes progresso={progresso} leitor={leitorDeRecordesConfigurado()} onFechar={() => setRecordesAbertos(false)} />
         )}
