@@ -181,3 +181,17 @@ export function lerResumoLocal(arm: Pick<Armazenamento, "getItem"> | null = arma
   const d = lido.estado === "ok" ? lido.dados : VAZIO;
   return { progresso: progressoPelaCurva(d.xpTotal), partidas: d.partidas };
 }
+
+/**
+ * SÓ LEITURA, para o ranking LOCAL (`rankingLocal.ts`, F3 08/12/2026): o resumo e os lançamentos detalhados guardados
+ * (os mais recentes, até `LANCAMENTOS_GUARDADOS`), já validados. `null` = indisponível (sem armazenamento / versão futura).
+ */
+export function lerLancamentosLocais(
+  arm: Pick<Armazenamento, "getItem"> | null = armazenamentoDoDono(),
+): { xpTotal: number; partidas: number; lancamentos: readonly LancamentoLocal[] } | null {
+  if (!arm) return null;
+  const lido = ler(arm);
+  if (lido.estado === "futuro") return null;
+  const d = lido.estado === "ok" ? lido.dados : VAZIO;
+  return { xpTotal: d.xpTotal, partidas: d.partidas, lancamentos: d.lancamentos };
+}

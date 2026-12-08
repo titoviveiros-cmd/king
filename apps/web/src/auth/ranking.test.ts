@@ -6,7 +6,10 @@
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { criarLeitorDeRanking, lerResposta, LIMITE_DO_RANKING, rotuloDoPeriodo, type PeriodoDoRanking, type PortaDoRanking } from "./ranking.js";
+import {
+  criarLeitorDeEvolucao, criarLeitorDeRanking, lerEvolucaoDoLancamento, lerResposta, LIMITE_DO_RANKING, rotuloDoPeriodo,
+  type PeriodoDoRanking, type PortaDoRanking,
+} from "./ranking.js";
 
 const semanal = () => ({
   periodo: "semanal",
@@ -125,11 +128,119 @@ describe("o leitor real e a demonstração", () => {
   it("o leitor real só chama a RPC de leitura; nada escreve", () => {
     expect(fonte).toContain('c.rpc("ranking_xp", { periodo, limite })');
     expect(fonte).not.toMatch(/\.(insert|update|upsert|delete)\s*\(|\.from\(/);
-    expect((fonte.match(/\.rpc\(/g) ?? []).length).toBe(1);
+    // só as três RPCs de LEITURA: a v1 (reserva), a v2 e a evolução de um crédito
+    expect(fonte.match(/c\.rpc\("[a-z_0-9]+"/g)).toEqual(['c.rpc("ranking_xp"', 'c.rpc("ranking_xp_v2"', 'c.rpc("evolucao_do_lancamento"']);
   });
   it("os dados de exemplo só entram por um import() atrás de VITE_KING_DEMO_XP === \"1\" (fora do pacote de produção)", () => {
     expect(tela).toContain('const CARREGAR_DEMO = import.meta.env.VITE_KING_DEMO_XP === "1" ? () => import("./rankingDemo.js") : null;');
     expect(tela).not.toMatch(/from "\.\/rankingDemo\.js"/);
     expect(tela).not.toContain("DEMONSTRAÇÃO ·");
+  });
+});
+
+// ══ v2 (08/12/2026): evolução real, recordes por modalidade, reserva na v1 e a evolução de um crédito ══════════
+const v2 = () => ({
+  ...semanal(),
+  eu: { ...semanal().eu, evolucao: { antes: 6, agora: 4, subiu: 2 },
+    recordes: [{ modalidade: "tradicional_online", lancamentos: 3, melhor_xp: 150, xp: 340, melhor_posicao: 1 },
+      { modalidade: "torneio_individual_16", lancamentos: 1, melhor_xp: 72, xp: 72, melhor_posicao: 2 }] },
+});
+
+describe("lerResposta — os campos da v2", () => {
+  it("traduz a evolução e os recordes (snake_case → camelCase); a v1 continua aceita sem eles", () => {
+    const r = lerResposta(v2(), "semanal")!;
+    expect(r.eu!.evolucao).toEqual({ antes: 6, agora: 4, subiu: 2 });
+    expect(r.eu!.recordes).toEqual([
+      { modalidade: "tradicional_online", lancamentos: 3, melhorXp: 150, xp: 340, melhorPosicao: 1 },
+      { modalidade: "torneio_individual_16", lancamentos: 1, melhorXp: 72, xp: 72, melhorPosicao: 2 }]);
+    const v1 = lerResposta(semanal(), "semanal")!;
+    expect("evolucao" in v1.eu! || "recordes" in v1.eu!).toBe(false); // v1: AUSENTE (a tela mostra "—" e nada de recordes)
+  });
+
+  it("estreia (antes nulo) e sem base (evolução nula) são aceitos; caiu é negativo", () => {
+    expect(lerResposta({ ...v2(), eu: { ...v2().eu, evolucao: { antes: null, agora: 4, subiu: null } } }, "semanal")!.eu!.evolucao).toEqual({ antes: null, agora: 4, subiu: null });
+    expect(lerResposta({ ...v2(), eu: { ...v2().eu, evolucao: null } }, "semanal")!.eu!.evolucao).toBeNull();
+    expect(lerResposta({ ...v2(), eu: { ...v2().eu, evolucao: { antes: 2, agora: 4, subiu: -2 } } }, "semanal")!.eu!.evolucao!.subiu).toBe(-2);
+  });
+
+  it.each([
+    ["agora ≠ posição", { antes: 6, agora: 5, subiu: 1 }],
+    ["subiu que não fecha", { antes: 6, agora: 4, subiu: 3 }],
+    ["antes nulo com subiu", { antes: null, agora: 4, subiu: 1 }],
+    ["antes zero", { antes: 0, agora: 4, subiu: -4 }],
+    ["fracionado", { antes: 6.5, agora: 4, subiu: 2.5 }],
+    ["não é objeto", "subiu 2"],
+  ])("evolução estranha derruba a resposta: %s", (_, evolucao) => {
+    expect(lerResposta({ ...v2(), eu: { ...v2().eu, evolucao } }, "semanal")).toBeNull();
+  });
+  it("evolução sem posição no período derruba a resposta", () => {
+    expect(lerResposta({ ...v2(), eu: { ...v2().eu, posicao: null, faltam: null, evolucao: { antes: 1, agora: 1, subiu: 0 } } }, "semanal")).toBeNull();
+  });
+
+  it.each([
+    ["modalidade desconhecida", { modalidade: "xp_local", lancamentos: 1, melhor_xp: 10, xp: 10, melhor_posicao: 1 }],
+    ["melhor maior que a soma", { modalidade: "tradicional_online", lancamentos: 1, melhor_xp: 90, xp: 10, melhor_posicao: 1 }],
+    ["posição 5", { modalidade: "tradicional_online", lancamentos: 1, melhor_xp: 10, xp: 10, melhor_posicao: 5 }],
+    ["zero lançamentos", { modalidade: "tradicional_online", lancamentos: 0, melhor_xp: 0, xp: 0, melhor_posicao: 1 }],
+  ])("recorde estranho derruba a resposta: %s", (_, x) => {
+    expect(lerResposta({ ...v2(), eu: { ...v2().eu, recordes: [x] } }, "semanal")).toBeNull();
+  });
+  it("modalidade repetida, ou recordes que não são lista, derrubam a resposta", () => {
+    const r = v2().eu.recordes[0];
+    expect(lerResposta({ ...v2(), eu: { ...v2().eu, recordes: [r, r] } }, "semanal")).toBeNull();
+    expect(lerResposta({ ...v2(), eu: { ...v2().eu, recordes: {} } }, "semanal")).toBeNull();
+  });
+});
+
+describe("o leitor pede a v2 e só cai na v1 quando a v2 NÃO EXISTE no banco", () => {
+  const portaDupla = (v2r: () => Promise<{ data: unknown; error: unknown }>, pedidos: string[]): PortaDoRanking => ({
+    ranking: async (p) => { pedidos.push(`v1:${p}`); return { data: { ...semanal(), periodo: p }, error: null }; },
+    rankingV2: async (p) => { pedidos.push(`v2:${p}`); return await v2r(); },
+  });
+  it("v2 no ar: só a v2", async () => {
+    const pedidos: string[] = [];
+    const r = await criarLeitorDeRanking(async () => portaDupla(async () => ({ data: v2(), error: null }), pedidos)).ler("semanal");
+    expect(r.estado === "ok" && r.ranking.eu!.evolucao).toEqual({ antes: 6, agora: 4, subiu: 2 });
+    expect(pedidos).toEqual(["v2:semanal"]);
+  });
+  it.each(["PGRST202", "42883"])("v2 ausente (%s): cai na v1, sem evolução nem recordes", async (code) => {
+    const pedidos: string[] = [];
+    const r = await criarLeitorDeRanking(async () => portaDupla(async () => ({ data: null, error: { code } }), pedidos)).ler("semanal");
+    expect(r.estado).toBe("ok");
+    expect(r.estado === "ok" && r.ranking.eu!.evolucao).toBeUndefined();
+    expect(pedidos).toEqual(["v2:semanal", "v1:semanal"]);
+  });
+  it("outro erro da v2 (banco fora, permissão): 'indisponivel' e NENHUM pedido dobrado", async () => {
+    const pedidos: string[] = [];
+    const r = await criarLeitorDeRanking(async () => portaDupla(async () => ({ data: null, error: { code: "57014" } }), pedidos)).ler("semanal");
+    expect(r).toEqual({ estado: "indisponivel" });
+    expect(pedidos).toEqual(["v2:semanal"]);
+  });
+});
+
+describe("a evolução de UM crédito (tela de recompensa)", () => {
+  const ok = { semanal: { antes: 5, depois: 3 }, mensal: { antes: null, depois: 9 }, historico: { antes: 40, depois: 40 } };
+  it("aceita antes/depois; estreia com antes nulo", () => {
+    expect(lerEvolucaoDoLancamento(ok)).toEqual(ok);
+  });
+  it.each([
+    ["depois pior que antes (um crédito não derruba)", { ...ok, semanal: { antes: 3, depois: 5 } }],
+    ["sem um período", { semanal: ok.semanal, mensal: ok.mensal }],
+    ["depois nulo", { ...ok, semanal: { antes: 3, depois: null } }],
+    ["UUID", { ...ok, x: "11111111-1111-4111-8111-111111111111" }],
+    ["nulo (lançamento alheio, zero ou inexistente)", null],
+  ])("nada a mostrar: %s", (_, dado) => {
+    expect(lerEvolucaoDoLancamento(dado)).toBeNull();
+  });
+  it("o leitor: id inválido ou sem sessão não pede nada; erro vira nulo", async () => {
+    const pedidos: number[] = [];
+    const porta = (r: { data: unknown; error: unknown }) => async () => ({ evolucao: async (n: number) => { pedidos.push(n); return r; } });
+    expect(await criarLeitorDeEvolucao(porta({ data: ok, error: null })).ler(42)).toEqual(ok);
+    expect(await criarLeitorDeEvolucao(porta({ data: ok, error: null })).ler(0)).toBeNull();
+    expect(await criarLeitorDeEvolucao(porta({ data: ok, error: null })).ler(1.5)).toBeNull();
+    expect(await criarLeitorDeEvolucao(porta({ data: ok, error: null }), () => false).ler(7)).toBeNull();
+    expect(await criarLeitorDeEvolucao(porta({ data: null, error: { code: "PGRST202" } })).ler(43)).toBeNull();
+    expect(await criarLeitorDeEvolucao(async () => { throw new Error("sdk"); }).ler(44)).toBeNull();
+    expect(pedidos).toEqual([42, 43]);
   });
 });
