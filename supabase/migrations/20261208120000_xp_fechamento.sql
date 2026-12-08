@@ -27,6 +27,7 @@
 --        • mesa de um torneio já iniciado HERDA a situação da primeira mesa com XP daquele torneio (cheia ou
 --          reduzida): concluir o torneio nunca piora; e entrar em torneios novos sempre consome entradas.
 --        • nunca retroativo: nada já gravado é recalculado.
+--      E, no torneio, cada conta é creditada em UMA mesa por fase (outra mesa da mesma fase = 22023).
 --   4. PRIVILÉGIO MÍNIMO DO `king_server`: perde EXECUTE em duas funções que o servidor no ar (80ef5e6) não
 --      chama: king_private.cosmeticos_da_sala (substituída por cosmeticos_dos_assentos em 20261119) e
 --      king_private.creditar_torneio_v1 (política proporcional nunca ligada; a regra 3 a substitui). Uma
@@ -523,6 +524,14 @@ begin
   loop
     v_id := (v_item ->> 'player_id')::uuid;
     continue when v_id = any (v_excluidos);
+    -- Num torneio, cada conta senta em UMA mesa por fase. Outra mesa da mesma fase para a mesma conta = lançamento
+    -- forjado ou defeituoso: recusa tudo (com a linha travada, sem corrida).
+    if v_torneio is not null and exists (
+         select 1 from public.xp_composicao_v3 as k
+           join king_private.lancamentos_v3 as l on l.id = k.partida_id
+          where k.player_id = v_id and l.torneio_id = v_torneio and l.indice_fase = v_ifase and l.id <> v_canonico) then
+      raise exception 'a conta já foi creditada noutra mesa desta fase do torneio' using errcode = '22023';
+    end if;
     v_part   := (v_item ->> 'participou')::boolean;
     v_pos    := (v_item ->> 'posicao')::smallint;
     v_pontos := (v_item ->> 'pontos')::integer;

@@ -287,6 +287,14 @@ const TESTES = [
   } },
   { id: "F02", nome: "PRIVILÉGIOS: objetos novos fechados; king_server só com o mínimo (sem tabela; EXECUTE só nas portas que o servidor chama); o que o 80ef5e6 usa continua executável", fn: async (b) => {
     const inv = await inventarioDoServidor(b.admin);
+    const ref = await banco("modelo_antes");
+    try {
+      const antes = (await inventarioDoServidor(ref.admin)).funcoes.map((f) => f.f);
+      const depois = inv.funcoes.map((f) => f.f);
+      console.log(`      ANTES do fechamento: ${antes.length} função(ões) executáveis; saíram: ${JSON.stringify(antes.filter((f) => !depois.includes(f)))}; entraram: ${JSON.stringify(depois.filter((f) => !antes.includes(f)))}`);
+      igual(antes.filter((f) => !depois.includes(f)).sort(), ["king_private.cosmeticos_da_sala(uuid[])", "king_private.creditar_torneio_v1(uuid,text,smallint,timestamp with time zone,jsonb)"], "o que saiu");
+      igual(depois.filter((f) => !antes.includes(f)), [], "nada entrou");
+    } finally { await ref.fechar(); }
     console.log(`      king_server: esquemas ${JSON.stringify(inv.esquemas)} · relações ${JSON.stringify(inv.relacoes)} · papel ${JSON.stringify(inv.papel)}`);
     for (const f of inv.funcoes) console.log(`      EXECUTE ${f.definer ? "[definer] " : ""}${f.gatilho ? "[gatilho] " : ""}${f.f}`);
     igual(inv.relacoes, [], "nenhum privilégio de tabela/sequência");
@@ -779,6 +787,21 @@ const TESTES = [
   } },
 ];
 
+TESTES.push({ id: "F20", nome: "UMA MESA POR FASE: a mesma conta numa 2ª mesa da mesma fase do torneio é recusada (22023, nada gravado); outra conta naquela mesa e a fase seguinte passam", fn: async (b) => {
+  const [a, c] = await b.jogadores(2);
+  const s = await b.servidor();
+  const r = relogio("2026-09-20");
+  const torneio = randomUUID();
+  await mesa(s, [a], { torneio, f: 0, m: 0, modalidade: "torneio_online_32", quando: r() });
+  const antes = await total(b.admin, a);
+  await reprova(mesa(s, [c, a], { torneio, f: 0, m: 1, modalidade: "torneio_online_32", quando: r() }), "22023", "a mesma conta em outra mesa da fase inicial");
+  igual([await total(b.admin, a), await total(b.admin, c)], [antes, 0], "nada gravado (nem para a outra conta)");
+  igual((await b.admin.query("select count(*)::int n from king_private.lancamentos_v3 where torneio_id = $1", [torneio])).rows[0].n, 1, "a mesa recusada não ficou registrada");
+  igual(xpDe((await mesa(s, [c], { torneio, f: 0, m: 1, modalidade: "torneio_online_32", quando: r() })).linhas, c) > 0, true, "outra conta na mesa 1");
+  igual(xpDe((await mesa(s, [a, c], { torneio, f: 1, m: 0, modalidade: "torneio_online_32", quando: r() })).linhas, a) > 0, true, "a fase seguinte");
+  await livroIntegro(b.admin);
+} });
+
 // ══ CONTRAPROVAS: cada proteção DESLIGADA em memória; os testes indicados têm de reprovar ══
 const CONTRAPROVAS = [
   { nome: "ARREDONDAMENTO por quociente numeric (p/e arredondado) em vez da divisão inteira exata", testes: ["F01"], mutacoes: [
@@ -793,6 +816,8 @@ const CONTRAPROVAS = [
     { de: "        if v_herdada is not null then", para: "        if false then" }] },
   { nome: "sem a IDEMPOTÊNCIA do lançamento (o reenvio tenta gravar de novo)", testes: ["F03", "F04"], mutacoes: [
     { de: "  on conflict (id) do nothing;\n  if not found then\n    select l.motivo", para: "  on conflict (id) do update set registrado_em = excluded.registrado_em;\n  if not found then\n    select l.motivo" }] },
+  { nome: "sem a trava de UMA MESA POR FASE", testes: ["F20"], mutacoes: [
+    { de: "    if v_torneio is not null and exists (\n         select 1 from public.xp_composicao_v3 as k", para: "    if false and exists (\n         select 1 from public.xp_composicao_v3 as k" }] },
   { nome: "sem a SOBREPOSIÇÃO com a individual", testes: ["F13"], mutacoes: [
     { de: "where e.player_id = v_id and e.motivo = 'individual_v3' and l.id <> v_canonico", para: "where false and e.player_id = v_id and e.motivo = 'individual_v3' and l.id <> v_canonico" }] },
 ];
