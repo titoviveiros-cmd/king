@@ -17,6 +17,8 @@
 //
 // Uso (depois de `npm run build --workspace packages/engine`):
 //   node scripts/simular-xp.mjs [--partidas 4000] [--torneios 1000] [--semente 20261207] [--reamostras 2000]
+//   node scripts/simular-xp.mjs --fechamento [--dias 365]   → só a seção (i): políticas de redução diária P0/P1/P2
+//                                                             (grava docs/xp-definitivo/simulacao-fechamento.txt)
 import {
   CONFIG_XP_V3,
   MODALIDADES,
@@ -42,6 +44,7 @@ import {
   fasesDoTorneio,
 } from "../packages/engine/dist/index.js";
 import * as engine from "../packages/engine/dist/index.js";
+import { writeFileSync } from "node:fs";
 
 // ───────────────────────────── parâmetros ─────────────────────────────
 function arg(nome, padrao) {
@@ -73,7 +76,10 @@ const minPorMesa = (mod) => MIN_TORNEIO[mod] / (mod.endsWith("_32") ? 4 : 3);
 
 // ───────────────────────────── utilidades ─────────────────────────────
 const linhas = [];
-const out = (s = "") => { linhas.push(s); console.log(s); };
+// Com --fechamento, as seções (a)–(h) não são impressas: só a (i), gravada em docs/xp-definitivo/simulacao-fechamento.txt.
+const FECHAMENTO = process.argv.includes("--fechamento");
+let SILENCIO = FECHAMENTO;
+const out = (s = "") => { if (SILENCIO) return; linhas.push(s); console.log(s); };
 const quantil = (ord, q) => ord[Math.min(ord.length - 1, Math.max(0, Math.floor(q * (ord.length - 1) + 0.5)))];
 const media = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 function resumo(a) {
@@ -202,6 +208,150 @@ for (const n of [16, 32]) {
 }
 const xpDaCampanha = (c, mod, cfg) => c.mesas.reduce((s, x) => s + xpDe(mod, x.posicao, x.pontos, x.fase, cfg), 0);
 const minDaCampanha = (c, mod) => c.mesas.length * minPorMesa(mod);
+
+// ═══════════════════════ (i) FECHAMENTO: políticas de redução diária (só com --fechamento) ═══════════════════════
+// P0 = a 20261207 (só a tradicional online conta e é reduzida); P1 = cada partida E cada mesa contam 1;
+// P2 = o contrato do fechamento (20261208120000): partida = 1, torneio = 1 na 1ª mesa, as mesas herdam a 1ª.
+// Economia = CONFIG_XP_ATIVA (a oficial). XP = MEDIDO (amostras e campanhas acima); tempo = ESTIMADO (mesmo modelo).
+if (FECHAMENTO) {
+  SILENCIO = false;
+  const cfg = engine.CONFIG_XP_ATIVA;
+  const DIAS = arg("dias", 365);
+  const HORAS = [1, 2, 4, 8];
+  out(`# Simulação do FECHAMENTO do XP — políticas de redução diária`);
+  out(`semente-mestra ${SEMENTE} · partidas ${N_PARTIDAS} · torneios por formato ${N_TORNEIOS} · dias simulados por célula ${DIAS} · economia CONFIG_XP_ATIVA (110/105/100/60/55/50)`);
+  out(`XP por partida/mesa = MEDIDO (motor real, 4 × Bot Normal); tempo = ESTIMADO: tradicional online ${MIN_TRAD_ONLINE} min, individual ${MIN_TRAD_INDIVIDUAL} min,`);
+  out(`mesa de torneio = duração documentada ÷ mesas (online 32 ${f1(minPorMesa("torneio_online_32"))}, online 16 ${f1(minPorMesa("torneio_online_16"))}, individual 32 ${f1(minPorMesa("torneio_individual_32"))}, individual 16 ${f1(minPorMesa("torneio_individual_16"))} min).`);
+  out(`Regra de cada política: da 7ª entrada com XP do dia em diante, ÷ 4 (XP = trunc(total/4)).`);
+  out(`  P0 = atual (20261207): só a tradicional online conta e é reduzida; mesa e individual nunca;`);
+  out(`  P1 = cada partida e cada MESA contam 1, cada uma decide a sua redução;`);
+  out(`  P2 = contrato do fechamento: partida = 1; torneio = 1 no dia da 1ª mesa; as mesas herdam a situação da 1ª.`);
+
+  const sorteiaAmostra = (rng) => amostras[Math.floor(rng() * amostras.length)];
+  const sorteiaCamp = (n, rng) => campanhas[n][Math.floor(rng() * campanhas[n].length)];
+  const N_DE = (mod) => (mod.endsWith("_32") ? 32 : 16);
+  /** Os eventos de UM dia (independem da política: as mesmas sementes valem para P0, P1 e P2). */
+  function eventosDoDia(estr, H, rng) {
+    const T = H * 60;
+    let t = 0, torneio = 0;
+    const ev = [];
+    const partida = (mod, min) => {
+      if (t + min > T) return false;
+      const a = sorteiaAmostra(rng);
+      ev.push({ tipo: "partida", mod, xp: xpDe(mod, a.posicao, a.pontos, "inicial", cfg) });
+      t += min;
+      return true;
+    };
+    const torneioCompleto = (mod, soPrimeira = false) => {
+      const mpm = minPorMesa(mod);
+      if (t + mpm > T) return false;
+      const c = sorteiaCamp(N_DE(mod), rng);
+      const id = ++torneio;
+      for (const [i, m] of c.mesas.entries()) {
+        if (soPrimeira && i > 0) break;
+        if (t + mpm > T) break; // o dia acabou no meio: sai, fica com as mesas concluídas
+        ev.push({ tipo: "mesa", mod, torneio: id, primeira: i === 0, xp: xpDe(mod, m.posicao, m.pontos, m.fase, cfg) });
+        t += mpm;
+      }
+      return true;
+    };
+    const passos = {
+      tradicional_online: () => partida("tradicional_online", MIN_TRAD_ONLINE),
+      individual: () => partida("tradicional_individual", MIN_TRAD_INDIVIDUAL),
+      online32: () => torneioCompleto("torneio_online_32"),
+      online16: () => torneioCompleto("torneio_online_16"),
+      individual32: () => torneioCompleto("torneio_individual_32"),
+      saida32: () => torneioCompleto("torneio_online_32", true),
+      saida16: () => torneioCompleto("torneio_online_16", true),
+    };
+    const ciclo = estr.ciclo;
+    for (let k = 0; ; k++) if (!passos[ciclo[k % ciclo.length]]()) break;
+    return { ev, minutos: t };
+  }
+  /** XP do dia sob a política. */
+  function xpDoDia(ev, pol) {
+    let entradas = 0, xp = 0;
+    const situacao = new Map(); // torneio → reduzido?
+    for (const e of ev) {
+      let red = false;
+      if (pol === "P0") {
+        if (e.tipo === "partida" && e.mod === "tradicional_online") { red = entradas >= 6; entradas++; }
+      } else if (pol === "P1") {
+        red = entradas >= 6; entradas++;
+      } else {
+        if (e.tipo === "partida") { red = entradas >= 6; entradas++; }
+        else if (situacao.has(e.torneio)) red = situacao.get(e.torneio);
+        else { red = entradas >= 6; entradas++; situacao.set(e.torneio, red); }
+      }
+      xp += red ? Math.trunc(e.xp / 4) : e.xp;
+    }
+    return xp;
+  }
+  const ESTRATEGIAS = [
+    { nome: "só tradicional online", ciclo: ["tradicional_online"] },
+    { nome: "só torneio online 32 completo", ciclo: ["online32"] },
+    { nome: "só torneio online 16 completo", ciclo: ["online16"] },
+    { nome: "1ª mesa e sair, online 32 (repetido)", ciclo: ["saida32"] },
+    { nome: "1ª mesa e sair, online 16 (repetido)", ciclo: ["saida16"] },
+    { nome: "alternando (trad. online → torneio online 16 → individual → torneio individual 32)", ciclo: ["tradicional_online", "online16", "individual", "individual32"] },
+    { nome: "individual autenticado (só tradicional individual)", ciclo: ["individual"] },
+    { nome: "individual autenticado (só torneio individual 32 completo)", ciclo: ["individual32"] },
+  ];
+  const tabela = {};
+  out();
+  out(`## (i.1) XP por dia — média de ${DIAS} dias [p10–p90] · entre parênteses: XP/h · mesmas sementes nas três políticas`);
+  out(`estratégia | h/dia | P0 atual | P1 cada mesa | P2 contrato | P2 − P0`);
+  ESTRATEGIAS.forEach((estr, ei) => {
+    for (const H of HORAS) {
+      const rng = createRng(derivar(SEMENTE, 400, ei, H));
+      const dias = Array.from({ length: DIAS }, () => eventosDoDia(estr, H, rng));
+      const minutos = media(dias.map((d) => d.minutos));
+      const cel = {};
+      for (const pol of ["P0", "P1", "P2"]) cel[pol] = resumo(dias.map((d) => xpDoDia(d.ev, pol)));
+      tabela[`${ei}:${H}`] = { cel, minutos, mesas: media(dias.map((d) => d.ev.length)) };
+      const fmt = (r) => `${f0(r.media)} [${f0(r.p10)}–${f0(r.p90)}] (${f0((r.media * 60) / minutos)}/h)`;
+      out(`${estr.nome} | ${H} | ${fmt(cel.P0)} | ${fmt(cel.P1)} | ${fmt(cel.P2)} | ${cel.P2.media - cel.P0.media >= 0 ? "+" : ""}${f0(cel.P2.media - cel.P0.media)}`);
+    }
+  });
+  out(`(minutos efetivamente jogados por dia: a última partida/mesa só entra se couber nas horas; ver o código)`);
+
+  out();
+  out(`## (i.2) "1ª mesa e sair" × torneio completo sob P2 (XP/dia médio)`);
+  out(`formato | h/dia | completo | 1ª mesa e sair | completo − sair | sair rende mais?`);
+  let sairGanha = 0;
+  for (const [nome, ic, is] of [["online 32", 1, 3], ["online 16", 2, 4]]) {
+    for (const H of HORAS) {
+      const c = tabela[`${ic}:${H}`].cel.P2.media, s = tabela[`${is}:${H}`].cel.P2.media;
+      if (s > c) sairGanha++;
+      out(`${nome} | ${H} | ${f0(c)} | ${f0(s)} | ${c - s >= 0 ? "+" : ""}${f0(c - s)} | ${s > c ? "SIM" : "não"}`);
+    }
+  }
+  out(`resultado: "1ª mesa e sair" rende mais que o completo em ${sairGanha} de 8 células sob P2`);
+
+  out();
+  out(`## (i.3) hierarquia por partida/mesa EQUIVALENTE (mesma posição e mesmos pontos, −5000..5000), economia oficial`);
+  const ORDEM = ["torneio_online_32", "torneio_online_16", "tradicional_online", "torneio_individual_32", "torneio_individual_16", "tradicional_individual"];
+  let ok = 0, falha = 0, exemplo = null;
+  for (const pos of [1, 2, 3, 4]) for (let p = -5000; p <= 5000; p++) {
+    const xs = ORDEM.map((m) => xpDe(m, pos, p, "inicial", cfg));
+    if (xs.every((x, i) => i === 0 || xs[i - 1] > x)) ok++; else { falha++; exemplo ??= { pos, p, xs }; }
+  }
+  out(`fase inicial, as 6 modalidades em ordem estrita (${ORDEM.join(" > ")}): ${ok} combinações ok, ${falha} falha(s)${exemplo ? ` — ex.: ${JSON.stringify(exemplo)}` : ""}`);
+  let ok2 = 0, falha2 = 0;
+  for (const fase of ["semifinal", "final"]) for (const pos of [1, 2, 3, 4]) for (let p = -5000; p <= 5000; p++) {
+    const [o32, o16, i32, i16] = ["torneio_online_32", "torneio_online_16", "torneio_individual_32", "torneio_individual_16"].map((m) => xpDe(m, pos, p, fase, cfg));
+    if (o32 > o16 && o16 > i32 && i32 > i16) ok2++; else falha2++;
+  }
+  out(`fases semifinal e final (as que o 16 e o 32 têm em comum): online32 > online16 > individual32 > individual16 em ${ok2} combinações, ${falha2} falha(s)`);
+  out(`(por TORNEIO completo a ordem online × individual se mantém — seção (b) da simulação principal; por dia ela depende da política: tabela (i.1))`);
+
+  out();
+  out(`tempo de CPU da simulação: ${f1((Date.now() - t0) / 1000)} s (não determinístico; o resto da saída é)`);
+  const corpo = linhas.slice(linhas.indexOf("# Simulação do FECHAMENTO do XP — políticas de redução diária")).filter((l) => !l.startsWith("tempo de CPU")).join("\n") + "\n";
+  writeFileSync(new URL("../docs/xp-definitivo/simulacao-fechamento.txt", import.meta.url), corpo);
+  console.log("\n→ docs/xp-definitivo/simulacao-fechamento.txt");
+  process.exit(0);
+}
 const RESULTADOS = {
   16: ["campeão", "final 2º", "final 3º", "final 4º", "eliminado semifinal", "eliminado inicial"],
   32: ["campeão", "final 2º", "final 3º", "final 4º", "eliminado semifinal", "eliminado quartas", "eliminado inicial"],
