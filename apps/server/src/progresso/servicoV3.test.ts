@@ -164,6 +164,24 @@ describe("tradicional pela regra 3", () => {
     expect(logs.some((m) => m.includes("banco sem a regra de XP 3"))).toBe(true);
   });
 
+  it("economia do banco (KXE01/KXE02): pendente SEM retentativa, nunca regra 2; 22023 (recusa): NÃO repete e fica no disco", async () => {
+    process.env.KING_XP_REGRA = "3";
+    for (const code of ["KXE01", "KXE02", "22023"]) {
+      rmSync(dir, { recursive: true, force: true });
+      dir = mkdtempSync(join(tmpdir(), "king-v3-")); // outbox limpo: só a partida deste código
+      const banco = bancoFalso([{ code }]);
+      const s = await servico(banco);
+      s.partidaEncerrada(partida());
+      await s.ocioso();
+      expect(banco.v3, code).toHaveLength(1); // uma chamada só: sem martelar (as esperas permitiriam 3)
+      expect(banco.v2, code).toHaveLength(0);
+      expect(s.estado, code).toBe("closed"); // não é disjuntor nem credencial
+      expect(pendentesV3(), code).toHaveLength(1); // fica no disco
+    }
+    expect(logs.filter((m) => m.includes("economia de XP do banco"))).toHaveLength(2);
+    expect(logs.some((m) => m.includes("recusado pelo banco (22023)"))).toBe(true);
+  });
+
   it("SEM CRÉDITO DUPLO: o mesmo lançamento repetido pelo outbox (remoção que falhou, reboot) é reconhecido pela chave", async () => {
     process.env.KING_XP_REGRA = "3";
     const banco = bancoFalso();

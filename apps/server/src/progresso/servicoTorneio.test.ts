@@ -67,6 +67,24 @@ describe("crédito de torneio no serviço", () => {
     expect(pendente()).toBe(false);
   });
 
+  it("REGRA 3 (F1 revogou o EXECUTE de creditar_torneio_v1): nem a entrega nem o boot chamam a porta antiga; a pendência fica no disco", async () => {
+    process.env.KING_XP_REGRA = "3";
+    try {
+      const banco = bancoFalso();
+      const s = await servico(banco);
+      s.torneioEncerrado(credito());
+      await aguardar();
+      expect(banco.chamadas).toHaveLength(0);
+      expect(pendente()).toBe(true);
+      const depois = bancoFalso();
+      await new ServicoDeProgresso(new OutboxDeProgresso(dir), depois.repo, opcoes).iniciar();
+      expect(depois.chamadas).toHaveLength(0);
+      expect(pendente()).toBe(true);
+    } finally {
+      delete process.env.KING_XP_REGRA;
+    }
+  });
+
   it("diz se o crédito ficou GUARDADO: sim em disco; não quando é inválido ou a fila não grava (mas ainda tenta entregar)", async () => {
     const banco = bancoFalso();
     const s = await servico(banco);
