@@ -33,7 +33,7 @@ import {
   AVISO_DE_ABANDONO, abandonarDeVez, abandonou, abrirMesa, elegiveisDoIntervalo, emIntervalo, fecharIntervaloSeAcabou,
   marcarPronto, prazoDeVolta, restoDoIntervalo, resumoDeDuracao, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar, definirToalha,
   desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, humanosDaMesa, iniciar, inscrever, marcarAusente,
-  marcarDecisaoAutomatica, marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, participanteDe, perderMesa,
+  marcarDecisaoAutomatica, marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, novaSementeDasMesas, participanteDe, perderMesa,
   podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarJogadaHumana, registrarResultado,
   sorteioDaSemente, sorteioSeguro, temHumano, toalhaDoTorneio, totalDeFases, usarToalhaEquipada,
   type MesaOnline, type SorteioPublico, type TorneioOnline,
@@ -292,6 +292,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#t = recuperado ?? criarTorneio({
       id: randomUUID(), codigo, formato: options!.formato as "mini16" | "copa32",
       agora: Date.now(), semente: sementeDeTeste ?? randomBytes(4).readUInt32LE(),
+      // As sementes de desempate das mesas: HMAC com 256 bits do crypto, SEMPRE (também com a semente de teste).
+      sementeDasMesas: novaSementeDasMesas(),
     });
     if (sementeDeTeste !== null && !recuperado) this.#sorteio = sorteioDaSemente(sementeDeTeste);
     sementeDeTeste = null;
