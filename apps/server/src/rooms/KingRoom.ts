@@ -953,7 +953,8 @@ export class KingRoom extends Room<{
       jogadasProprias: this.#jogadasProprias[seat],
     }));
     try {
-      cfg.aoTerminar({ partidaId: this.autoridade.matchId, fatos: fatosDoEstado(m), participacao });
+      // `maosConcluidas`: do histórico do MOTOR — é com ele que a regra 3 aplica a trava das 10 mãos.
+      cfg.aoTerminar({ partidaId: this.autoridade.matchId, fatos: fatosDoEstado(m), participacao, maosConcluidas: m.history.length });
     } catch (e) {
       console.error(`[torneio] mesa ${cfg.mesaId}: o coordenador recusou o fim da partida (${(e as Error)?.name ?? "erro"})`);
     }
@@ -1364,6 +1365,8 @@ export class KingRoom extends Room<{
         pontos,
         // PENALIDADE DO REI (Entrega C): quem levou o K♥ na mão 5, do HISTÓRICO do motor — nunca do cliente.
         capturouRei: capturadorDoRei(m),
+        // REGRA 3: as mãos concluídas, do histórico do motor (a regra 2 não lê).
+        maosConcluidas: m.history.length,
       });
     } catch (e) {
       console.error(`[progresso] registrador falhou ao receber o fim da partida: ${(e as Error)?.name ?? "erro"}`);

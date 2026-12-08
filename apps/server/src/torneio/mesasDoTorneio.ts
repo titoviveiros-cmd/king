@@ -29,7 +29,7 @@ export interface ConfigDaMesaDoTorneio {
   /** A toalha do torneio (escolha do anfitrião, já conferida). Ausente ou desconhecida = a padrão. */
   toalha?: string;
   /** A partida terminou: os fatos, do motor. Chamado UMA vez, pela própria sala. */
-  aoTerminar(r: { partidaId: string; fatos: FatosDaMesa; participacao?: boolean[] }): void;
+  aoTerminar(r: { partidaId: string; fatos: FatosDaMesa; participacao?: boolean[]; maosConcluidas?: number }): void;
   /** A sala morreu sem reportar (descartada, derrubada). O coordenador decide reabrir. */
   aoPerder(): void;
   /**

@@ -32,7 +32,8 @@
     "test:ops": "npm run build:server && node --test \"scripts/ops/*.test.mjs\"",
     "test:mutacao:analytics": "node scripts/mutar-analytics.mjs --e2e",
     "test:mutacao:sequencia": "node scripts/mutar-sequencia.mjs --e2e",
-    "test:xp-torneio-sql": "npm run build --workspace apps/server && node scripts/testar-xp-torneio-sql.mjs"
+    "test:xp-torneio-sql": "npm run build --workspace apps/server && node scripts/testar-xp-torneio-sql.mjs",
+    "test:xp-regra3-sql": "npm run build:server && node scripts/testar-xp-regra3-sql.mjs"
   },
   "engines": {
     "node": ">=22"

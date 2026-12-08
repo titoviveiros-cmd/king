@@ -319,3 +319,15 @@ describe("o fim da partida chega ao progresso", () => {
     expect(PROTOCOL_VERSION).toBe(3);
   });
 });
+
+describe("REGRA 3: o fato das mãos", () => {
+  it("a sala entrega as mãos concluídas do MOTOR (10) junto com o fim — é com elas que a regra 3 trava as 10 mãos", async () => {
+    configurarTempos(TEMPOS_LONGOS);
+    const { room, clientes } = await salaCom4();
+    await jogarAteOFim(room, clientes);
+    await ate(() => recebidas.length > 0, 5_000, "entrega do fim");
+    expect(recebidas).toHaveLength(1);
+    expect(recebidas[0].maosConcluidas).toBe(10);
+    expect(recebidas[0].maosConcluidas).toBe(room.autoridadeDaPartida().estadoAutoritativo()!.history.length);
+  }, 120_000);
+});
