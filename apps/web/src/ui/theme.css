@@ -3005,3 +3005,11 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .av-previa-fechar{margin-left:auto;flex:none;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:999px;
   padding:6px 12px;min-height:32px;cursor:pointer;}
 .av-previa-fechar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+
+/* NESTE APARELHO (regra 3, 07/12/2026): o XP local das partidas individuais, SEPARADO do nível da conta. */
+.it-sub-titulo{margin:0;flex-basis:100%;text-align:center;font-family:var(--disp);font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+  font-size:clamp(.58rem,1.5vh,.72rem);color:var(--muted);}
+.it-local{flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;margin:clamp(4px,1vh,8px) auto;padding:clamp(4px,1vh,8px) 12px;
+  border-radius:12px;border:1px dashed rgba(180,150,255,.35);background:rgba(155,108,255,.07);max-width:min(100%,460px);}
+.it-local-linha{display:flex;align-items:center;gap:10px;}
+.it-local-nota{margin:0;text-align:center;color:var(--faint);font-size:clamp(.58rem,1.5vh,.72rem);}

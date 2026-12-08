@@ -133,7 +133,7 @@ describe("o XP AINDA NÃO CONFIRMADO: estado pendente, sem número nenhum", () =
   });
 
   it("buscando e não confirmado dizem o estado — e NENHUM dígito (nem bruto, nem penalidade, nem redução, nem líquido)", () => {
-    for (const [fase, texto] of [["buscando", "Confirmando o XP…"], ["nao-confirmado", "XP em confirmação · aparece na Home"]] as const) {
+    for (const [fase, texto] of [["buscando", "Confirmando o XP…"], ["nao-confirmado", "XP a confirmar · aparece na Home"]] as const) {
       const html = renderToStaticMarkup(<XpPendente fase={fase} />);
       const r = parse(html);
       expect(r.querySelector(".fimxp-espera")!.text).toBe(texto);

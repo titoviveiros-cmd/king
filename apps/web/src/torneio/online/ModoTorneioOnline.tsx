@@ -32,6 +32,8 @@ import { leitorDeProgressoConfigurado } from "../../auth/progresso.js";
 import { SubidaDeNivel, XpConquistado } from "../../ui/CelebracaoDoXp.js";
 import type { CelebracaoDoXp } from "../../game/useCelebracaoDoXp.js";
 import { usePendenciaDoTorneio, useXpNoPodio } from "./useXpDoTorneio.js";
+import { useXpDasMesas } from "./useXpDasMesas.js";
+import { RecompensaDaPartidaTela, RecompensaPendente } from "../../ui/RecompensaDaPartida.js";
 
 /** A festa da conquista só na PRIMEIRA vez que a pessoa vê o fim DESTE torneio (recarregar não repete). */
 function primeiraVezNoFim(codigo: string): boolean {
@@ -59,9 +61,7 @@ export const MIN_HUMANOS_DO_TORNEIO = import.meta.env.VITE_KING_TORNEIO_UM_HUMAN
 export const PARAMETRO_DO_TORNEIO = "torneio";
 export const linkDoTorneio = (codigo: string) => `${ORIGEM_DO_CONVITE}/?${PARAMETRO_DO_TORNEIO}=${codigo}`;
 
-export default function ModoTorneioOnline({
-  nick, avatar: avatarDeEntrada, codigoInicial, retomar, onSair, onOpenAudio, aoMudarAvatar,
-}: {
+type PropriedadesDoTorneioOnline = {
   /** O avatar confirmado pelo servidor no lobby; `null` quando o torneio começa (o próximo pede de novo). */
   aoMudarAvatar?: (avatar: Avatar | null) => void;
   nick: string;
@@ -72,8 +72,34 @@ export default function ModoTorneioOnline({
   retomar?: string;
   onSair: () => void;
   onOpenAudio: () => void;
-}) {
+};
+
+/**
+ * O torneio online + a SEQUÊNCIA DE RECOMPENSA de cada mesa concluída (regra 3). A recompensa é uma camada por
+ * cima, local e só visual: não participa de nenhuma decisão do torneio, e some sozinha ao tocar em "Pular"/"Fechar".
+ */
+export default function ModoTorneioOnline(props: PropriedadesDoTorneioOnline) {
   const t = useTorneioOnline();
+  const recompensa = useXpDasMesas(t.voce?.torneioId, t.voce?.participanteId, t.estado, leitorDeProgressoConfigurado());
+  const a = recompensa.atual;
+  return (
+    <>
+      <TorneioOnlineTela {...props} t={t} />
+      {a?.tipo === "confirmada" && (
+        <RecompensaDaPartidaTela r={a.r} rotuloContinuar={a.avanca ? "Próxima fase" : "Continuar"}
+          onContinuar={recompensa.fechar} onFechar={recompensa.fechar} />
+      )}
+      {a?.tipo === "pendente" && (
+        <RecompensaPendente c={a.c} rotuloContinuar={a.avanca ? "Próxima fase" : "Continuar"}
+          onContinuar={recompensa.fechar} onFechar={recompensa.fechar} />
+      )}
+    </>
+  );
+}
+
+function TorneioOnlineTela({
+  nick, avatar: avatarDeEntrada, codigoInicial, retomar, onSair, onOpenAudio, aoMudarAvatar, t,
+}: PropriedadesDoTorneioOnline & { t: TorneioOnline }) {
   // UMA ESCOLHA POR FLUXO (30/11/2026): vale o avatar da Home até a pessoa trocar no lobby e o servidor
   // confirmar. É com ele que se cria, entra ou volta. Durante o torneio, o servidor guarda o de cada um.
   const [avatar, setAvatar] = useState<Avatar>(avatarDeEntrada);

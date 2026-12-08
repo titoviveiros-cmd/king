@@ -110,6 +110,28 @@ export function resultadoDoTorneio(xp: XpDaPartida | null, torneioId: string | u
   return { ...base, nivelAntes: antes, nivelDepois: p.nivel, xpNoNivelAntes: antes === p.nivel ? p.xpNoNivel - ganho : null, atribuicao: "partida" };
 }
 
+/**
+ * Teto de sanidade do crédito de UMA partida/mesa da regra 3. O motor pode pagar mais que os 150 da regra 2
+ * (ex.: 1º com +650 pontos numa mesa de final), e pode subir vários níveis: nada de teto da regra antiga.
+ */
+export const XP_MAXIMO_DA_REGRA_3 = 2_000;
+
+/**
+ * O resultado de um crédito da REGRA 3 (partida tradicional online ou mesa de torneio online), pelo lançamento
+ * oficial. `referencia` é a chave da celebração (`partida:<id>` ou `mesa:<torneio>:<fase>:<mesa>`). A subida de nível
+ * só é atribuída a ESTE crédito com a ordem oficial confirmada (mesma regra do torneio v1); senão, ganho exato + nível
+ * da conta agora (`atribuicao: "conta"`). `null` = nada a celebrar com segurança.
+ */
+export function resultadoDoCreditoV3(xp: XpDaPartida | null, referencia: string): ResultadoDoXp | null {
+  const p = xp?.progresso;
+  const ganho = xp?.credito.xpDelta ?? 0;
+  if (!xp || !p || !referencia || !p.playerId || ganho <= 0 || ganho > XP_MAXIMO_DA_REGRA_3 || !coerente(p)) return null;
+  const base = { referencia, conta: p.playerId, xpGanho: ganho, xpNoNivel: p.xpNoNivel, xpDoNivel: p.xpDoNivel, xpTotal: p.xpTotal };
+  const antes = xp.ultimoLancamento === true ? nivelAntesDoGanho(p, ganho) : null;
+  if (antes === null) return { ...base, nivelAntes: p.nivel, nivelDepois: p.nivel, xpNoNivelAntes: null, atribuicao: "conta" };
+  return { ...base, nivelAntes: antes, nivelDepois: p.nivel, xpNoNivelAntes: antes === p.nivel ? p.xpNoNivel - ganho : null, atribuicao: "partida" };
+}
+
 const coerente = (p: ProgressoDoJogador): boolean =>
   p.nivel >= 1 && p.xpDoNivel > 0 && p.xpNoNivel >= 0 && p.xpNoNivel < p.xpDoNivel && p.xpTotal >= p.xpNoNivel;
 

@@ -11,6 +11,7 @@ import { useCallback, useRef } from "react";
 import { armazenamentoDoDono, type Armazenamento } from "./donoDosSaves.js";
 import { registrarSolo } from "../auth/recordes.js";
 import { apagarPartida, gravarPartida, lerPartida, type PartidaIndividual } from "./partidaIndividual.js";
+import { registrarFimIndividual } from "./xpLocalDasPartidas.js";
 import { useKingGame } from "./useKingGame.js";
 
 /**
@@ -34,7 +35,13 @@ export function usePartidaIndividual() {
     // Conta ainda desconhecida no começo (app recém-atualizado): tenta de novo quando ela aparecer. Sem
     // `substituir`, um jogo que a conta já tenha salvo nunca é trocado por este.
     const l = ligada.current;
-    p.aoMudar = () => { l.arm ??= armazenamentoDoDono(); gravarPartida(p, {}, l.arm); };
+    p.aoMudar = () => {
+      l.arm ??= armazenamentoDoDono();
+      gravarPartida(p, {}, l.arm);
+      // XP LOCAL (regra 3): no instante em que as 10 mãos terminam, idempotente pelo id da partida. Menos de 10
+      // mãos (ou "Encerrar" antes do fim) nunca chega aqui com a partida terminada: 0 XP, nada gravado.
+      if (p.finished()) registrarFimIndividual(p, l.arm);
+    };
     if (nova) guardarRecordeDoResultadoNaoVisto(arm);
     gravarPartida(p, { substituir: nova }, arm);
   }, []);

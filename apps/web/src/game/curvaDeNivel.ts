@@ -27,3 +27,18 @@ export function nivelAntesDoGanho(
   while (nivel > 1 && xpParaNivel(nivel) > p.xpTotal - ganho) nivel -= 1;
   return nivel;
 }
+
+/**
+ * O PROGRESSO PELA CURVA (regra 3, 07/12/2026) — para o XP LOCAL, que não tem banco. É a MESMA curva da conta
+ * (`xpParaNivel`): o nível deste aparelho e o da conta andam na mesma régua, mas são contas separadas.
+ * Nunca é usada para a conta: o nível da conta vem sempre do banco.
+ */
+export interface ProgressoPelaCurva { xpTotal: number; nivel: number; xpNoNivel: number; xpDoNivel: number }
+
+export function progressoPelaCurva(xpTotal: number): ProgressoPelaCurva {
+  const xp = Number.isFinite(xpTotal) ? Math.max(0, Math.min(Math.floor(xpTotal), 1_000_000_000)) : 0;
+  let nivel = Math.max(1, Math.floor((-1 + Math.sqrt(1 + 4 * (xp / 25 + 2))) / 2));
+  while (nivel > 1 && xpParaNivel(nivel) > xp) nivel -= 1;
+  while (xpParaNivel(nivel + 1) <= xp) nivel += 1;
+  return { xpTotal: xp, nivel, xpNoNivel: xp - xpParaNivel(nivel), xpDoNivel: xpParaNivel(nivel + 1) - xpParaNivel(nivel) };
+}

@@ -103,7 +103,7 @@ describe("grafia oficial \"mini-torneio\" em todo texto visível do app", () => 
       }
     }
     expect(achados, "use mini-torneio / Mini-torneio / MINI-TORNEIO / mini-torneios").toEqual([]);
-  });
+  }, 30_000); // varre toda a árvore: sob a suíte paralela passa de 5 s
 
   it("nem index.html, páginas públicas, manifest e recursos do Android", () => {
     const crus = [

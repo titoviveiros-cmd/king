@@ -220,3 +220,45 @@ export function sfxSocial(): void {
   audio.tone({ freq: 880.0, dur: 0.07, gain: 0.032, wave: "sine", delay: 0.055, space: 0.24 });
   audio.vibrate(10);
 }
+
+// ───────────── A SEQUÊNCIA DE RECOMPENSA DO XP (regra 3, 07/12/2026) ─────────────
+// Som e vibração PRÓPRIOS desta celebração. Os sons passam pelo motor de áudio (que já respeita a preferência de
+// efeitos e o volume). A vibração, que nos sons antigos NÃO respeita `prefers-reduced-motion`, aqui respeita as
+// duas coisas: a preferência de vibração do app (no `audio.vibrate`) E o movimento reduzido do sistema. Os sons
+// antigos continuam como estavam (a correção vale só para esta celebração).
+
+/** O sistema pede movimento reduzido? */
+export function movimentoReduzidoNoSistema(): boolean {
+  try { return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false; } catch { return false; }
+}
+
+/** Vibração MODERADA da celebração: some com movimento reduzido; a preferência do app vale dentro do motor. */
+export function vibrarNaCelebracao(padrao: number | number[]): void {
+  if (movimentoReduzidoNoSistema()) return;
+  audio.vibrate(padrao);
+}
+
+/** O contador do XP subindo: tique curto e agudo em degraus (sem vibração). */
+export function sfxXpContagem(step: number): void {
+  audio.tone({ freq: 620 + (step % 8) * 48, dur: 0.04, gain: 0.03, wave: "sine", space: 0.3 });
+}
+
+/** O total do XP fecha: duas notas douradas, sobe e assenta. */
+export function sfxXpFechou(): void {
+  audio.tone({ freq: CROWN[1], dur: 0.22, gain: 0.07, wave: "triangle", cutoff: 3200, space: 0.45 });
+  audio.tone({ freq: CROWN[3], dur: 0.5, gain: 0.07, wave: "triangle", cutoff: 3200, delay: 0.12, space: 0.5 });
+  vibrarNaCelebracao(14);
+}
+
+/** Subiu de nível: o motivo da coroa inteiro, grave embaixo — o `sfxCrownLand`, mas com vibração que respeita o sistema. */
+export function sfxXpSubiuDeNivel(): void {
+  audio.duck(0.14, 2.2);
+  CROWN.forEach((f, i) => audio.tone({ freq: f, dur: 0.55, gain: 0.08, wave: "triangle", cutoff: 3000, delay: i * 0.11, space: 0.6 }));
+  audio.tone({ freq: 110, dur: 1.1, gain: 0.12, wave: "sine", cutoff: 400, attack: 0.008, sustain: 0.35, space: 0.5 });
+  vibrarNaCelebracao([40, 50, 90]);
+}
+
+/** Toque nos botões da sequência (sem a vibração do `sfxTap`). */
+export function sfxXpToque(): void {
+  audio.tone({ freq: 460, to: 620, dur: 0.075, gain: 0.1, wave: "triangle", cutoff: 3000, space: 0.1 });
+}

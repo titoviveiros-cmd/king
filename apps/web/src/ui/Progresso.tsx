@@ -166,8 +166,8 @@ export function XpDetalhes({ xp, matchId }: { xp: XpDaPartida; matchId?: string 
  */
 export function XpPendente({ fase }: { fase: FaseDoXp }) {
   if (fase !== "buscando" && fase !== "nao-confirmado") return null;
-  const texto = fase === "buscando" ? "Confirmando o XP…" : "XP em confirmação · aparece na Home";
-  const rotulo = fase === "buscando" ? "Confirmando o XP desta partida" : "O XP desta partida ainda está em confirmação; ele aparece na Home";
+  const texto = fase === "buscando" ? "Confirmando o XP…" : "XP a confirmar · aparece na Home";
+  const rotulo = fase === "buscando" ? "Confirmando o XP desta partida" : "O XP desta partida ainda está a confirmar; ele aparece na Home";
   return (
     <div className="fimxp fimxp-pendente" role="status" aria-label={rotulo}>
       <span className="fimxp-espera">{texto}</span>

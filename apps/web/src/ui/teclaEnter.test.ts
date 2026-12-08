@@ -26,6 +26,7 @@ describe("os botões que o Enter pode acionar", () => {
       "ui/CelebracaoDoXp.tsx": 1,
       "ui/MesaOnline.tsx": 1, // pronto para a próxima mão
       "ui/Placar.tsx": 1, // próxima mão
+      "ui/RecompensaDaPartida.tsx": 2, // Continuar / Jogar de novo / Próxima fase da sequência de recompensa (nunca sai nem apaga)
       "ui/Sala.tsx": 1, // pronto
     });
   });

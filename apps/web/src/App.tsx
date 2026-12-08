@@ -39,6 +39,7 @@ const pedeDemoDoXp = (): boolean => {
 };
 import { cosmeticosConfigurados, DESBLOQUEAVEIS, liberadosNo } from "./auth/cosmeticos.js";
 import { NovoItemDesbloqueado, VitrineDeItens } from "./ui/Cosmeticos.js";
+import { lerResumoLocal } from "./game/xpLocal.js";
 import { MeusRecordes } from "./ui/Recordes.js";
 import { leitorDeRecordesConfigurado } from "./auth/recordes.js";
 
@@ -344,6 +345,7 @@ function ModoLocal({
           <VitrineDeItens
             progresso={progresso}
             comSessao={haSessaoGuardada()}
+            local={lerResumoLocal()}
             equipados={cosmeticos.equipados}
             ocupado={cosmeticos.ocupado}
             aviso={cosmeticos.aviso}

@@ -317,7 +317,7 @@ test.describe("o placar final cabe na tela", () => {
     await page.locator(".fimdados .fimxp").evaluate((el, html) => { el.outerHTML = html; }, pendente);
     await page.waitForFunction(() =>
       document.querySelector(".fimxp-pendente")!.getAnimations({ subtree: true }).every((a) => a.playState === "finished"));
-    await expect(page.locator(".fimdados .fimxp-espera")).toHaveText("XP em confirmação · aparece na Home");
+    await expect(page.locator(".fimdados .fimxp-espera")).toHaveText("XP a confirmar · aparece na Home");
     await cabeInteira(page, vp, "XP pendente");
     const espera = await boxOf(page.locator(".fimxp-espera"), ".fimxp-espera");
     expect(insideViewport(espera as Box, vp, SUBPIXEL), `.fimxp-espera fora da tela: ${JSON.stringify(espera)}`).toBe(true);

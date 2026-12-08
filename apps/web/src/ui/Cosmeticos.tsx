@@ -10,6 +10,7 @@ import { RostoDoAvatar } from "./RostoDoAvatar.js";
 import { useEffect, useRef, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
+import type { ResumoLocal } from "../game/xpLocal.js";
 import { Barra } from "./Progresso.js";
 import { Crown } from "./Crown.js";
 import { classeDaMoldura } from "./Insignia.js";
@@ -143,6 +144,7 @@ function ResumoDoNivel({ p }: { p: ProgressoDoJogador }) {
   const liberados = liberadosNo(p.nivel).length;
   return (
     <div className="it-resumo">
+      <h3 className="it-sub-titulo it-conta-titulo">Nível da conta</h3>
       <div className="it-nivel" role="group"
         aria-label={`Nível ${p.nivel}. ${p.xpTotal} XP acumulados. ${p.xpNoNivel} de ${p.xpDoNivel} XP neste nível; faltam ${falta} para o nível ${p.nivel + 1}`}>
         <span className="pg-nivel"><small>Nível</small><b>{p.nivel}</b></span>
@@ -165,7 +167,33 @@ function ResumoDoNivel({ p }: { p: ProgressoDoJogador }) {
   );
 }
 
-export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso, onEquipar, onFechar }: {
+/**
+ * "NESTE APARELHO" (regra 3): o XP LOCAL das partidas individuais, SEPARADO do nível da conta. Mesma curva, outra
+ * conta: não vai para o servidor nem para o ranking e NÃO libera nenhum item (os itens seguem o nível da conta).
+ */
+export function BlocoNesteAparelho({ local }: { local: ResumoLocal }) {
+  const p = local.progresso;
+  const falta = Math.max(0, p.xpDoNivel - p.xpNoNivel);
+  return (
+    <div className="it-local" data-testid="it-local" role="group"
+      aria-label={`Progresso neste aparelho: nível ${p.nivel}, ${p.xpTotal} XP somados nas partidas individuais; faltam ${falta} XP para o nível ${p.nivel + 1}. Não vale para a conta.`}>
+      <h3 className="it-sub-titulo">Neste aparelho</h3>
+      <span className="it-local-linha">
+        <span className="pg-nivel"><small>Nível</small><b>{p.nivel}</b></span>
+        <span className="it-xp">
+          <span className="it-xp-linha"><b>{p.xpNoNivel} / {p.xpDoNivel} XP</b><span className="it-total">{p.xpTotal} XP · {local.partidas} {local.partidas === 1 ? "partida" : "partidas"}</span></span>
+          <span className="pg-barra" aria-hidden><i style={{ width: `${p.xpDoNivel > 0 ? Math.round((p.xpNoNivel / p.xpDoNivel) * 100) : 0}%` }} /></span>
+          <span className="it-falta">Faltam {falta} XP para o nível {p.nivel + 1} neste aparelho</span>
+        </span>
+      </span>
+      <p className="it-local-nota">Vem das partidas e mini-torneios contra bots. Não vai para a conta nem para o ranking, e não libera itens.</p>
+    </div>
+  );
+}
+
+export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso, onEquipar, onFechar, local = null }: {
+  /** O XP local (só neste aparelho), ou null (indisponível): o bloco "Neste aparelho" some. */
+  local?: ResumoLocal | null;
   /** O progresso LIDO do banco, ou `null`: o catálogo aparece igual, sem nível inventado. */
   progresso: ProgressoDoJogador | null;
   /** Há sessão neste aparelho? Só escolhe a explicação de por que não há progresso. */
@@ -187,6 +215,7 @@ export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso
         {progresso
           ? <ResumoDoNivel p={progresso} />
           : <p className="it-explica" role="status">{!comSessao ? SEM_SESSAO : demorou ? SEM_PROGRESSO : LENDO}</p>}
+        {local && <BlocoNesteAparelho local={local} />}
         {progresso && !equipados && demorou && <p className="it-explica" role="status">{SEM_ESCOLHAS}</p>}
         <div className="it-lista">
           {CATEGORIAS.map((cat) => (

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { marcarCelebrados } from "../auth/cosmeticos.js";
 import type { ProgressoDoJogador, LeitorDeProgresso } from "../auth/progresso.js";
 import {
-  desbloqueiosDaSubida, liberarCelebracao, partidasPendentes, reservarCelebracaoComTrava, resultadoDaPartida, resultadoDoTorneio, subiuDeNivel,
+  desbloqueiosDaSubida, liberarCelebracao, partidasPendentes, reservarCelebracaoComTrava, resultadoDaPartida, resultadoDoCreditoV3, resultadoDoTorneio, subiuDeNivel,
   torneiosPendentes, type FilaDePendentes, type ResultadoDoXp,
 } from "./celebracaoDoXp.js";
 import { buscarXpDaPartida, creditoResolvido, leitorComoDePartida, type FaseDoXp, type XpDaPartida } from "./xpDaPartida.js";
@@ -29,9 +29,13 @@ function marcarItensDaSubida(r: ResultadoDoXp): void {
   if (itens.length) marcarCelebrados(r.conta, itens.map((i) => i.id));
 }
 
-export function useCelebracaoDoXp(xp: XpDaPartida | null, matchId: string | undefined, fase: FaseDoXp): CelebracaoDoXp {
-  const resultado = useMemo(() => resultadoDaPartida(xp, matchId), [xp, matchId]);
-  return useCelebracaoDoResultado(resultado, matchId, fase, partidasPendentes, creditoResolvido(xp));
+export function useCelebracaoDoXp(xp: XpDaPartida | null, matchId: string | undefined, fase: FaseDoXp, painelPodeAbrir = true): CelebracaoDoXp {
+  // REGRA 3: crédito com composição nova usa o resultado da regra 3 (sem o teto de 150 nem o "uma subida só" da regra 2).
+  const resultado = useMemo(
+    () => (xp?.credito.composicaoV3 && matchId ? resultadoDoCreditoV3(xp, `partida:${matchId.toLowerCase()}`) : resultadoDaPartida(xp, matchId)),
+    [xp, matchId],
+  );
+  return useCelebracaoDoResultado(resultado, matchId, fase, partidasPendentes, creditoResolvido(xp), painelPodeAbrir);
 }
 
 /**
