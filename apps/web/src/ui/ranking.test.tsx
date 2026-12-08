@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parse } from "node-html-parser";
-import { ConteudoDoPeriodo, Ranking } from "./Ranking.js";
+import { ConteudoDoPeriodo, Ranking, SeuNomeNoRanking } from "./Ranking.js";
+import { criarGravadorDoPerfil } from "../auth/perfilDoRanking.js";
 import { lerResposta, type LeituraDoRanking, type Ranking as DadosDoRanking } from "../auth/ranking.js";
 import { respostaDeDemonstracao } from "./rankingDemo.js";
 
@@ -104,6 +105,25 @@ describe("a moldura", () => {
     expect(r.querySelector("[role=tabpanel]")!.classList.contains("pontos")).toBe(true);
     expect(r.querySelector(".rec-lista .rec-recordes")).not.toBeNull();
     expect(r.querySelector(".rec-recordes .rec-vazio")!.text).toContain("Nenhum recorde solo ainda");
+  });
+});
+
+describe("'Seu nome no ranking' (opt-in)", () => {
+  const gravador = criarGravadorDoPerfil(async () => null);
+  const eu = (nome: string | null) => ({ posicao: 2, nome, avatar: null, nivel: 3, xp: 90, faltam: 5, noTopo: true });
+  const ver = (nome: string | null) => parse(renderToStaticMarkup(
+    <SeuNomeNoRanking eu={eu(nome)} nivel={3} playerId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" gravador={gravador} onSalvo={noop} />));
+
+  it("FECHADO por padrão: só o convite; nada de campo, nada gravado sem abrir e salvar", () => {
+    const r = ver(null);
+    expect(r.querySelector("[data-testid=rk-meu-nome-abrir]")!.text).toContain("Mostrar seu nome no ranking");
+    expect(r.querySelector("input")).toBeNull();
+    expect(ver("Ana").querySelector("[data-testid=rk-meu-nome-abrir]")!.text).toContain("Editar seu nome no ranking");
+  });
+
+  it("sem gravador (publicação sem identidade) ou sem leitura do banco: a moldura não mostra o convite", () => {
+    const r = parse(renderToStaticMarkup(<Ranking progresso={null} leitor={null} leitorDeRecordes={null} onFechar={noop} gravadorDoPerfil={gravador} />));
+    expect(r.querySelector("[data-testid=rk-meu-nome-abrir]")).toBeNull();
   });
 });
 

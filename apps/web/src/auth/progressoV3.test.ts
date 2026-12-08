@@ -25,7 +25,7 @@ describe("creditoDaPartida + composição da regra 3", () => {
     const l = criarLeitorDeProgresso(porta({ composicaoV3DaPartida: () => ok(comp(PARTIDA, { modalidade: "tradicional_online", fase: "inicial", base: 100, bonus_classificacao: 50, bonus_desempenho: 78, bonus_fase: 0, total: 228 })) }));
     const c = await l.creditoDaPartida(PARTIDA);
     expect(c?.xpDelta).toBe(228);
-    expect(c?.composicaoV3).toMatchObject({ modalidade: "tradicional_online", base: 100, bonusDesempenho: 78, reducaoDiaria: 0, total: 228 });
+    expect(c?.composicaoV3).toMatchObject({ modalidade: "tradicional_online", base: 100, bonusDesempenho: 78, reducaoDiaria: 0, bruto: 228, total: 228 });
   });
   it("sem a tabela (migração não aplicada), erro ou composição que não fecha: o crédito sai SEM composição, nunca derruba", async () => {
     for (const p of [

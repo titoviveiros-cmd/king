@@ -20,7 +20,7 @@ function linha(modalidade: Modalidade, fase: ReturnType<typeof fasesDaModalidade
   const c = calcularXp({ modalidade, maosConcluidas: 10, posicao, pontos, fase }, CONFIG_XP_ATIVA);
   return {
     credito: c.total - reducao,
-    l: { partida_id: "x", modalidade, fase, posicao, pontos, base: c.base, bonus_classificacao: c.bonusClassificacao, bonus_desempenho: c.bonusDesempenho, bonus_fase: c.bonusFase, reducao_diaria: reducao, total: c.total, regra: 3 },
+    l: { partida_id: "x", modalidade, fase, posicao, pontos, base: c.base, bonus_classificacao: c.bonusClassificacao, bonus_desempenho: c.bonusDesempenho, bonus_fase: c.bonusFase, reducao_diaria: reducao, total: c.total - reducao, regra: 3 }, // o banco grava o CREDITADO em `total`
   };
 }
 
@@ -53,11 +53,26 @@ describe("a decomposição fecha com o motor — 6 modalidades × fases × 4 pos
     expect(comSinal(v3.bonusDesempenho)).toMatch(/^−\d+$/);
   });
 
-  it("a redução diária entra: bruto − redução = crédito; `total` pode ser o bruto OU o crédito (as duas leituras do contrato)", () => {
+  it("a redução diária entra: bruto − redução = crédito = `total` (a coluna do banco é o CREDITADO, não o bruto)", () => {
     const { l, credito } = linha("tradicional_online", "inicial", 1, 300, 60);
-    expect(lerComposicaoV3(l, credito)!.reducaoDiaria).toBe(60);
-    expect(lerComposicaoV3({ ...l, total: credito }, credito)).not.toBeNull();
+    const v3 = lerComposicaoV3(l, credito)!;
+    expect(v3.reducaoDiaria).toBe(60);
+    expect(v3.total).toBe(credito);
+    expect(v3.bruto).toBe(credito + 60);
+    expect(v3.base + v3.bonusClassificacao + v3.bonusDesempenho + v3.bonusFase - v3.reducaoDiaria).toBe(v3.total);
+    expect(lerComposicaoV3({ ...l, total: credito + 60 }, credito)).toBeNull(); // `total` bruto com redução: não fecha com o ledger
     expect(lerComposicaoV3({ ...l, total: credito + 7 }, credito)).toBeNull();
+  });
+
+  it("a tela de recompensa mostra a decomposição que FECHA com o ledger (base + bônus − redução = creditado)", () => {
+    const { l, credito } = linha("tradicional_online", "inicial", 2, 120, 41);
+    const xp: XpDaPartida = { credito: { xpDelta: credito, posicao: 2, lancamento: 10, composicaoV3: lerComposicaoV3(l, credito)! }, progresso: prog(5_000), ultimoLancamento: true };
+    const r = recompensaDaConta(xp, "partida:x")!;
+    const c = r.composicao;
+    expect(c.total).toBe(credito);
+    expect(c.bruto - c.reducaoDiaria).toBe(c.total);
+    expect(c.base + c.bonusClassificacao + c.bonusDesempenho + c.bonusFase).toBe(c.bruto);
+    expect(r.nivel.xpGanho).toBe(credito);
   });
 
   it("composição adulterada ou incoerente é recusada (a tela não inventa conta)", () => {

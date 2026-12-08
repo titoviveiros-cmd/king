@@ -62,7 +62,10 @@ export interface CreditoDaPartida {
   composicaoV3?: ComposicaoV3;
 }
 
-/** A composição da regra 3, parcela a parcela. `total` é o bruto (base + bônus); o crédito é `total − reducaoDiaria`. */
+/**
+ * A composição da regra 3, parcela a parcela, como o banco a grava (`xp_composicao_v3`, conferido em 08/12/2026):
+ * `base + bônus = bruto` e `bruto − reducaoDiaria = total = xp_delta` do ledger (o valor CREDITADO).
+ */
 export interface ComposicaoV3 {
   modalidade: Modalidade;
   fase: Fase;
@@ -74,6 +77,9 @@ export interface ComposicaoV3 {
   bonusDesempenho: number;
   bonusFase: number;
   reducaoDiaria: number;
+  /** Base + bônus, ANTES da redução diária (o total do motor). */
+  bruto: number;
+  /** O CREDITADO: `bruto − reducaoDiaria`, igual ao `xp_delta` do lançamento (a coluna `total` do banco). */
   total: number;
 }
 
@@ -184,8 +190,9 @@ export function lerComposicao(d: LinhaDaComposicao | null | undefined, xpDelta: 
 
 /**
  * A composição da regra 3 só passa se for INTEIRA e coerente com o crédito: inteiros, modalidade/fase/posição
- * que existem, bruto = base + bônus (o desempenho pode ser negativo), `bruto − redução = crédito` e `total`
- * igual ao bruto ou ao crédito (as duas leituras do contrato). Qualquer outra coisa = "não sei": a tela não inventa.
+ * que existem, bruto = base + bônus (o desempenho pode ser negativo), `bruto − redução = crédito` e `total` igual
+ * ao CRÉDITO — é o que o banco grava (CHECK `xp_composicao_v3_soma`: total = base + bônus − redução = xp_delta). Um
+ * `total` bruto com redução não fecha com o ledger e é recusado. Qualquer outra coisa = "não sei": a tela não inventa.
  */
 export function lerComposicaoV3(d: LinhaDaComposicaoV3 | null | undefined, xpDelta: number): ComposicaoV3 | null {
   if (!d || typeof d !== "object") return null;
@@ -197,12 +204,12 @@ export function lerComposicaoV3(d: LinhaDaComposicaoV3 | null | undefined, xpDel
   if (!inteiro(d.base) || !inteiro(d.reducao_diaria) || !inteiro(d.total) || !inteiro(xpDelta)) return null;
   const bruto = d.base + d.bonus_classificacao + d.bonus_desempenho + d.bonus_fase;
   if (bruto < 0 || bruto - d.reducao_diaria !== xpDelta) return null;
-  if (d.total !== bruto && d.total !== xpDelta) return null;
+  if (d.total !== xpDelta) return null;
   if (d.regra !== undefined && d.regra !== 3) return null;
   return {
     modalidade, fase: fase as Fase, posicao: posicao as Posicao, pontos, base: d.base,
     bonusClassificacao: d.bonus_classificacao, bonusDesempenho: d.bonus_desempenho, bonusFase: d.bonus_fase,
-    reducaoDiaria: d.reducao_diaria, total: bruto,
+    reducaoDiaria: d.reducao_diaria, bruto, total: d.total,
   };
 }
 

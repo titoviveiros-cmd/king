@@ -60,7 +60,11 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 function nomeValido(n: unknown): string | null | undefined {
   if (n === null) return null;
-  if (typeof n !== "string" || n.length < 1 || n.length > 14) return undefined;
+  // Contado como o banco conta (`char_length`, por caractere): "👑" vale 1. Por unidade UTF-16, um nome legítimo
+  // de 14 caracteres com emoji passava de 14 e derrubava o ranking INTEIRO para "indisponível" (08/12/2026).
+  if (typeof n !== "string") return undefined;
+  const tamanho = [...n].length;
+  if (tamanho < 1 || tamanho > 14) return undefined;
   return n;
 }
 function avatarValido(a: unknown): Avatar | null {

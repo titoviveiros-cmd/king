@@ -2,6 +2,7 @@
 // carta a carta pelo protocolo. Prova o que a SALA faz com `KING_XP_REGRA=3`: um lançamento por mesa concluída
 // com humano, na hora em que ela termina, com os fatos que a mesa reportou — e NENHUM crédito do torneio inteiro
 // (sem dupla contagem com a política antiga, mesmo com ela ligada). Sem a flag: nada de regra 3.
+import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { matchMaker } from "colyseus";
@@ -60,6 +61,24 @@ afterEach(async () => {
   await colyseus.cleanup();
 });
 
+// O LADO DO CLIENTE (08/12/2026), importado do código da WEB — o mesmo que a tela roda: o leitor do estado
+// sincronizado (`lerEstadoDoTorneio`) e o id que `useXpDasMesas` consulta no ledger (`partidaDaMesa`). O caminho é
+// montado em tempo de execução para o `tsc` do servidor não puxar a web para dentro do `rootDir`.
+const WEB_TORNEIO = fileURLToPath(new URL("../../../web/src/torneio/online/", import.meta.url));
+interface MesaDaWeb { id: string; fase: number; indice: number; assentos: number[]; pontos: number[] }
+interface WebDoTorneio {
+  lerEstadoDoTorneio(bruto: unknown): unknown;
+  partidaDaMesa(torneioId: string, m: MesaDaWeb): string;
+  minhasMesasEncerradas(e: unknown, participanteId: number | null | undefined): MesaDaWeb[];
+  classificacaoDaMesa(e: unknown, m: MesaDaWeb, participanteId: number): { posicao: number; pontos: number | null } | null;
+}
+async function webDoTorneio(): Promise<WebDoTorneio> {
+  const [estado, mesas] = await Promise.all([
+    import(/* @vite-ignore */ `${WEB_TORNEIO}estado.ts`), import(/* @vite-ignore */ `${WEB_TORNEIO}useXpDasMesas.ts`),
+  ]);
+  return { ...estado, ...mesas } as WebDoTorneio;
+}
+
 const sdk = () => colyseus.sdk as unknown as ClienteSdk;
 let contas = 0;
 async function humano(nick: string): Promise<Participante> {
@@ -116,6 +135,30 @@ describe("REGRA 3 no torneio online (sala real)", () => {
     expect(t.xpLigado).toBeUndefined();
     expect(partidas).toEqual([]); // mesa de torneio nunca vira crédito de partida tradicional
     expect(hs.map((h) => h.voce?.torneioId)).toEqual([t.id, t.id]); // a tela sabe qual torneio consultar
+
+    // CLIENTE × SERVIDOR: com o estado que CHEGOU a cada pessoa e o `torneioId` do TORNEIO_VOCE, a web monta
+    // exatamente os ids que o servidor lançou — uma consulta por mesa encerrada dela, nenhuma a mais ou a menos.
+    const web = await webDoTorneio();
+    const lancados = new Map(mesas.map((l) => [l.partidaId.toLowerCase(), l]));
+    const consultados = new Set<string>();
+    for (const h of hs) {
+      const e = web.lerEstadoDoTorneio(h.sala!.state);
+      const minhas = web.minhasMesasEncerradas(e, h.voce!.participanteId);
+      expect(minhas.length).toBeGreaterThan(0);
+      for (const m of minhas) {
+        const id = web.partidaDaMesa(h.voce!.torneioId!, m);
+        const l = lancados.get(id);
+        expect(l, `a web consultaria ${id}, que o servidor não lançou`).toBeDefined();
+        const meu = l!.humanos.find((x) => x.playerId === h.sub)!;
+        expect(meu, `o lançamento ${id} não tem a conta que o consulta`).toBeDefined();
+        // a classificação provisória da tela ("XP a confirmar") tem os MESMOS pontos; a posição, sem empate, também
+        const c = web.classificacaoDaMesa(e, m, h.voce!.participanteId)!;
+        expect(c.pontos).toBe(meu.pontos);
+        if (new Set(m.pontos).size === m.pontos.length) expect(c.posicao).toBe(meu.posicao);
+        consultados.add(id);
+      }
+    }
+    expect([...consultados].sort()).toEqual([...lancados.keys()].sort());
   }, 200_000);
 
   it("SEM a flag: nenhuma mesa vai à regra 3 e a tela não recebe o id do torneio (comportamento de hoje)", async () => {

@@ -44,6 +44,7 @@ import { MeusRecordes } from "./ui/Recordes.js";
 import { leitorDeRecordesConfigurado } from "./auth/recordes.js";
 import { Ranking, pedeDemoDoRanking } from "./ui/Ranking.js";
 import { leitorDeRankingConfigurado } from "./auth/ranking.js";
+import { gravadorDoPerfilConfigurado } from "./auth/perfilDoRanking.js";
 
 /**
  * Dois modos, uma Mesa.
@@ -345,6 +346,7 @@ function ModoLocal({
         />
         {rankingAberto && (
           <Ranking progresso={progresso} leitor={leitorDeRankingConfigurado()} leitorDeRecordes={leitorDeRecordesConfigurado()}
+            gravadorDoPerfil={gravadorDoPerfilConfigurado()}
             onFechar={() => setRankingAberto(false)} />
         )}
         {recordesAbertos && (

@@ -55,6 +55,11 @@ describe("lerResposta — a forma da RPC", () => {
     expect(r.topo[0].avatar).toBeNull();
     expect(lerResposta({ ...semanal(), topo: [{ ...semanal().topo[0], nome: "x".repeat(15) }], total: 1 }, "semanal")).toBeNull();
     expect(lerResposta({ ...semanal(), topo: [{ ...semanal().topo[0], nome: "" }], total: 1 }, "semanal")).toBeNull();
+    // 14 CARACTERES com emoji (15 unidades UTF-16): o banco aceita (char_length), então a tela também — antes isso
+    // derrubava o ranking inteiro para "indisponível" (08/12/2026)
+    const comEmoji = "Rei da Mesa 1" + String.fromCodePoint(0x1f451);
+    expect(lerResposta({ ...semanal(), topo: [{ ...semanal().topo[0], nome: comEmoji }], total: 1 }, "semanal")!.topo[0].nome).toBe(comEmoji);
+    expect(lerResposta({ ...semanal(), topo: [{ ...semanal().topo[0], nome: comEmoji + "!" }], total: 1 }, "semanal")).toBeNull();
   });
 
   it.each([

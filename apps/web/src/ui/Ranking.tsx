@@ -13,7 +13,8 @@ import { useCallback, useEffect, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
 import { Crown } from "./Crown.js";
 import { RostoDoAvatar } from "./RostoDoAvatar.js";
-import { desenhoDoAvatar } from "./avatares.js";
+import { AVATARES, AVATAR_PADRAO, avatarLiberado, desenhoDoAvatar, type Avatar } from "./avatares.js";
+import { NOME_MAXIMO, tamanhoDoNome, validarNomeDoRanking, type GravadorDoPerfil } from "../auth/perfilDoRanking.js";
 import { ConteudoDosRecordes } from "./Recordes.js";
 import { rotuloDoPeriodo, type LeitorDeRanking, type LeituraDoRanking, type LinhaDoRanking, type MeuBloco, type PeriodoDoRanking }
   from "../auth/ranking.js";
@@ -138,7 +139,81 @@ export function ConteudoDoPeriodo({ periodo, leitura, onTentar }: { periodo: Per
   );
 }
 
-export function Ranking({ progresso, leitor, leitorDeRecordes, onFechar, abaInicial = "semanal" }: {
+type EstadoDoFormulario = { tipo: "parado" } | { tipo: "salvando" } | { tipo: "erro"; texto: string } | { tipo: "ok"; texto: string };
+
+/**
+ * "SEU NOME NO RANKING" (08/12/2026) — OPT-IN explícito: fechado por padrão, nada é gravado sem "Salvar". Sem nome,
+ * a conta aparece como "Jogador". O avatar só pode ser um já liberado pelo nível (o banco confere de novo e, acima
+ * do nível, grava o padrão). O que a tela mostra depois é o que VOLTOU do banco.
+ */
+export function SeuNomeNoRanking({ eu, nivel, playerId, gravador, onSalvo }: {
+  eu: MeuBloco; nivel: number; playerId: string; gravador: GravadorDoPerfil; onSalvo: () => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [nome, setNome] = useState(eu.nome ?? "");
+  const [avatar, setAvatar] = useState<Avatar>(eu.avatar && avatarLiberado(eu.avatar, nivel) ? eu.avatar : AVATAR_PADRAO);
+  const [estado, setEstado] = useState<EstadoDoFormulario>({ tipo: "parado" });
+  const liberados = AVATARES.filter((a) => avatarLiberado(a, nivel));
+  const salvar = async (texto: string) => {
+    sfxTap();
+    const previa = validarNomeDoRanking(texto);
+    if (!previa.ok) { setEstado({ tipo: "erro", texto: previa.motivo }); return; }
+    setEstado({ tipo: "salvando" });
+    const r = await gravador.salvar(playerId, texto, avatar);
+    if (r.estado === "invalido") { setEstado({ tipo: "erro", texto: r.motivo }); return; }
+    if (r.estado === "falhou") { setEstado({ tipo: "erro", texto: "Não deu para salvar agora. Tente de novo." }); return; }
+    setNome(r.perfil.nome ?? "");
+    if (r.perfil.avatar) setAvatar(r.perfil.avatar);
+    setEstado({ tipo: "ok", texto: r.perfil.nome ? `Pronto! Você aparece como “${r.perfil.nome}”.` : "Pronto: você aparece como “Jogador”." });
+    setAberto(false);
+    onSalvo();
+  };
+  if (!aberto) {
+    return (
+      <div className="rk-meu-nome">
+        <button className="rk-meu-nome-abrir" data-testid="rk-meu-nome-abrir" onClick={() => { sfxTap(); setEstado({ tipo: "parado" }); setAberto(true); }}>
+          ✏️ {eu.nome ? "Editar seu nome no ranking" : "Mostrar seu nome no ranking"}
+        </button>
+        {estado.tipo === "ok" && <p className="rk-meu-nome-aviso ok" role="status">{estado.texto}</p>}
+      </div>
+    );
+  }
+  const salvando = estado.tipo === "salvando";
+  return (
+    <form className="rk-meu-nome aberto" aria-label="Seu nome no ranking" onSubmit={(e) => { e.preventDefault(); void salvar(nome); }}>
+      <p className="rk-meu-nome-nota">
+        <b>Seu nome no ranking</b> — opcional. Fica visível para todos que abrem o ranking. Sem ele, você aparece como “Jogador”.
+      </p>
+      <label className="rk-meu-nome-campo">
+        <span>Nome (2 a {NOME_MAXIMO})</span>
+        <input data-testid="rk-meu-nome-campo" value={nome} maxLength={NOME_MAXIMO * 2} autoComplete="off" spellCheck={false}
+          onChange={(e) => { setNome(e.target.value); setEstado({ tipo: "parado" }); }} />
+        <small aria-hidden>{tamanhoDoNome(nome.trim())}/{NOME_MAXIMO}</small>
+      </label>
+      <div className="rk-meu-nome-avatares" role="radiogroup" aria-label="Seu avatar no ranking">
+        {liberados.map((a) => {
+          const d = desenhoDoAvatar(a);
+          return (
+            <button key={a} type="button" role="radio" aria-checked={avatar === a} aria-label={d.rotulo} data-avatar={a}
+              className={`rk-rosto${avatar === a ? " on" : ""}`} onClick={() => { sfxTap(); setAvatar(a); }}>
+              <RostoDoAvatar d={d} />
+            </button>
+          );
+        })}
+      </div>
+      {estado.tipo === "erro" && <p className="rk-meu-nome-aviso erro" role="alert">{estado.texto}</p>}
+      <div className="rk-meu-nome-acoes">
+        <button type="submit" className="btn gold" data-testid="rk-meu-nome-salvar" disabled={salvando}>{salvando ? "Salvando…" : "Salvar"}</button>
+        {eu.nome && (
+          <button type="button" className="btn" data-testid="rk-meu-nome-remover" disabled={salvando} onClick={() => void salvar("")}>Não mostrar meu nome</button>
+        )}
+        <button type="button" className="btn" disabled={salvando} onClick={() => { sfxTap(); setAberto(false); setEstado({ tipo: "parado" }); }}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
+export function Ranking({ progresso, leitor, leitorDeRecordes, onFechar, abaInicial = "semanal", gravadorDoPerfil = null }: {
   /** O progresso do banco (`meu_progresso`), para a aba "Meus recordes"; `null` = sem conta ou indisponível. */
   progresso: ProgressoDoJogador | null;
   /** O leitor do ranking; `null` = esta publicação não tem identidade (fica "sem conta"). */
@@ -146,6 +221,8 @@ export function Ranking({ progresso, leitor, leitorDeRecordes, onFechar, abaInic
   leitorDeRecordes: LeitorDeRecordes | null;
   onFechar: () => void;
   abaInicial?: AbaDoRanking;
+  /** "Seu nome no ranking": `null` = sem identidade (ou demonstração) — o formulário não aparece. */
+  gravadorDoPerfil?: GravadorDoPerfil | null;
 }) {
   const [aba, setAba] = useState<AbaDoRanking>(abaInicial);
   const [leituras, setLeituras] = useState<Partial<Record<PeriodoDoRanking, LeituraDoRanking>>>({});
@@ -177,6 +254,11 @@ export function Ranking({ progresso, leitor, leitorDeRecordes, onFechar, abaInic
   }, [periodo, esperaDemo, fonte]);
 
   const escolher = (a: AbaDoRanking) => { sfxTap(); setAba(a); };
+  // O formulário do nome só com conta lida (o bloco "eu" do banco e o id do próprio progresso) e fora da demonstração.
+  const leituraAtual = periodo ? leituras[periodo] : undefined;
+  const euDoBanco = leituraAtual?.estado === "ok" ? leituraAtual.ranking.eu : null;
+  const podeEditarNome = !!gravadorDoPerfil && !demo && !!euDoBanco && !!progresso?.playerId;
+  const recarregarTudo = () => { setLeituras({}); if (periodo) carregar(periodo); };
   return (
     <div className="ov" onClick={onFechar}>
       <div className="ovcard ranking" role="dialog" aria-modal="true" aria-labelledby="rk-titulo"
@@ -201,6 +283,9 @@ export function Ranking({ progresso, leitor, leitorDeRecordes, onFechar, abaInic
           {periodo
             ? <ConteudoDoPeriodo periodo={periodo} leitura={esperaDemo ? undefined : leituras[periodo]} onTentar={() => carregar(periodo)} />
             : <ConteudoDosRecordes progresso={progresso} leitor={leitorDeRecordes} />}
+          {periodo && podeEditarNome && (
+            <SeuNomeNoRanking eu={euDoBanco!} nivel={progresso!.nivel} playerId={progresso!.playerId!} gravador={gravadorDoPerfil!} onSalvo={recarregarTudo} />
+          )}
         </div>
         <button className="btn gold rk-fechar" onClick={() => { sfxTap(); onFechar(); }}>Voltar</button>
       </div>

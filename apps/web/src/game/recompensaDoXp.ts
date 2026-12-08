@@ -68,9 +68,10 @@ export function rotuloDaDisputa(c: Pick<ClassificacaoFinal, "modalidade" | "fase
   return avulsa ? NOME_DA_MODALIDADE[c.modalidade] : `${NOME_DA_MODALIDADE[c.modalidade]} · ${NOME_DA_FASE[c.fase]}`;
 }
 
+/** A decomposição que fecha com o ledger: base + bônus − redução = `total` = `xp_delta` creditado. */
 const composicaoDe = (c: ComposicaoV3, total: number): ComposicaoDaRecompensa => ({
   base: c.base, bonusClassificacao: c.bonusClassificacao, bonusDesempenho: c.bonusDesempenho, bonusFase: c.bonusFase,
-  reducaoDiaria: c.reducaoDiaria, bruto: c.total, total,
+  reducaoDiaria: c.reducaoDiaria, bruto: c.bruto, total,
 });
 
 /** A recompensa de um crédito da CONTA (regra 3) já confirmado no ledger. `null` = nada a celebrar com segurança. */

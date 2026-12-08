@@ -241,14 +241,29 @@ describe("o cliente é SÓ LEITURA de progresso", () => {
   // scripts/testar-rankings-sql.mjs), num arquivo só. Não escreve; é a única outra `.rpc(` aceita.
   const LEITURA_POR_RPC = { arquivo: join("auth", "ranking.ts"), chamada: 'c.rpc("ranking_xp", { periodo, limite })' };
 
+  // O NOME NO RANKING (08/12/2026): a conta grava o PRÓPRIO perfil público (`players.display_name`/`avatar_id`) pela
+  // política "cada um atualiza o próprio perfil". Não é progresso nem XP: a exceção é a chamada exata, num arquivo só.
+  const ESCRITA_DO_PERFIL = { arquivo: join("auth", "perfilDoRanking.ts"), chamada: 'c.from("players").update(campos)' };
+
   it("nenhum arquivo do app escreve em progresso, ledger ou chama a função de crédito", () => {
     const culpados = fontes(RAIZ).filter((f) => {
       let t = semComentarios(readFileSync(f, "utf8"));
       if (f.endsWith(ESCRITA_PERMITIDA.arquivo)) for (const c of ESCRITA_PERMITIDA.chamadas) t = t.replace(c, "");
       if (f.endsWith(LEITURA_POR_RPC.arquivo)) t = t.replace(LEITURA_POR_RPC.chamada, "");
+      if (f.endsWith(ESCRITA_DO_PERFIL.arquivo)) t = t.replace(ESCRITA_DO_PERFIL.chamada, "");
       return ESCRITA_NO_BANCO.test(t) || SEMPRE_PROIBIDO.test(t);
     });
     expect(culpados).toEqual([]);
+  });
+
+  it("a escrita do nome no ranking é UMA chamada, só em `players`, num arquivo só, e não fala de XP", () => {
+    const todos = fontes(RAIZ).map((f) => ({ f, t: semComentarios(readFileSync(f, "utf8")) }));
+    const comPlayers = todos.filter(({ t }) => /\.from\(\s*["'`]players["'`]/.test(t));
+    expect(comPlayers.map(({ f }) => f.endsWith(ESCRITA_DO_PERFIL.arquivo))).toEqual([true]);
+    const t = comPlayers[0].t;
+    expect(t.split(".from(").length - 1).toBe(1);
+    expect(t).toContain(ESCRITA_DO_PERFIL.chamada);
+    expect(t).not.toMatch(/xp_total|xp_delta|xp_eventos|progresso"|creditar|\.rpc\s*\(/);
   });
 
   it("a exceção do equipar é UMA chamada (equipar_item), num arquivo só, e não fala de XP", () => {
