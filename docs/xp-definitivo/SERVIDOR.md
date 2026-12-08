@@ -20,7 +20,7 @@ Base `2dba473`, branch `feat/xpd-servidor`. **Nada foi aplicado fora do banco lo
 - A posição, os pontos e as mãos saem do motor autoritativo: `rankings`, `cumulative` e `history.length`.
 - Partida com menos de 10 mãos não gera lançamento.
 - A penalidade fixa de −60 do K♥ não existe na regra 3.
-- A redução ÷4 da 7ª partida com XP do dia em diante continua. O banco a aplica sobre o total e a grava em `reducao_diaria`. As partidas creditadas pelas regras 2 e 3 contam juntas.
+- A redução ÷4 é **harmonizada** (migration `20261208120000_xp_fechamento.sql`, ver `ANTIFRAUDE.md`): um contador único por conta e por dia de São Paulo. Cada partida (regras 1/2/3 e `individual_v3`) conta 1 entrada; cada torneio conta 1, no dia da primeira mesa creditada. Da 7ª entrada em diante, ÷4, gravado em `reducao_diaria`. Nunca retroativo.
 - O lançamento usa `partida_id` = UUID da partida e `motivo = 'partida_v3'`.
 - `registrar_placares` continua sendo chamada na mesma transação.
 - A sequência de dias passa a contar também `partida_v3`.
@@ -36,7 +36,14 @@ Base `2dba473`, branch `feat/xpd-servidor`. **Nada foi aplicado fora do banco lo
 - Não há XP por entrar, por consultar a chave ou por mudar de fase.
 - A política proporcional antiga (`creditar_torneio_v1`) não é usada: não há dupla contagem, mesmo com `KING_XP_PROPORCIONAL=1`.
 - `TORNEIO_VOCE` passa a levar `torneioId`, para a tela consultar a composição.
-- **Não há limite diário novo para mesas de torneio. A decisão está pendente com o titular.**
+- **Redução harmonizada (fechamento 08/12):** a mesa herda a situação da PRIMEIRA mesa do mesmo torneio (cheia ou ÷4); concluir o torneio nunca piora. Uma mesa por fase por conta e uma modalidade por torneio (banco). Sem teto diário rígido.
+- **Torneio online só com ≥ 2 humanos com conta no início**; com 1 humano é individual (`torneio_individual_16/32`, base 55/60), decidido no servidor e fixado no início.
+
+### Individual na conta (salas solo, F2)
+
+- `KingRoom` e `TorneioRoom` com `solo: true`: 1 conta + bots do servidor, sala privada; só com `KING_XP_REGRA=3` e provedor de identidade (senão 4017 `SOLO_INDISPONIVEL`). Uma solo por conta (4018), outra conta não entra (4019).
+- Partida solo → `individual_v3` (`tradicional_individual`, base 50, id UUID, `iniciada_em`, 1 humano + 3 bots); fora de `king_private.partidas`.
+- Detalhes: `INDIVIDUAL-NA-CONTA.md`.
 
 ### Durabilidade e idempotência
 
@@ -63,7 +70,7 @@ Base `2dba473`, branch `feat/xpd-servidor`. **Nada foi aplicado fora do banco lo
 
 ## Ordem de implantação futura (cada passo com autorização própria)
 
-1. Migration `20261207120000_xp_regra3.sql`. Se a `20261124120000_xp_torneio.sql` também for aplicada, ela vem antes.
+1. Migrations, nesta ordem: `20261124120000_xp_torneio.sql` (se aplicada) → `20261207120000_xp_regra3.sql` → `20261207130000` → `20261207140000` → `20261208120000_xp_fechamento.sql` → `20261208130000_rankings_v2.sql`. Rollback na ordem inversa.
 2. Servidor desta versão com a flag desligada. Confirmar que nada mudou.
 3. Ligar `KING_XP_REGRA=3` e reiniciar.
 
@@ -78,7 +85,7 @@ Base `2dba473`, branch `feat/xpd-servidor`. **Nada foi aplicado fora do banco lo
 
 ## Riscos e pendências
 
-- **Confiança:** na regra 3, o valor do XP vem do servidor (`king_server`), calculado pelo motor. Antes, o banco recalculava. O banco limita o valor (soma exata, 0–1000, zero para quem não participou), mas uma credencial do servidor vazada poderia dar até 1000 por lançamento.
-- **Limite diário do torneio:** não há limite diário para mesas de torneio (decisão do titular). Também não há sobreposição entre mesa de torneio e tradicional.
-- **Bases:** `CONFIG_XP_ATIVA` ainda é a configuração recomendada pela simulação, não a aprovada.
+- **Confiança:** desde o fechamento, o banco RECALCULA a composição pela economia versionada e recusa (22023) qualquer divergência; teto por lançamento = máximo da economia para a modalidade/fase (297). Uma credencial do servidor vazada ainda escolhe posição/pontos, limitados a esse teto.
+- **Limite diário do torneio:** resolvido pela redução harmonizada (sem teto rígido). Sobreposição individual × tradicional bloqueada nos dois sentidos pelo banco.
+- **Bases:** `CONFIG_XP_ATIVA` = 110/105/100/60/55/50, decisão do titular (08/12), gravada como economia versionada 1 no banco.
 - **Integridade:** a semente previsível de 32 bits (CONTRATO §1) segue sendo risco de integridade para rankings.

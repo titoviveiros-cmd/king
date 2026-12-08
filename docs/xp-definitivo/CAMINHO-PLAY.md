@@ -41,7 +41,7 @@
 - Maior `versionCode` publicado (Play Console → Pacotes de apps).
 - SHA-256 do certificado de ASSINATURA do app (Integridade do app → Assinatura de apps; não o de upload).
 - Autorizar `cap sync` + `bundleRelease`, teste interno, produção gradual; aparelhos físicos.
-- Decisão pendente herdada: limite diário para mesas de torneio (SERVIDOR.md).
+- (Resolvido no fechamento 08/12: limite diário das mesas de torneio = redução harmonizada, ver ANTIFRAUDE.md.)
 
 ## 7. Riscos
 - Merge resolvido sem teste de tela real: o ponto do conflito (fim de partida do torneio: recompensa + aviso de save + saída) precisa de homologação visual no navegador e no aparelho. INFERÊNCIA de baixo risco (blocos independentes), NÃO VERIFICADO na tela.
