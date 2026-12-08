@@ -237,11 +237,15 @@ describe("o cliente é SÓ LEITURA de progresso", () => {
    */
   // A porta de escrita dos cosméticos (Entrega C: UMA para o catálogo inteiro), num arquivo só. Não fala de XP.
   const ESCRITA_PERMITIDA = { arquivo: join("auth", "cosmeticos.ts"), chamadas: ['c.rpc("equipar_item", '] };
+  // A LEITURA DO RANKING (07/12/2026): `ranking_xp` é uma RPC SÓ DE LEITURA (STABLE, provada em
+  // scripts/testar-rankings-sql.mjs), num arquivo só. Não escreve; é a única outra `.rpc(` aceita.
+  const LEITURA_POR_RPC = { arquivo: join("auth", "ranking.ts"), chamada: 'c.rpc("ranking_xp", { periodo, limite })' };
 
   it("nenhum arquivo do app escreve em progresso, ledger ou chama a função de crédito", () => {
     const culpados = fontes(RAIZ).filter((f) => {
       let t = semComentarios(readFileSync(f, "utf8"));
       if (f.endsWith(ESCRITA_PERMITIDA.arquivo)) for (const c of ESCRITA_PERMITIDA.chamadas) t = t.replace(c, "");
+      if (f.endsWith(LEITURA_POR_RPC.arquivo)) t = t.replace(LEITURA_POR_RPC.chamada, "");
       return ESCRITA_NO_BANCO.test(t) || SEMPRE_PROIBIDO.test(t);
     });
     expect(culpados).toEqual([]);
@@ -249,7 +253,9 @@ describe("o cliente é SÓ LEITURA de progresso", () => {
 
   it("a exceção do equipar é UMA chamada (equipar_item), num arquivo só, e não fala de XP", () => {
     const todos = fontes(RAIZ).map((f) => ({ f, t: semComentarios(readFileSync(f, "utf8")) }));
-    const comRpc = todos.filter(({ t }) => /\.rpc\s*\(/.test(t));
+    const leitura = todos.filter(({ f }) => f.endsWith(LEITURA_POR_RPC.arquivo));
+    expect(leitura.map(({ t }) => [t.split(".rpc(").length - 1, t.includes(LEITURA_POR_RPC.chamada)])).toEqual([[1, true]]);
+    const comRpc = todos.filter(({ f, t }) => /\.rpc\s*\(/.test(t) && !f.endsWith(LEITURA_POR_RPC.arquivo));
     expect(comRpc.map(({ f }) => f.endsWith(ESCRITA_PERMITIDA.arquivo))).toEqual([true]);
     const t = comRpc[0].t;
     expect(t.split(".rpc(").length - 1, "chamadas rpc além da porta de equipar").toBe(1);

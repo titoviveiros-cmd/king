@@ -167,7 +167,7 @@ const SUBSTITUIR = {
 
 export function Home({
   individual, semConta,
-  onStart, onOpenAudio, online, tutorial, conta, progresso, onAbrirConta, itens, onAbrirItens, onAbrirRecordes, torneio,
+  onStart, onOpenAudio, online, tutorial, conta, progresso, onAbrirConta, itens, onAbrirItens, onAbrirRecordes, onAbrirRanking, torneio,
 }: {
   individual?: IndividualDaHome;
   /** Jogos salvos sem conta que esta conta pode recuperar. Ausente = nenhum. */
@@ -192,6 +192,8 @@ export function Home({
   onAbrirConta?: () => void;
   /** MEUS RECORDES (Entrega D): o Top 3 e a evolução. Ausente = sem o botão. */
   onAbrirRecordes?: () => void;
+  /** O RANKING (07/12/2026): Semanal, Mensal, Histórico e Meus recordes. Ausente = sem o atalho. */
+  onAbrirRanking?: () => void;
   /**
    * Os ITENS DA COROA (Entrega B): quantos estão liberados e como abrir a vitrine. Ausente = vitrine
    * indisponível (sem sessão, banco sem a migração, leitura falhou) — e o card é o de sempre.
@@ -419,7 +421,7 @@ export function Home({
       {/* APRENDA KING fica FORA da fileira principal e em tom discreto: quem já sabe jogar não
           deve tropeçar nele toda vez que abre o app, e quem não sabe precisa achá-lo sem
           procurar. Ele NUNCA se abre sozinho: este botão é a única porta de entrada dele. */}
-      {(tutorial || onAbrirItens) && (
+      {(tutorial || onAbrirItens || onAbrirRanking) && (
         <div className="hm-atalhos">
           {tutorial && (
             <button className="hm-tutorial" onClick={() => { sfxTap(); tutorial.onAbrir(); }}>
@@ -429,6 +431,11 @@ export function Home({
           {onAbrirItens && (
             <button className="hm-itens" onClick={() => { sfxTap(); onAbrirItens(); }}>
               👑 Itens e níveis
+            </button>
+          )}
+          {onAbrirRanking && (
+            <button className="hm-itens hm-ranking" onClick={() => { sfxTap(); onAbrirRanking(); }}>
+              🏅 Ranking
             </button>
           )}
         </div>
