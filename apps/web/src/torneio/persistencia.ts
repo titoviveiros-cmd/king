@@ -205,6 +205,21 @@ export function gravarTorneio(t: Torneio, e: EstadoDoHumano = {}, arm: Armazenam
   }
 }
 
+/**
+ * Grava e CONFERE: o que ficou no aparelho tem de ser exatamente o que foi enviado. É o que "Pausar"
+ * exige para sair da mesa (um `setItem` que não lança, mas não guarda, não conta). `false` = não ficou salvo.
+ */
+export function gravarTorneioConferido(t: Torneio, e: EstadoDoHumano = {}, arm: Armazenamento | null = armazenamentoPadrao()): boolean {
+  try {
+    if (!arm) return false;
+    const bruto = JSON.stringify(paraSalvar(t, e));
+    arm.setItem(CHAVE_DO_TORNEIO, bruto);
+    return arm.getItem(CHAVE_DO_TORNEIO) === bruto;
+  } catch {
+    return false;
+  }
+}
+
 export function apagarTorneio(arm: Armazenamento | null = armazenamentoPadrao()): void {
   try { arm?.removeItem(CHAVE_DO_TORNEIO); } catch { /* sem armazenamento: nada a apagar */ }
 }
