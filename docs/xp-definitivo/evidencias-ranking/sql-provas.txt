@@ -1,0 +1,45 @@
+# node scripts/testar-rankings-sql.mjs --provas — início 2026-12-08 00:13 (Postgres 17 embutido, descartável)
+
+MUTAÇÕES / CONTRAPROVAS (cada uma precisa REPROVAR os seus alvos)
+  ok  M1 sem o filtro de período: reprovou R1, R2
+        ex.: quem entra na semana de 07/12: ["Antes","Inicio","Domingo","Proxima"] ≠ ["Inicio","Domingo"]
+  ok  M2 o UUID volta para a saída: reprovou R6
+        ex.: semanal: UUID na saída: {"eu":{"xp":20,"nome":"J0","nivel":1,"avatar":"leao","faltam":2,"no_topo":true,"posicao":4},"fim":"2026-12-14T00:00:00-03:00","topo":[{"
+  ok  M3 semana e mês em UTC: reprovou R1, R2
+        ex.: domingo à noite em SP: ["Proxima"] ≠ ["Inicio","Domingo"]
+  ok  M4 lápide não filtrada: reprovou R7
+        ex.: semanal: só a conta viva: ["Lapide","Viva"] ≠ ["Viva"]
+  ok  M5 sem limite máximo: reprovou R8
+        ex.: pedido de 1000: [130,1000,130] ≠ [100,100,130]
+  ok  M6 desempate pelo mais recente: reprovou R4
+        ex.: ordem: ["Maior","Gemeo1","Gemeo2","Tarde","Cedo"] ≠ ["Maior","Cedo","Tarde","Gemeo1","Gemeo2"]
+  ok  M7 o anônimo executa: reprovou R10
+        ex.: anônimo: passou e devia ter sido recusado
+  ok  M8 faltam sem o +1 do desempate: reprovou R5, R10
+        ex.: fora do topo: faltam 100 − 70 + 1: {"avatar":null,"faltam":30,"nivel":1,"no_topo":false,"nome":"Eu","posicao":4,"xp":70} ≠ {"avatar":null,"faltam":31,"nivel":1,
+  ok  M9 avatar sem conferir o nível: reprovou R11
+        ex.: avatares: [["Travado","dragao",25],["Fenix","fenix",23],["Fora","<img src=x>",1],[null,null,1]] ≠ [["Travado",null,25],["Fenix","fenix",23],["Fora",null,1],[nul
+  ok  M10 conta sem XP no período entra no topo: reprovou R9
+        ex.: semanal: vazio: [[{"avatar":null,"nivel":1,"nome":"Abandono","posicao":1,"xp":0}],1] ≠ [[],0]
+  ok  M11 rollback esquece a política: reprovou R13
+        ex.: o que ficou: {"funcoes":0,"indices":0,"le_nome":false,"politicas":1} ≠ {"funcoes":0,"indices":0,"le_nome":false,"politicas":0}
+
+RANKINGS — migração e rollback originais
+  ok  R1 SEMANAL: segunda 00:00 a domingo 23:59:59 de São Paulo (não UTC)
+  ok  R2 MENSAL: mês civil de São Paulo, com as viradas de 30/11→01/12 e 31/12→01/01
+  ok  R3 HISTÓRICO: o xp_total de todo o tempo, com o nível pela curva oficial
+  ok  R4 DESEMPATE: XP desc; quem chegou ao valor primeiro; por fim a chave estável (nunca exposta)
+  ok  R5 BLOCO DO PRÓPRIO JOGADOR: dentro e fora do topo, 1º lugar, empate com quem está acima
+  ok  R6 PRIVACIDADE: nenhum UUID, player_id ou e-mail na saída; só os campos públicos
+  ok  R7 LÁPIDE e CONTA EXCLUÍDA ficam fora (topo, total e o próprio bloco)
+  ok  R8 LIMITE: máximo 100 linhas; limite inválido e período inválido são recusados
+  ok  R9 CONTA SEM EVENTOS: fora do topo, bloco próprio com XP 0 e nível 1; ranking vazio é []
+  ok  R10 A PORTA: só authenticated executa; anon, service_role e servidor não; a interna é do dono; definer + search_path vazio
+  ok  R11 AVATAR e NOME: o avatar só aparece se for do catálogo E liberado pelo nível; nome nulo fica nulo
+  ok  R12 SÓ LEITURA: consultar (inclusive na virada) não muda XP, ledger nem perfis
+  ok  R13 ROLLBACK: funções, índice, política e SELECT somem; XP intacto; a migração aplica de novo
+
+13/13 testes verdes, 11 mutações
+
+APROVADO
+
