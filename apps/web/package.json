@@ -19,6 +19,8 @@
     "test:e2e:nativo": "npm run build:e2e-nativo && playwright test -c playwright.nativo.config.ts",
     "test:e2e:sequencia": "npm run build:e2e-sequencia && playwright test -c playwright.sequencia.config.ts",
     "test:e2e:sequencia:compat": "npm run build:e2e-sequencia && playwright test -c playwright.sequencia-compat.config.ts",
+    "build:e2e-xp-recompensa": "vite build --mode e2e-xp-recompensa --outDir dist-e2e-xp-recompensa",
+    "test:e2e:xp-recompensa": "npm run build:e2e-xp-recompensa && playwright test -c playwright.xp-recompensa.config.ts",
     "build:e2e-xp-torneio": "vite build --mode e2e-xp-torneio --outDir dist-e2e-xp-torneio",
     "test:e2e:xp-torneio": "npm run build:e2e-xp-torneio && playwright test -c playwright.xp-torneio.config.ts",
     "build:e2e-torneio": "vite build --mode e2e-torneio --outDir dist-e2e-torneio",

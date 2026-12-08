@@ -206,7 +206,7 @@ describe("a consulta não mexe no torneio (na fonte)", () => {
     expect(ramo, "a Mesa deixou de ser o 1º filho fixo do fragmento").not.toBeNull();
     expect(ramo![0]).toMatch(/\{consultaAberta && torneio && \(\s*<ConsultaDaChave torneio=\{torneio\} atual=\{partida\.mesaId\} onFechar=\{fecharConsulta\} \/>/);
     // a pergunta da saída vem DEPOIS da tela, numa posição própria: abrir e fechar também não recria a Mesa
-    expect(modo).toMatch(/<>\s*\{conteudo\}\s*\{saidaAberta && <ConfirmarSaida /);
+    expect(modo).toMatch(/<>\s*\{conteudo\}\s*(?:\{recompensa && tela\.t === "classificacao" && \([\s\S]*?\n\s*\)\}\s*)?\{saidaAberta && <ConfirmarSaida /);
   });
 
   it("Escape fecha e o teclado não chega à Mesa por baixo", () => {

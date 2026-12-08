@@ -6,6 +6,7 @@
 //
 // Tudo passa pelo MESMO cliente Supabase da identidade (`clienteSupabase.ts`). Nada de segundo
 // cliente: dois clientes seriam duas sessões concorrendo pelo mesmo `localStorage`.
+import { ehModalidade, fasesDaModalidade, POSICOES, type Fase, type Modalidade, type Posicao } from "@king/engine";
 import { clienteCompartilhado } from "./clienteSupabase.js";
 import { identidadeConfigurada } from "./identidade.js";
 import { marcadorDeSessao } from "./sessaoNativa.js";
@@ -53,6 +54,52 @@ export interface CreditoDaPartida {
    * a migração, leitura falhou, dado estranho): a tela mostra o "+N XP" de sempre, sem conta nenhuma.
    */
   composicao?: ComposicaoDoXp;
+  /**
+   * REGRA 3 (07/12/2026): a composição do XP gravada em `xp_composicao_v3` — só com crédito de regra 3
+   * (`partida_v3`/`mesa_torneio_v3`) e só se fechar com o crédito. Ausente = crédito de regra antiga (ou composição
+   * ilegível): a tela segue como antes, sem a sequência de recompensa.
+   */
+  composicaoV3?: ComposicaoV3;
+}
+
+/** A composição da regra 3, parcela a parcela. `total` é o bruto (base + bônus); o crédito é `total − reducaoDiaria`. */
+export interface ComposicaoV3 {
+  modalidade: Modalidade;
+  fase: Fase;
+  posicao: Posicao;
+  pontos: number;
+  base: number;
+  bonusClassificacao: number;
+  /** Pode ser NEGATIVO (desempenho abaixo de zero ponto). */
+  bonusDesempenho: number;
+  bonusFase: number;
+  reducaoDiaria: number;
+  total: number;
+}
+
+/** A linha de `xp_composicao_v3`. Outras colunas que um dia apareçam são ignoradas. */
+export interface LinhaDaComposicaoV3 {
+  partida_id?: unknown;
+  modalidade?: unknown;
+  fase?: unknown;
+  posicao?: unknown;
+  pontos?: unknown;
+  base?: unknown;
+  bonus_classificacao?: unknown;
+  bonus_desempenho?: unknown;
+  bonus_fase?: unknown;
+  reducao_diaria?: unknown;
+  total?: unknown;
+  regra?: unknown;
+}
+
+/** Uma mesa de torneio online JÁ creditada (regra 3): o lançamento do ledger + a composição que o acompanha. */
+export interface MesaCreditada {
+  /** `<torneioId>:<fase>:<mesa>` */
+  partidaId: string;
+  xpDelta: number;
+  lancamento: number;
+  composicaoV3: ComposicaoV3;
 }
 
 /** O XP de uma partida, parcela a parcela. `liquido` é sempre o `xpDelta` do crédito. */
@@ -107,6 +154,12 @@ export interface PortaDeProgresso {
    * tem (teste, publicação antiga) continua valendo, e o crédito sai sem composição.
    */
   composicaoDaPartida?(partidaId: string): Resposta<LinhaDaComposicao>;
+  /** REGRA 3: a composição `xp_composicao_v3` de uma partida tradicional online. Opcional (banco sem a migração). */
+  composicaoV3DaPartida?(partidaId: string): Resposta<LinhaDaComposicaoV3>;
+  /** REGRA 3: os lançamentos `mesa_torneio_v3` desta conta neste torneio (`partida_id` começa por `<torneioId>:`). */
+  mesasDoTorneioV3?(torneioId: string): Resposta<{ partida_id: string; xp_delta: number; id: number }[]>;
+  /** REGRA 3: as composições `xp_composicao_v3` desta conta neste torneio. */
+  composicoesDoTorneioV3?(torneioId: string): Resposta<LinhaDaComposicaoV3[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -128,6 +181,34 @@ export function lerComposicao(d: LinhaDaComposicao | null | undefined, xpDelta: 
   if ((p !== 0 && p !== 60) || l !== xpDelta || b - p - r !== l) return null;
   return { bruto: b, penalidadeRei: p, reducaoDiaria: r, liquido: l };
 }
+
+/**
+ * A composição da regra 3 só passa se for INTEIRA e coerente com o crédito: inteiros, modalidade/fase/posição
+ * que existem, bruto = base + bônus (o desempenho pode ser negativo), `bruto − redução = crédito` e `total`
+ * igual ao bruto ou ao crédito (as duas leituras do contrato). Qualquer outra coisa = "não sei": a tela não inventa.
+ */
+export function lerComposicaoV3(d: LinhaDaComposicaoV3 | null | undefined, xpDelta: number): ComposicaoV3 | null {
+  if (!d || typeof d !== "object") return null;
+  const { modalidade, fase, posicao, pontos } = d;
+  if (!ehModalidade(modalidade) || !(fasesDaModalidade(modalidade) as readonly unknown[]).includes(fase)) return null;
+  if (!(POSICOES as readonly unknown[]).includes(posicao)) return null;
+  const qualquer = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
+  if (!qualquer(pontos) || !qualquer(d.bonus_classificacao) || !qualquer(d.bonus_desempenho) || !qualquer(d.bonus_fase)) return null;
+  if (!inteiro(d.base) || !inteiro(d.reducao_diaria) || !inteiro(d.total) || !inteiro(xpDelta)) return null;
+  const bruto = d.base + d.bonus_classificacao + d.bonus_desempenho + d.bonus_fase;
+  if (bruto < 0 || bruto - d.reducao_diaria !== xpDelta) return null;
+  if (d.total !== bruto && d.total !== xpDelta) return null;
+  if (d.regra !== undefined && d.regra !== 3) return null;
+  return {
+    modalidade, fase: fase as Fase, posicao: posicao as Posicao, pontos, base: d.base,
+    bonusClassificacao: d.bonus_classificacao, bonusDesempenho: d.bonus_desempenho, bonusFase: d.bonus_fase,
+    reducaoDiaria: d.reducao_diaria, total: bruto,
+  };
+}
+
+/** `<torneioId>:<fase>:<mesa>` — o id do lançamento de uma mesa de torneio online. */
+const PARTIDA_DE_MESA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:\d{1,2}:\d{1,3}$/i;
+export const partidaDeMesaValida = (id: unknown): id is string => typeof id === "string" && PARTIDA_DE_MESA.test(id);
 
 /** A sequência só passa se vier INTEIRA e coerente; senão a tela fica como era antes dela. */
 function lerSequencia(d: LinhaDoMeuProgresso): SequenciaDoJogador | null {
@@ -196,6 +277,14 @@ export function criarLeitorDeProgresso(porta: () => Promise<PortaDeProgresso | n
         } catch {
           // banco sem a tabela (migração não aplicada), rede: sem composição, e só
         }
+        // REGRA 3: idem — a composição nova é um detalhe; falhar em lê-la devolve o crédito sem ela.
+        try {
+          const c3 = p.composicaoV3DaPartida ? await p.composicaoV3DaPartida(matchId) : null;
+          const v3 = c3 && !c3.error ? lerComposicaoV3(c3.data, credito.xpDelta) : null;
+          if (v3) credito.composicaoV3 = v3;
+        } catch {
+          // idem
+        }
         return credito;
       } catch {
         return null;
@@ -216,6 +305,33 @@ export function criarLeitorDeProgresso(porta: () => Promise<PortaDeProgresso | n
         const credito: CreditoDaPartida = { xpDelta: data.xp_delta, posicao: data.posicao };
         if (Number.isSafeInteger(data.id) && (data.id as number) > 0) credito.lancamento = data.id as number;
         return credito;
+      } catch {
+        return null;
+      }
+    },
+
+    /**
+     * REGRA 3: as mesas deste torneio online JÁ creditadas a esta conta (RLS), com a composição de cada uma.
+     * `null` = não deu para ler (sem sessão, banco sem a migração, erro); `[]` = nada creditado ainda. Só entram
+     * mesas cujo lançamento E composição existem, são do torneio pedido e fecham entre si.
+     */
+    async mesasDoTorneioCreditadas(torneioId: string): Promise<MesaCreditada[] | null> {
+      if (!matchIdValido(torneioId) || !temSessao()) return null;
+      try {
+        const p = await porta();
+        if (!p?.mesasDoTorneioV3 || !p.composicoesDoTorneioV3) return null;
+        const [lanc, comps] = await Promise.all([p.mesasDoTorneioV3(torneioId), p.composicoesDoTorneioV3(torneioId)]);
+        if (lanc.error || !Array.isArray(lanc.data) || comps.error || !Array.isArray(comps.data)) return null;
+        const prefixo = `${torneioId.toLowerCase()}:`;
+        const saida: MesaCreditada[] = [];
+        for (const l of lanc.data) {
+          if (!l || !partidaDeMesaValida(l.partida_id) || !l.partida_id.toLowerCase().startsWith(prefixo)) continue;
+          if (!inteiro(l.xp_delta) || !Number.isSafeInteger(l.id) || l.id <= 0) continue;
+          const c = comps.data.find((x) => typeof x?.partida_id === "string" && x.partida_id.toLowerCase() === l.partida_id.toLowerCase());
+          const v3 = lerComposicaoV3(c, l.xp_delta);
+          if (v3) saida.push({ partidaId: l.partida_id.toLowerCase(), xpDelta: l.xp_delta, lancamento: l.id, composicaoV3: v3 });
+        }
+        return saida.sort((a, b) => a.lancamento - b.lancamento);
       } catch {
         return null;
       }
@@ -298,6 +414,13 @@ export function leitorDeProgressoConfigurado(): LeitorDeProgresso | null {
       // Num banco SEM a migração a tabela não existe: o erro vira "sem composição" lá em cima.
       composicaoDaPartida: async (partidaId) =>
         await c.from("xp_composicao").select("*").eq("partida_id", partidaId).maybeSingle<LinhaDaComposicao>(),
+      // REGRA 3 (07/12/2026): leitura PRÓPRIA (RLS) do ledger e da composição novos. Só leitura, `*` pelo mesmo motivo.
+      composicaoV3DaPartida: async (partidaId) =>
+        await c.from("xp_composicao_v3").select("*").eq("partida_id", partidaId).maybeSingle<LinhaDaComposicaoV3>(),
+      mesasDoTorneioV3: async (torneioId) =>
+        await c.from("xp_eventos").select("partida_id, xp_delta, id").eq("motivo", "mesa_torneio_v3").like("partida_id", `${torneioId}:%`),
+      composicoesDoTorneioV3: async (torneioId) =>
+        await c.from("xp_composicao_v3").select("*").like("partida_id", `${torneioId}:%`),
     };
   }, () => sessaoGuardada(r.url));
   leitorUnico = { url: r.url, leitor };

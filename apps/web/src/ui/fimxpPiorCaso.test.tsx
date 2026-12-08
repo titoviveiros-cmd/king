@@ -45,7 +45,7 @@ export const PENDENTE = renderToStaticMarkup(<XpPendente fase="nao-confirmado" /
 describe("fixture do Playwright — o estado pendente", () => {
   it("é o markup ATUAL do XpPendente no texto mais longo", () => {
     if (process.env.ATUALIZAR_FIXTURE) writeFileSync(ARQUIVO_PENDENTE, `${PENDENTE}\n`);
-    expect(PENDENTE).toContain("XP em confirmação");
+    expect(PENDENTE).toContain("XP a confirmar");
     expect(PENDENTE).not.toMatch(/\d/);
     expect(readFileSync(ARQUIVO_PENDENTE, "utf8").replace(/\r\n/g, "\n").trim()).toBe(PENDENTE);
   });

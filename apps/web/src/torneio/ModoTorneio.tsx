@@ -28,6 +28,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useKingGame } from "../game/useKingGame.js";
 import { TEMPOS } from "../game/timings.js";
 import { armazenamentoDoDono } from "../game/donoDosSaves.js";
+import { recompensaLocal, type RecompensaDaPartida } from "../game/recompensaDoXp.js";
+import { marcarXpLocalVisto } from "../game/xpLocal.js";
+import { registrarMesaDoTorneio } from "../game/xpLocalDasPartidas.js";
+import { RecompensaDaPartidaTela } from "../ui/RecompensaDaPartida.js";
 import { Mesa } from "../ui/Mesa.js";
 import { useBotaoVoltar } from "../ui/useBotaoVoltar.js";
 import type { Avatar } from "../ui/avatares.js";
@@ -221,6 +225,26 @@ export default function ModoTorneio({
     if (p) ligar(p);
   }, [ligar]);
 
+  // ── O XP LOCAL DA MESA (regra 3): cada mesa CONCLUÍDA do humano credita, com a fase real, no instante em que a
+  // classificação oficial existe — idempotente pelo id estável do save (formato + semente + mesa). Retomar na tela
+  // de classificação (app fechado entre a última carta e o resultado) credita a mesma coisa, uma vez. A sequência
+  // aparece uma vez por mesa; eliminar depois nunca tira o ganho. Mesas de bots e 1–9 mãos não rendem nada.
+  const [recompensa, setRecompensa] = useState<{ r: RecompensaDaPartida; avanca: boolean } | null>(null);
+  const mesaClassificada = tela.t === "classificacao" ? tela.mesaId : null;
+  useEffect(() => {
+    const t = atual.current;
+    if (!mesaClassificada || !t) return;
+    const out = registrarMesaDoTorneio(t, mesaClassificada, arm);
+    if (!out) return;
+    const reg = out.registro;
+    if ((reg.tipo !== "creditado" && reg.tipo !== "ja-creditado") || !reg.lancamento) return;
+    if (reg.tipo === "ja-creditado" && reg.lancamento.visto) return;
+    const r = recompensaLocal(reg);
+    if (!r) return;
+    marcarXpLocalVisto(reg.lancamento.id, arm);
+    setRecompensa({ r, avanca: out.avanca });
+  }, [mesaClassificada, arm]);
+
   // ── a CONSULTA DA CHAVE (painel por cima da Mesa) ──
   // Guarda a TELA (o objeto) sobre a qual foi aberta: qualquer troca de tela — fim da partida,
   // "Recomeçar", sair — cria um objeto novo e o painel deixa de valer sozinho. Abrir e fechar não
@@ -367,6 +391,14 @@ export default function ModoTorneio({
   const comSaida = (conteudo: ReactNode) => (
     <>
       {conteudo}
+      {recompensa && tela.t === "classificacao" && (
+        <RecompensaDaPartidaTela
+          r={recompensa.r}
+          rotuloContinuar={recompensa.avanca ? "Próxima fase" : "Continuar"}
+          onContinuar={() => { setRecompensa(null); depoisDaClassificacao(); }}
+          onFechar={() => setRecompensa(null)}
+        />
+      )}
       {saidaAberta && <ConfirmarSaida onFicar={ficar} onPausar={pausar} onEncerrar={encerrar} />}
     </>
   );

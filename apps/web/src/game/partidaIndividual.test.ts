@@ -354,7 +354,9 @@ describe("a ligação com a tela (na fonte)", () => {
   const ler = (f: string) => readFileSync(join(__dirname, f), "utf8");
   it("a individual grava a cada mudança, até a última carta, e só sai quando o placar aparece inteiro", () => {
     const hook = ler("usePartidaIndividual.ts");
-    expect(hook).toContain("p.aoMudar = () => { l.arm ??= armazenamentoDoDono(); gravarPartida(p, {}, l.arm); };");
+    expect(hook).toContain("l.arm ??= armazenamentoDoDono();");
+    expect(hook).toContain("gravarPartida(p, {}, l.arm);");
+    expect(hook).toContain("if (p.finished()) registrarFimIndividual(p, l.arm);"); // XP local: só com a partida terminada
     expect(hook).toContain("pararOculto: true");
     expect(ler("../ui/PlacarFinal.tsx")).toContain("if (resultadoInteiro) onResultadoVisto?.();");
     expect(ler("../App.tsx")).toContain("onResultadoVisto={g.resultadoVisto}");
