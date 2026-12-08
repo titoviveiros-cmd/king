@@ -1,0 +1,62 @@
+# Simulação do FECHAMENTO do XP — políticas de redução diária
+semente-mestra 20261207 · partidas 4000 · torneios por formato 1000 · dias simulados por célula 365 · economia CONFIG_XP_ATIVA (110/105/100/60/55/50)
+XP por partida/mesa = MEDIDO (motor real, 4 × Bot Normal); tempo = ESTIMADO: tradicional online 25 min, individual 15 min,
+mesa de torneio = duração documentada ÷ mesas (online 32 25.5, online 16 26.0, individual 32 15.0, individual 16 15.0 min).
+Regra de cada política: da 7ª entrada com XP do dia em diante, ÷ 4 (XP = trunc(total/4)).
+  P0 = atual (20261207): só a tradicional online conta e é reduzida; mesa e individual nunca;
+  P1 = cada partida e cada MESA contam 1, cada uma decide a sua redução;
+  P2 = contrato do fechamento: partida = 1; torneio = 1 no dia da 1ª mesa; as mesas herdam a situação da 1ª.
+
+## (i.1) XP por dia — média de 365 dias [p10–p90] · entre parênteses: XP/h · mesmas sementes nas três políticas
+estratégia | h/dia | P0 atual | P1 cada mesa | P2 contrato | P2 − P0
+só tradicional online | 1 | 249 [205–296] (299/h) | 249 [205–296] (299/h) | 249 [205–296] (299/h) | +0
+só tradicional online | 2 | 497 [435–564] (298/h) | 497 [435–564] (298/h) | 497 [435–564] (298/h) | +0
+só tradicional online | 4 | 838 [762–918] (224/h) | 838 [762–918] (224/h) | 838 [762–918] (224/h) | +0
+só tradicional online | 8 | 1147 [1057–1237] (145/h) | 1147 [1057–1237] (145/h) | 1147 [1057–1237] (145/h) | +0
+só torneio online 32 completo | 1 | 284 [226–345] (335/h) | 284 [226–345] (335/h) | 284 [226–345] (335/h) | +0
+só torneio online 32 completo | 2 | 595 [484–728] (350/h) | 595 [484–728] (350/h) | 595 [484–728] (350/h) | +0
+só torneio online 32 completo | 4 | 1370 [1193–1541] (358/h) | 1025 [872–1175] (268/h) | 1348 [1092–1541] (352/h) | -22
+só torneio online 32 completo | 8 | 2728 [2473–2982] (357/h) | 1351 [1192–1504] (177/h) | 1967 [1388–2552] (257/h) | -761
+só torneio online 16 completo | 1 | 281 [214–356] (324/h) | 281 [214–356] (324/h) | 281 [214–356] (324/h) | +0
+só torneio online 16 completo | 2 | 582 [477–704] (336/h) | 582 [477–704] (336/h) | 582 [477–704] (336/h) | +0
+só torneio online 16 completo | 4 | 1346 [1181–1524] (345/h) | 1001 [859–1144] (257/h) | 1320 [1066–1524] (339/h) | -26
+só torneio online 16 completo | 8 | 2726 [2442–2973] (349/h) | 1345 [1184–1493] (172/h) | 1877 [1386–2363] (241/h) | -849
+1ª mesa e sair, online 32 (repetido) | 1 | 279 [227–324] (328/h) | 279 [227–324] (328/h) | 279 [227–324] (328/h) | +0
+1ª mesa e sair, online 32 (repetido) | 2 | 553 [481–628] (325/h) | 553 [481–628] (325/h) | 553 [481–628] (325/h) | +0
+1ª mesa e sair, online 32 (repetido) | 4 | 1234 [1144–1331] (323/h) | 922 [837–1008] (241/h) | 922 [837–1008] (241/h) | -312
+1ª mesa e sair, online 32 (repetido) | 8 | 2479 [2337–2624] (324/h) | 1236 [1147–1321] (162/h) | 1236 [1147–1321] (162/h) | -1243
+1ª mesa e sair, online 16 (repetido) | 1 | 265 [215–311] (305/h) | 265 [215–311] (305/h) | 265 [215–311] (305/h) | +0
+1ª mesa e sair, online 16 (repetido) | 2 | 526 [458–595] (304/h) | 526 [458–595] (304/h) | 526 [458–595] (304/h) | +0
+1ª mesa e sair, online 16 (repetido) | 4 | 1188 [1086–1294] (304/h) | 888 [804–975] (228/h) | 888 [804–975] (228/h) | -299
+1ª mesa e sair, online 16 (repetido) | 8 | 2361 [2207–2508] (303/h) | 1176 [1087–1267] (151/h) | 1176 [1087–1267] (151/h) | -1185
+alternando (trad. online → torneio online 16 → individual → torneio individual 32) | 1 | 257 [209–304] (303/h) | 257 [209–304] (303/h) | 257 [209–304] (303/h) | +0
+alternando (trad. online → torneio online 16 → individual → torneio individual 32) | 2 | 569 [448–741] (315/h) | 569 [448–741] (315/h) | 569 [448–741] (315/h) | +0
+alternando (trad. online → torneio online 16 → individual → torneio individual 32) | 4 | 1248 [1078–1439] (323/h) | 821 [707–976] (213/h) | 1073 [761–1389] (278/h) | -175
+alternando (trad. online → torneio online 16 → individual → torneio individual 32) | 8 | 2512 [2297–2744] (320/h) | 1123 [1010–1274] (143/h) | 1366 [1072–1700] (174/h) | -1146
+individual autenticado (só tradicional individual) | 1 | 251 [220–282] (251/h) | 251 [220–282] (251/h) | 251 [220–282] (251/h) | +0
+individual autenticado (só tradicional individual) | 2 | 499 [455–543] (249/h) | 404 [368–445] (202/h) | 404 [368–445] (202/h) | -95
+individual autenticado (só tradicional individual) | 4 | 999 [936–1061] (250/h) | 528 [487–567] (132/h) | 528 [487–567] (132/h) | -471
+individual autenticado (só tradicional individual) | 8 | 1997 [1906–2085] (250/h) | 770 [724–813] (96/h) | 770 [724–813] (96/h) | -1227
+individual autenticado (só torneio individual 32 completo) | 1 | 320 [261–388] (320/h) | 320 [261–388] (320/h) | 320 [261–388] (320/h) | +0
+individual autenticado (só torneio individual 32 completo) | 2 | 658 [571–747] (329/h) | 530 [456–612] (265/h) | 654 [570–747] (327/h) | -3
+individual autenticado (só torneio individual 32 completo) | 4 | 1327 [1197–1459] (332/h) | 699 [617–779] (175/h) | 1044 [741–1374] (261/h) | -283
+individual autenticado (só torneio individual 32 completo) | 8 | 2653 [2502–2833] (332/h) | 1019 [937–1106] (127/h) | 1350 [1045–1678] (169/h) | -1303
+(minutos efetivamente jogados por dia: a última partida/mesa só entra se couber nas horas; ver o código)
+
+## (i.2) "1ª mesa e sair" × torneio completo sob P2 (XP/dia médio)
+formato | h/dia | completo | 1ª mesa e sair | completo − sair | sair rende mais?
+online 32 | 1 | 284 | 279 | +6 | não
+online 32 | 2 | 595 | 553 | +42 | não
+online 32 | 4 | 1348 | 922 | +426 | não
+online 32 | 8 | 1967 | 1236 | +731 | não
+online 16 | 1 | 281 | 265 | +16 | não
+online 16 | 2 | 582 | 526 | +56 | não
+online 16 | 4 | 1320 | 888 | +432 | não
+online 16 | 8 | 1877 | 1176 | +701 | não
+resultado: "1ª mesa e sair" rende mais que o completo em 0 de 8 células sob P2
+
+## (i.3) hierarquia por partida/mesa EQUIVALENTE (mesma posição e mesmos pontos, −5000..5000), economia oficial
+fase inicial, as 6 modalidades em ordem estrita (torneio_online_32 > torneio_online_16 > tradicional_online > torneio_individual_32 > torneio_individual_16 > tradicional_individual): 40004 combinações ok, 0 falha(s)
+fases semifinal e final (as que o 16 e o 32 têm em comum): online32 > online16 > individual32 > individual16 em 80008 combinações, 0 falha(s)
+(por TORNEIO completo a ordem online × individual se mantém — seção (b) da simulação principal; por dia ela depende da política: tabela (i.1))
+
