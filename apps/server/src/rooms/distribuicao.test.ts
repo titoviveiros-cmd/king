@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { matchMaker } from "colyseus";
-import { cardId, jogarMesaDeBots, type MatchState, type Seat } from "@king/engine";
+import { USO, cardId, derivar, jogarMesaDeBots, type MatchState, type Seat } from "@king/engine";
 import { configurarVerificador, restaurarVerificador } from "../auth/identidade.js";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { servidor } from "../app.js";
@@ -21,7 +21,7 @@ import {
 } from "./TorneioRoom.js";
 import { armazemEmDisco, configurarArmazem } from "../torneio/armazem.js";
 import {
-  confirmar, criarTorneio, iniciar, inscrever, restaurarLimites, sorteioDaSemente, temHumano,
+  confirmar, criarTorneio, iniciar, inscrever, restaurarLimites, sementeDaMesa, sorteioDaSemente, temHumano,
   type MesaOnline, type TorneioOnline,
 } from "../torneio/coordenador.js";
 import { Participante, ate, criarEmissor, type ClienteSdk, type Emissor } from "../torneio/apoioDeTeste.js";
@@ -160,6 +160,39 @@ describe("o que é público não tem relação com a semente do torneio", () => 
     expect(t.participantes.filter((p) => !p.humano).map((p) => p.avatar).join())
       .not.toBe(refeito.participantes.filter((p) => !p.humano).map((p) => p.avatar).join());
   }, 30_000);
+
+  it("SEMENTE DAS MESAS (08/12/2026): 256 bits só no servidor e no arquivo — nem no estado, nem nas mensagens, nem no log", async () => {
+    const registro: string[] = [];
+    for (const nivel of ["log", "info", "warn", "error", "debug"] as const) {
+      const original = console[nivel].bind(console);
+      vi.spyOn(console, nivel).mockImplementation((...a: unknown[]) => { registro.push(a.map(String).join(" ")); original(...a); });
+    }
+    const { hs, codigo } = await iniciado();
+    // As mesas só de bots da fase 0 terminam: passa pelo resultado, pela classificação e pelos logs do caminho.
+    const soDeBots = () => torneio(codigo).mesas.filter((m) => m.fase === 0 && !temHumano(torneio(codigo), m));
+    await ate(() => soDeBots().length >= 2 && soDeBots().every((m) => m.resultado), 60_000, "mesas de bots");
+    const t = torneio(codigo);
+    const segredo = t.sementeDasMesas!;
+    expect(segredo).toMatch(/^[0-9a-f]{64}$/);
+    for (const m of t.mesas) expect(m.semente).toBe(sementeDaMesa(t, m.fase, m.indice));
+    for (const m of t.mesas) expect(m.semente).not.toBe(derivar(t.semente, USO.mesa, m.fase, m.indice));
+    // No arquivo (0600, a retomada precisa dela), sim.
+    const [nome] = readdirSync(dir).filter((f) => f.endsWith(".json"));
+    expect(readFileSync(join(dir, nome), "utf8")).toContain(`"sementeDasMesas":"${segredo}"`);
+    // No que os clientes recebem e no log, não: nem a chave, nem semente nenhuma.
+    for (const h of hs) {
+      const estado = JSON.stringify(h.sala!.state);
+      const mensagens = JSON.stringify([h.voce, h.mesas, h.recusas, h.prazos, h.intervalos, h.saidas, h.presencas]);
+      for (const visto of [estado, mensagens]) {
+        expect(visto).not.toContain(segredo);
+        expect(visto).not.toMatch(/semente/i);
+        for (const m of t.mesas) expect(visto).not.toContain(String(m.semente));
+      }
+    }
+    const log = registro.join("\n");
+    expect(log).not.toContain(segredo);
+    expect(log).not.toMatch(/sementeDasMesas/);
+  }, 90_000);
 
   it("esquecer de escolher o sorteio usa o do sistema: mesma semente e mesmo elenco, chaves diferentes", () => {
     const chaves = Array.from({ length: 3 }, () => {

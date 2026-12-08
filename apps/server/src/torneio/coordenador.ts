@@ -25,6 +25,7 @@ import {
   mesasDaFaseDoTorneio, mesmosFatos, shuffle,
   type Classificacao, type FatosDaMesa, type FormatoId,
 } from "@king/engine";
+import { createHmac, randomBytes } from "node:crypto";
 import { embaralharSeguro, inteiroSeguro } from "../match/baralho.js";
 import { AVATARES, AVATARES_DE_BOT, NIVEL_DO_AVATAR, NOMES_DE_BOT, TEMAS_DA_MESA, TEMAS_LIVRES, avatarValido, temaValido, type Avatar, type TemaDaMesa } from "../rooms/identidade.js";
 /** A frase da recusa de um avatar ainda bloqueado para a conta. */
@@ -191,10 +192,18 @@ export interface TorneioOnline {
   participantes: ParticipanteOnline[];
   mesas: MesaOnline[];
   /**
-   * SERVER-ONLY. Dela saem só as sementes de desempate das mesas. As cartas e o sorteio público
-   * (chave, nomes e avatares dos bots) NÃO saem dela: o que todos veem não tem relação com ela.
+   * SERVER-ONLY. 32 bits. As cartas e o sorteio público (chave, nomes e avatares dos bots) NÃO saem
+   * dela. Só decide as sementes de desempate das mesas nos torneios SEM `sementeDasMesas` (arquivos
+   * gravados antes de 08/12/2026); nos novos, fica só pela forma do arquivo e pelos testes.
    */
   semente: number;
+  /**
+   * SERVER-ONLY (08/12/2026). 256 bits do `crypto`, em hex: a chave do HMAC-SHA-256 de onde saem as
+   * sementes das mesas (`sementeDaMesa`). Uma semente de mesa não leva a esta chave nem às outras mesas.
+   * Fica no processo e no arquivo do torneio (0600); nunca no estado sincronizado, em mensagem ou em log.
+   * Ausente = arquivo anterior: as mesas dele seguem a derivação antiga, para retomar igual.
+   */
+  sementeDasMesas?: string;
   campeao: number | null;
   motivo: string | null;
   proximaOrdem: number;
@@ -261,8 +270,38 @@ export const totalDeFases = (t: Pick<TorneioOnline, "formato">): number => fases
 
 // ═══════════════════════════════ CRIAÇÃO E LOBBY ═══════════════════════════════
 
-export function criarTorneio(p: { id: string; codigo: string; formato: FormatoId; agora: number; semente: number }): TorneioOnline {
+// ═══════════════════════════════ SEMENTES DAS MESAS ═══════════════════════════════
+//
+// A semente de uma mesa só desempata (`classificar`). Antes, saía de `derivar(semente, …)`, do motor:
+// misturas de 32 bits INVERSÍVEIS — quem tivesse a semente de uma mesa voltaria à do torneio e dali às
+// de todas as outras mesas e fases. Agora sai de um HMAC-SHA-256 com chave de 256 bits do `crypto`.
+// A derivação antiga continua só para os arquivos gravados antes (sem `sementeDasMesas`).
+
+const FORMA_DA_SEMENTE_DAS_MESAS = /^[0-9a-f]{64}$/;
+
+/** 256 bits do gerador criptográfico do sistema, em hex. Um por torneio, sorteado na criação. */
+export const novaSementeDasMesas = (): string => randomBytes(32).toString("hex");
+
+/** A semente de desempate da mesa (fase, índice). Determinística dado o torneio: a retomada refaz igual. */
+export function sementeDaMesa(t: Pick<TorneioOnline, "semente" | "sementeDasMesas">, fase: number, indice: number): number {
+  if (t.sementeDasMesas === undefined) return derivar(t.semente, USO.mesa, fase, indice); // arquivo anterior
+  return createHmac("sha256", Buffer.from(t.sementeDasMesas, "hex"))
+    .update(`king:torneio:mesa:v1:${fase}:${indice}`)
+    .digest()
+    .readUInt32BE(0);
+}
+
+/**
+ * `sementeDasMesas`: a produção (`TorneioRoom`) SEMPRE passa `novaSementeDasMesas()`. Omitir é o caminho
+ * dos testes reproduzíveis e o mesmo dos arquivos antigos (derivação antiga, só desempate).
+ */
+export function criarTorneio(p: {
+  id: string; codigo: string; formato: FormatoId; agora: number; semente: number; sementeDasMesas?: string;
+}): TorneioOnline {
   if (!ehFormato(p.formato)) throw new Error("formato desconhecido");
+  if (p.sementeDasMesas !== undefined && !FORMA_DA_SEMENTE_DAS_MESAS.test(p.sementeDasMesas)) {
+    throw new Error("semente das mesas fora da forma (256 bits em hex)");
+  }
   return {
     versao: 1,
     id: p.id,
@@ -277,6 +316,7 @@ export function criarTorneio(p: { id: string; codigo: string; formato: FormatoId
     participantes: [],
     mesas: [],
     semente: p.semente >>> 0,
+    ...(p.sementeDasMesas !== undefined ? { sementeDasMesas: p.sementeDasMesas } : {}),
     campeao: null,
     motivo: null,
     proximaOrdem: 0,
@@ -482,7 +522,7 @@ export function iniciar(
 function novaMesa(t: TorneioOnline, fase: number, indice: number, assentos: number[]): MesaOnline {
   return {
     id: idDaMesaOnline(fase, indice), fase, indice, assentos,
-    semente: derivar(t.semente, USO.mesa, fase, indice),
+    semente: sementeDaMesa(t, fase, indice),
     estado: "pendente", tentativas: 0, chave: null, resultado: null,
   };
 }
@@ -1115,6 +1155,9 @@ export function desserializar(texto: string): TorneioOnline | null {
   if (!ehTexto(o.id) || !ehTexto(o.codigo) || !ehFormato(o.formato)) return null;
   if (!["lobby", "andamento", "encerrado", "interrompido"].includes(o.status as string)) return null;
   if (!ehInteiro(o.criadoEm) || !ehTempo(o.iniciadoEm) || !ehTempo(o.encerradoEm) || !ehInteiro(o.semente) || !ehInteiro(o.proximaOrdem)) return null;
+  // Semente das mesas (08/12/2026): ausente = arquivo anterior; presente, só na forma exata. Trocar ou
+  // tirar o campo de um arquivo novo também não passa: as sementes gravadas deixam de bater (`consistente`).
+  if (o.sementeDasMesas !== undefined && !(ehTexto(o.sementeDasMesas) && FORMA_DA_SEMENTE_DAS_MESAS.test(o.sementeDasMesas))) return null;
   if (!(o.anfitriao === null || ehTexto(o.anfitriao))) return null;
   if (!(o.campeao === null || ehInteiro(o.campeao)) || !(o.motivo === null || ehTexto(o.motivo))) return null;
   if (!Array.isArray(o.inscritos) || !Array.isArray(o.participantes) || !Array.isArray(o.mesas)) return null;
@@ -1210,7 +1253,7 @@ function consistente(t: TorneioOnline, n: number): boolean {
     const mesas = mesasDaFase(t, f);
     if (mesas.length !== mesasDaFaseDoTorneio(n, f) || f >= fases) return false;
     for (const [k, m] of mesas.entries()) {
-      if (m.indice !== k || m.semente !== derivar(t.semente, USO.mesa, f, k)) return false;
+      if (m.indice !== k || m.semente !== sementeDaMesa(t, f, k)) return false;
       if (f === 0) continue;
       const anteriores = mesasDaFase(t, f - 1);
       const a = anteriores[2 * k]?.resultado?.classificacao.ordem;
