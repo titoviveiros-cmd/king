@@ -30,6 +30,7 @@
     "test:xp-rei-sql": "npm run build:server && node scripts/testar-xp-rei-sql.mjs --provas",
     "test:rankings-sql": "node scripts/testar-rankings-sql.mjs --provas",
     "test:perfil-ranking-sql": "node scripts/testar-perfil-ranking-sql.mjs --provas",
+    "test:rankings-v2-sql": "node scripts/testar-rankings-v2-sql.mjs --provas",
     "test:funcoes": "tsc -p supabase/functions/tsconfig.json && vitest run --config supabase/functions/vitest.config.mts",
     "test:ops": "npm run build:server && node --test \"scripts/ops/*.test.mjs\"",
     "test:mutacao:analytics": "node scripts/mutar-analytics.mjs --e2e",
