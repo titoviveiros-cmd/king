@@ -239,7 +239,16 @@ describe("o cliente é SÓ LEITURA de progresso", () => {
   const ESCRITA_PERMITIDA = { arquivo: join("auth", "cosmeticos.ts"), chamadas: ['c.rpc("equipar_item", '] };
   // A LEITURA DO RANKING (07/12/2026): `ranking_xp` é uma RPC SÓ DE LEITURA (STABLE, provada em
   // scripts/testar-rankings-sql.mjs), num arquivo só. Não escreve; é a única outra `.rpc(` aceita.
-  const LEITURA_POR_RPC = { arquivo: join("auth", "ranking.ts"), chamada: 'c.rpc("ranking_xp", { periodo, limite })' };
+  // v2 (08/12/2026): + `ranking_xp_v2` e `evolucao_do_lancamento`, também STABLE e só leitura (provadas em
+  // scripts/testar-rankings-v2-sql.mjs, E10/E12), no MESMO arquivo. A lista é exata: qualquer outra `.rpc(` ali reprova.
+  const LEITURA_POR_RPC = {
+    arquivo: join("auth", "ranking.ts"),
+    chamadas: [
+      'c.rpc("ranking_xp", { periodo, limite })',
+      'c.rpc("ranking_xp_v2", { periodo, limite })',
+      'c.rpc("evolucao_do_lancamento", { lancamento })',
+    ],
+  };
 
   // O NOME NO RANKING (08/12/2026): a conta grava o PRÓPRIO perfil público (`players.display_name`/`avatar_id`) pela
   // política "cada um atualiza o próprio perfil". Não é progresso nem XP: a exceção é a chamada exata, num arquivo só.
@@ -249,7 +258,7 @@ describe("o cliente é SÓ LEITURA de progresso", () => {
     const culpados = fontes(RAIZ).filter((f) => {
       let t = semComentarios(readFileSync(f, "utf8"));
       if (f.endsWith(ESCRITA_PERMITIDA.arquivo)) for (const c of ESCRITA_PERMITIDA.chamadas) t = t.replace(c, "");
-      if (f.endsWith(LEITURA_POR_RPC.arquivo)) t = t.replace(LEITURA_POR_RPC.chamada, "");
+      if (f.endsWith(LEITURA_POR_RPC.arquivo)) for (const c of LEITURA_POR_RPC.chamadas) t = t.replace(c, "");
       if (f.endsWith(ESCRITA_DO_PERFIL.arquivo)) t = t.replace(ESCRITA_DO_PERFIL.chamada, "");
       return ESCRITA_NO_BANCO.test(t) || SEMPRE_PROIBIDO.test(t);
     });
@@ -269,7 +278,8 @@ describe("o cliente é SÓ LEITURA de progresso", () => {
   it("a exceção do equipar é UMA chamada (equipar_item), num arquivo só, e não fala de XP", () => {
     const todos = fontes(RAIZ).map((f) => ({ f, t: semComentarios(readFileSync(f, "utf8")) }));
     const leitura = todos.filter(({ f }) => f.endsWith(LEITURA_POR_RPC.arquivo));
-    expect(leitura.map(({ t }) => [t.split(".rpc(").length - 1, t.includes(LEITURA_POR_RPC.chamada)])).toEqual([[1, true]]);
+    expect(leitura.map(({ t }) => [t.split(".rpc(").length - 1, LEITURA_POR_RPC.chamadas.every((c) => t.includes(c))]))
+      .toEqual([[LEITURA_POR_RPC.chamadas.length, true]]);
     const comRpc = todos.filter(({ f, t }) => /\.rpc\s*\(/.test(t) && !f.endsWith(LEITURA_POR_RPC.arquivo));
     expect(comRpc.map(({ f }) => f.endsWith(ESCRITA_PERMITIDA.arquivo))).toEqual([true]);
     const t = comRpc[0].t;
