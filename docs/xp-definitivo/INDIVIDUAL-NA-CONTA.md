@@ -93,6 +93,16 @@ A partida individual e o mini-torneio agora têm **dois caminhos**, e os dois nu
 
 **Textos:** ficam num helper próprio, `game/soloNaConta.ts`. `RecompensaDaPartida.*`, `Ranking.*` e `Recordes.*` não foram editados (são da F3).
 
+### Alinhamento com a F1 (`feat/xpf-credito` 8606d19, migration `20261208120000_xp_fechamento.sql`)
+- `validarLancamentoV3`: `individual_v3` (tradicional_individual, 1 humano + 3 bots, `iniciadaEm` obrigatório, id UUID) e `mesa_torneio_v3` com `torneio_individual_32/16` (1 humano + 3 bots).
+- **Erros do banco no outbox v3:**
+  - `KXE01` (calculado com a economia anterior) e `KXE02` (sem economia vigente) = pendência no outbox, sem retentativa, como o `42883`;
+  - `22023` (recusa) = não repete e fica no disco para auditoria.
+  - Observação: o reprocessamento de hora em hora (uma tentativa) ainda o reenvia.
+- **Uma modalidade por torneio:** decidida pelos humanos **no início** (o elenco fecha em `iniciar`). **Uma mesa por fase por conta:** é a própria chave.
+- **Regra 3:** o serviço **não chama** `creditar_torneio_v1`. Pendências antigas da política proporcional ficam no disco. `cosmeticos_da_sala` só aparece em comentários; a consulta é `cosmeticos_dos_assentos`.
+- **Composição:** continua a do motor (`CONFIG_XP_ATIVA`); o banco recalcula e recusa divergência.
+
 ## 3. O que veio do protótipo `223b480` (não mergeado)
 
 | Do protótipo | Decisão |
