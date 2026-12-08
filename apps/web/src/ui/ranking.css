@@ -113,3 +113,42 @@
 @media (prefers-reduced-motion:reduce){
   .rk-linha.ouro .rk-coroa,.rk-lista.esqueleto .rk-linha{animation:none;}
 }
+
+/* ══════════════════ v2 (08/12/2026): Online / Neste aparelho, períodos, evolução e recordes por modalidade ══════════════════ */
+/* OS PERÍODOS: um seletor compacto logo abaixo das abas (Online e Neste aparelho) */
+.rk-periodos{display:flex;justify-content:center;gap:4px;margin:0 0 clamp(4px,1.2vh,10px);flex:none;}
+.rk-periodo-botao{min-height:28px;min-width:44px;padding:2px clamp(8px,1.8vw,14px);border-radius:999px;border:1px solid rgba(255,255,255,.14);
+  background:transparent;color:var(--muted);cursor:pointer;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.6vh,.76rem);white-space:nowrap;}
+.rk-periodo-botao.on{background:rgba(155,108,255,.24);border-color:rgba(155,108,255,.6);color:#fff;}
+.rk-periodo-botao:focus-visible{outline:2px solid var(--gold);outline-offset:1px;}
+
+/* A ROLAGEM: a lista e os recordes rolam juntos; a linha fixa do jogador fica fora, no pé */
+.rk-rolagem{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;padding-right:2px;}
+.rk-rolagem .rk-lista{flex:none;overflow:visible;}
+.rk-sub{margin:0;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.6vh,.74rem);letter-spacing:.1em;color:var(--muted);text-transform:uppercase;}
+
+/* A EVOLUÇÃO (↑ ↓ = —) sob a posição do próprio jogador */
+.rk-pos-coluna{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:2.2em;}
+.rk-evol{display:block;margin-top:1px;font-family:var(--disp);font-weight:800;font-size:clamp(.58rem,1.5vh,.7rem);line-height:1;letter-spacing:.02em;font-variant-numeric:tabular-nums;}
+.rk-evol.sobe{color:var(--turq);}
+.rk-evol.desce{color:#ff8fb3;}
+.rk-evol.igual,.rk-evol.sem{color:var(--faint);}
+
+/* RECORDES POR MODALIDADE (conta e aparelho) */
+.rk-modalidades{flex:none;padding:6px 8px;border-radius:12px;background:rgba(0,0,0,.2);border:1px dashed rgba(244,197,66,.35);}
+.rk-modalidades h3{margin:0 0 4px;font-family:var(--disp);font-weight:800;font-size:clamp(.64rem,1.7vh,.78rem);color:var(--gold);letter-spacing:.06em;}
+.rk-modalidades h3 small{color:var(--muted);font-weight:700;}
+.rk-modalidades ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;}
+.rk-modalidades li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:clamp(.6rem,1.55vh,.74rem);color:var(--muted);}
+.rk-modalidades li > b{color:#fff;font-family:var(--disp);font-weight:800;}
+.rk-mod-xp{margin-left:auto;}
+.rk-mod-xp b{color:var(--turq);}
+
+/* NESTE APARELHO: o tom "local" (sem coroa de ranking entre pessoas) */
+.rk-aparelho .rk-melhores .rk-pos{min-width:1.6em;}
+.rk-aparelho .rk-vazio small{font-family:var(--body,inherit);font-weight:600;color:var(--muted);}
+
+@media (max-height:400px){
+  .rk-periodos{margin-bottom:3px;}
+  .rk-periodo-botao{min-height:24px;}
+}

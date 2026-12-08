@@ -124,3 +124,5 @@
   .rc-barra-agora,.rc-xp.on{transition:none;}
 }
 .rc-scrim.sem-movimento .rc-painel,.rc-scrim.sem-movimento .rc-decomp li{animation:none;}
+.rc-ranking-sobe{color:var(--turq,#2dd4bf);font-weight:800;margin-left:2px;}
+.rc-ranking.sobe b{color:#ffe38a;}

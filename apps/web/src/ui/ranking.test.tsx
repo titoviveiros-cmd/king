@@ -5,10 +5,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parse } from "node-html-parser";
-import { ConteudoDoPeriodo, Ranking, SeuNomeNoRanking } from "./Ranking.js";
+import { ConteudoDoAparelho, ConteudoDoPeriodo, Ranking, SeuNomeNoRanking, textoDaEvolucao } from "./Ranking.js";
 import { criarGravadorDoPerfil } from "../auth/perfilDoRanking.js";
 import { lerResposta, type LeituraDoRanking, type Ranking as DadosDoRanking } from "../auth/ranking.js";
-import { respostaDeDemonstracao } from "./rankingDemo.js";
+import { rankingLocalDeDemonstracao, respostaDeDemonstracao } from "./rankingDemo.js";
+import type { LeituraDoRankingLocal } from "../game/rankingLocal.js";
 
 const noop = () => {};
 class Armazenamento {
@@ -86,18 +87,25 @@ describe("a lista do período", () => {
 });
 
 describe("a moldura", () => {
-  const tela = (aba?: "semanal" | "recordes") => parse(renderToStaticMarkup(
+  const tela = (aba?: "semanal" | "mensal" | "aparelho" | "recordes") => parse(renderToStaticMarkup(
     <Ranking progresso={null} leitor={null} leitorDeRecordes={null} onFechar={noop} abaInicial={aba} />));
 
-  it("quatro abas em dois grupos rotulados: XP (Semanal, Mensal, Histórico) e Pontos (Meus recordes)", () => {
+  it("três abas em dois grupos rotulados — XP (Online, Neste aparelho) e Pontos (Meus recordes) — e o seletor de período", () => {
     const r = tela();
-    expect(r.querySelectorAll(".rk-grupo.xp [role=tab]").map((b) => b.text)).toEqual(["Semanal", "Mensal", "Histórico"]);
+    expect(r.querySelectorAll(".rk-grupo.xp [role=tab]").map((b) => b.text)).toEqual(["Online", "Neste aparelho"]);
     expect(r.querySelectorAll(".rk-grupo.pontos [role=tab]").map((b) => b.text)).toEqual(["Meus recordes"]);
     expect(r.querySelector(".rk-grupo.xp small")!.text).toBe("XP");
     expect(r.querySelector(".rk-grupo.pontos small")!.text).toBe("Pontos");
-    expect(r.querySelector("[role=tab][aria-selected=true]")!.text).toBe("Semanal");
+    expect(r.querySelector("[role=tab][aria-selected=true]")!.text).toBe("Online");
+    expect(r.querySelectorAll(".rk-periodos [role=radio]").map((b) => [b.text, b.getAttribute("aria-checked")])).toEqual([
+      ["Semanal", "true"], ["Mensal", "false"], ["Histórico", "false"]]);
     expect(r.querySelector("[role=tabpanel]")!.classList.contains("xp")).toBe(true);
     expect(r.querySelector(".rk-demo")).toBeNull(); // sem o build de teste, nunca a faixa de demonstração
+    expect(tela("mensal").querySelector(".rk-periodos [aria-checked=true]")!.text).toBe("Mensal");
+    const ap = tela("aparelho");
+    expect(ap.querySelector("[role=tab][aria-selected=true]")!.text).toBe("Neste aparelho");
+    expect(ap.querySelector(".rk-periodos")).not.toBeNull();
+    expect(tela("recordes").querySelector(".rk-periodos")).toBeNull(); // pontos: sem período
   });
 
   it("a aba 'Meus recordes' é o conteúdo da tela 🏆, com o Top 3 deste aparelho", () => {
@@ -134,5 +142,99 @@ describe("a demonstração passa pelo MESMO validador da produção", () => {
     expect(r.topo.every((l) => l.nome === null || l.nome.startsWith("Exemplo"))).toBe(true);
     if (p === "semanal") expect([r.inicio, r.fim]).toEqual(["2026-12-07T03:00:00.000Z", "2026-12-14T03:00:00.000Z"]);
     if (p === "mensal") expect([r.inicio, r.fim]).toEqual(["2026-12-01T03:00:00.000Z", "2027-01-01T03:00:00.000Z"]);
+  });
+});
+
+describe("v2: evolução, distância e recordes por modalidade (online)", () => {
+  const comV2 = (evolucao: unknown, recordes: unknown = []) => lerResposta({
+    periodo: "semanal", inicio: "2026-12-07T03:00:00Z", fim: "2026-12-14T03:00:00Z", limite: 50, total: 9,
+    topo: [{ posicao: 1, nome: "Ana", avatar: null, nivel: 9, xp: 400 }],
+    eu: { posicao: 4, nome: "Eu", avatar: null, nivel: 3, xp: 120, faltam: 31, no_topo: false, evolucao, recordes },
+  }, "semanal")!;
+  const linhaFixa = (d: DadosDoRanking) => ver({ estado: "ok", ranking: d }).querySelector(".rk-eu")!;
+
+  it("↑N subiu, ↓N caiu, = manteve, — sem base; a distância continua ao lado", () => {
+    const sobe = linhaFixa(comV2({ antes: 7, agora: 4, subiu: 3 }));
+    expect(sobe.querySelector("[data-testid=rk-evolucao]")!.text).toBe("↑3");
+    expect(sobe.querySelector("[data-testid=rk-evolucao]")!.getAttribute("aria-label")).toContain("Subiu 3 posições desde antes do seu último crédito (7º → 4º)");
+    expect(sobe.querySelector(".rk-falta")!.text).toBe("Faltam 31 XP para passar o 3º");
+    expect(linhaFixa(comV2({ antes: 2, agora: 4, subiu: -2 })).querySelector("[data-testid=rk-evolucao]")!.text).toBe("↓2");
+    expect(linhaFixa(comV2({ antes: 4, agora: 4, subiu: 0 })).querySelector("[data-testid=rk-evolucao]")!.text).toBe("=");
+    expect(linhaFixa(comV2({ antes: null, agora: 4, subiu: null })).querySelector("[data-testid=rk-evolucao]")!.text).toBe("—");
+    expect(linhaFixa(comV2(null)).querySelector("[data-testid=rk-evolucao]")!.text).toBe("—");
+    // a v1 (sem o campo): "—" também, nunca um número
+    expect(ver({ estado: "ok", ranking: dados({ posicao: 3, nome: "J3", avatar: null, nivel: 8, xp: 400, faltam: 51, noTopo: true }) })
+      .querySelector("[data-testid=rk-evolucao]")!.text).toBe("—");
+  });
+
+  it("textoDaEvolucao: singular e plural", () => {
+    expect(textoDaEvolucao({ antes: 5, agora: 4, subiu: 1 }).leitura).toContain("Subiu 1 posição ");
+    expect(textoDaEvolucao({ antes: 3, agora: 4, subiu: -1 }).leitura).toContain("Caiu 1 posição ");
+  });
+
+  it("recordes por modalidade da conta: nome da modalidade, partidas, melhor colocação e melhor XP; vazio explica", () => {
+    const r = ver({ estado: "ok", ranking: comV2(null, [
+      { modalidade: "torneio_online_32", lancamentos: 2, melhor_xp: 248, xp: 300, melhor_posicao: 1 },
+      { modalidade: "tradicional_individual", lancamentos: 1, melhor_xp: 50, xp: 50, melhor_posicao: 3 }]) });
+    const itens = r.querySelectorAll("[data-testid=rk-recordes-conta] li");
+    expect(itens.map((l) => l.getAttribute("data-modalidade"))).toEqual(["torneio_online_32", "tradicional_individual"]);
+    expect(itens[0].text).toContain("Torneio online 32");
+    expect(itens[0].text).toContain("2 partidas · melhor colocação 1º");
+    expect(itens[0].text).toContain("melhor 248 XP · 300 no total");
+    expect(itens[1].text).toContain("Partida individual");
+    expect(ver({ estado: "ok", ranking: comV2(null, []) }).querySelector("[data-testid=rk-recordes-conta]")!.text).toContain("Nenhuma partida com XP na conta nesta semana");
+    // a v1 não tem recordes: a seção nem aparece
+    expect(ver({ estado: "ok", ranking: dados(null) }).querySelector("[data-testid=rk-recordes-conta]")).toBeNull();
+  });
+});
+
+describe("NESTE APARELHO: só os seus resultados, sem jogadores inventados", () => {
+  const verLocal = (l: LeituraDoRankingLocal | undefined, periodo: "semanal" | "historico" = "semanal") =>
+    parse(renderToStaticMarkup(<ConteudoDoAparelho periodo={periodo} leitura={l} />));
+  const vazio: LeituraDoRankingLocal = { estado: "ok", ranking: { periodo: "semanal", inicio: Date.parse("2026-12-07T03:00:00Z"), fim: Date.parse("2026-12-14T03:00:00Z"), xp: 0, partidas: 0, modalidades: [], melhores: [], completo: true } };
+
+  it("vazio: explica como jogar; diz 'neste aparelho' e que não vai para a conta", () => {
+    const r = verLocal(vazio);
+    expect(r.querySelector(".rk-vazio")!.text).toContain("Nenhuma partida individual com XP neste aparelho nesta semana");
+    expect(r.querySelector(".rk-periodo")!.text).toContain("07/12 a 13/12 · neste aparelho");
+    expect(r.querySelector("[data-testid=rk-nota-aparelho]")!.text).toContain("não vai para a conta, nem para o ranking online");
+    expect(r.querySelectorAll(".rk-rosto")).toHaveLength(0); // nenhum "jogador"
+  });
+
+  it("cheio: os melhores resultados (modalidade, fase, colocação na mesa, pontos, XP) e o resumo por modalidade", () => {
+    const l = rankingLocalDeDemonstracao("semanal", Date.parse("2026-12-09T15:00:00Z"));
+    const r = verLocal(l);
+    const linhas = r.querySelectorAll(".rk-melhores .rk-linha");
+    expect(linhas).toHaveLength(5);
+    expect(linhas[0].querySelector(".rk-nome")!.text).toBe("Copa Completa · Final");
+    expect(linhas[0].querySelector(".rk-nivel")!.text).toContain("1º lugar na mesa · +520 pts");
+    expect(linhas[0].querySelector(".rk-xp")!.text).toBe("139 XP");
+    expect(linhas[2].querySelector(".rk-nome")!.text).toBe("Partida individual"); // avulsa: sem fase
+    expect(r.querySelectorAll(".rk-modalidades li").map((x) => x.getAttribute("data-modalidade"))).toEqual(["tradicional_individual", "torneio_individual_16", "torneio_individual_32"]);
+    expect(r.querySelector(".rk-total")!.text).toBe("5 partidas · 463 XP");
+    expect(r.text).not.toMatch(/Jogador|Exemplo/);
+  });
+
+  it("incompleto avisa; indisponível explica; carregando não mostra número", () => {
+    const h = rankingLocalDeDemonstracao("historico", Date.parse("2026-12-09T15:00:00Z"));
+    expect(verLocal(h, "historico").querySelector("[data-testid=rk-nota-aparelho]")!.text).toContain("Partidas antigas sem detalhe");
+    expect(verLocal({ estado: "indisponivel" }).text).toContain("não estão disponíveis");
+    expect(verLocal(undefined).text).not.toMatch(/\d+ XP/);
+  });
+
+  it("a aba lê o aparelho pelo leitor injetado, sem rede", () => {
+    const pedidos: string[] = [];
+    const r = parse(renderToStaticMarkup(<Ranking progresso={null} leitor={null} leitorDeRecordes={null} onFechar={noop} abaInicial="aparelho"
+      leitorLocal={(p) => { pedidos.push(p); return vazio; }} />));
+    expect(r.querySelector("[role=tabpanel]")!.classList.contains("fonte-aparelho")).toBe(true);
+    expect(pedidos).toEqual([]); // o render estático não roda efeitos; a leitura é no efeito (no navegador)
+  });
+});
+
+describe("a demonstração v2 passa pelo MESMO validador da produção", () => {
+  it.each(["semanal", "mensal", "historico"] as const)("%s: evolução e recordes válidos", (p) => {
+    const r = lerResposta(respostaDeDemonstracao(p, new Date("2026-12-09T15:00:00Z")), p)!;
+    expect(r.eu!.evolucao).toBeDefined();
+    expect(Array.isArray(r.eu!.recordes)).toBe(true);
   });
 });

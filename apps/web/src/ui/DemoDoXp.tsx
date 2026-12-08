@@ -74,7 +74,7 @@ export function montarSimulacao(p: ParametrosDaSimulacao): RecompensaDaPartida {
       xpNoNivelAntes: antes.nivel === depois.nivel ? antes.xpNoNivel : null, xpNoNivel: depois.xpNoNivel, xpDoNivel: depois.xpDoNivel,
       xpTotal: depois.xpTotal, atribuicao: "partida",
     },
-    ranking: p.comRanking && origem === "conta" ? { antes: 14, depois: 9 } : null,
+    ranking: p.comRanking && origem === "conta" ? { periodo: "semanal", antes: 14, depois: 9 } : null,
   };
 }
 
