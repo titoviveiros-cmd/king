@@ -49,7 +49,7 @@ import { resultadoParaCredito, type PartidaEncerrada } from "./resultado.js";
 import { jogadoresEmSalasVivas } from "./salasVivas.js";
 import { mascarar, UUID, type ResultadoDaPartida } from "./tipos.js";
 import { OutboxV3 } from "./outboxV3.js";
-import { lancamentoDaPartidaV3, regraXp3Ativa, validarLancamentoV3, type LancamentoV3 } from "./regra3.js";
+import { lancamentoDaPartidaV3, lancamentoIndividualV3, regraXp3Ativa, validarLancamentoV3, type LancamentoV3 } from "./regra3.js";
 
 export type EstadoDoProgresso = "disabled" | "probing" | "closed" | "open_auth" | "open_circuit";
 
@@ -217,6 +217,14 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
   }
 
   partidaEncerrada(p: PartidaEncerrada): void {
+    // SALA SOLO: só existe com a regra 3 (a criação é recusada sem ela) e só credita como `individual_v3`.
+    // Nunca cai na regra 2 nem na tradicional online: sem a flag, não há lançamento nenhum.
+    if (p.solo === true) {
+      if (!regraXp3Ativa()) return;
+      const l = lancamentoIndividualV3(p);
+      if (l) this.#registrarV3(l);
+      return;
+    }
     // REGRA 3 só com `KING_XP_REGRA=3`. Sem ela, o caminho abaixo é o de sempre, intocado.
     if (regraXp3Ativa()) {
       const l = lancamentoDaPartidaV3(p);

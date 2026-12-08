@@ -7,7 +7,7 @@ import {
   type MesaOnline, type TorneioOnline,
 } from "./coordenador.js";
 import { iniciar } from "../testes/torneioReproduzivel.js";
-import { lancamentoDaMesaV3 } from "./xpDaMesa.js";
+import { lancamentoDaMesaV3, modalidadeDoTorneio } from "./xpDaMesa.js";
 import { posicoesPelosPontos, validarLancamentoV3, type LancamentoV3 } from "../progresso/regra3.js";
 
 const AGORA = 1_700_000_000_000;
@@ -154,5 +154,53 @@ describe("o lançamento de cada mesa", () => {
     expect(l.humanos).toHaveLength(1);
     expect(l.humanos[0]).toMatchObject({ participou: false, total: 0 });
     expect(l.bots).toBe(3);
+  });
+});
+
+describe("ANTIFRAUDE (08/12/2026): torneio 'online' só com ≥ 2 humanos com conta no início", () => {
+  for (const [formato, online, individual] of [
+    ["mini16", "torneio_online_16", "torneio_individual_16"],
+    ["copa32", "torneio_online_32", "torneio_individual_32"],
+  ] as const) {
+    it(`${formato}: 1 humano (KING_TORNEIO_UM_HUMANO=1 ou solo) = ${individual} (base 60/55); 2 humanos = ${online}`, () => {
+      expect(modalidadeDoTorneio(comHumanos(formato, 1, 11))).toBe(individual);
+      expect(modalidadeDoTorneio(comHumanos(formato, 2, 11))).toBe(online);
+      const sozinho = comHumanos(formato, 1, 11);
+      const ls: LancamentoV3[] = [];
+      for (let g = 0; sozinho.status === "andamento" && g < 10; g++) ls.push(...jogarFase(sozinho));
+      expect(ls.length).toBeGreaterThan(0);
+      for (const l of ls) {
+        expect(l.modalidade).toBe(individual);
+        expect(l.humanos).toHaveLength(1);
+        expect(l.bots).toBe(3);
+        expect(validarLancamentoV3(JSON.parse(JSON.stringify(l)))).toEqual(l);
+        // a base é a do individual, pela fase real da mesa
+        const h = l.humanos[0];
+        expect(h.base).toBe(h.participou ? calcularXp({ modalidade: individual, maosConcluidas: 10, posicao: h.posicao, pontos: h.pontos, fase: l.fase }, CONFIG_XP_ATIVA).base : 0);
+      }
+      expect(ls[0].humanos[0].base).toBe(formato === "copa32" ? 60 : 55);
+    });
+  }
+
+  it("ABANDONO depois do início não rebaixa: começou com 2 humanos, segue online mesmo que um saia", () => {
+    const t = comHumanos("mini16", 2, 21);
+    t.abandonos = { [conta(1)]: AGORA + 2 };
+    expect(modalidadeDoTorneio(t)).toBe("torneio_online_16");
+  });
+
+  it("o MINI-TORNEIO SOLO começa com exatamente a dona confirmada, sem precisar de KING_TORNEIO_UM_HUMANO", () => {
+    const t = criarTorneio({ id: ID, codigo: "654321", formato: "mini16", agora: AGORA, semente: 1 });
+    t.solo = true;
+    inscrever(t, { playerId: conta(0), nick: "Dona", avatar: "leao" });
+    expect(iniciar(t, conta(0), AGORA + 1).ok).toBe(false); // sem confirmar
+    confirmar(t, conta(0), true);
+    expect(process.env.KING_TORNEIO_UM_HUMANO).toBeUndefined();
+    expect(iniciar(t, conta(0), AGORA + 1).ok).toBe(true);
+    expect(t.participantes.filter((p) => p.humano)).toHaveLength(1);
+    expect(modalidadeDoTorneio(t)).toBe("torneio_individual_16");
+    // e um torneio comum com 1 humano continua recusado sem a flag
+    const comum = criarTorneio({ id: ID, codigo: "654322", formato: "mini16", agora: AGORA, semente: 1 });
+    inscrever(comum, { playerId: conta(0) }); confirmar(comum, conta(0), true);
+    expect(iniciar(comum, conta(0), AGORA + 1)).toMatchObject({ ok: false, code: "HUMANOS_INSUFICIENTES" });
   });
 });

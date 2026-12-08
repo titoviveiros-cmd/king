@@ -191,6 +191,57 @@ describe("tradicional pela regra 3", () => {
   });
 });
 
+// ═══════════════════ PARTIDA INDIVIDUAL NA CONTA (sala solo, 08/12/2026) ═══════════════════
+
+const partidaSolo = (id = novaPartida(), maos = 10, extra: Partial<AssentoAoFim> = {}): PartidaEncerrada => ({
+  ...partida(id, maos), assentos: [assento(0, A, extra), bot(1), bot(2), bot(3)], solo: true,
+});
+
+describe("partida individual (solo) no serviço", () => {
+  it("SEM a flag: a solo não credita NADA — nem regra 2, nem v3, nem outbox (a sala nem existe sem a flag)", async () => {
+    const banco = bancoFalso();
+    const s = await servico(banco);
+    s.partidaEncerrada(partidaSolo());
+    await s.ocioso();
+    expect(banco.v2).toHaveLength(0);
+    expect(banco.v3).toHaveLength(0);
+    expect(existsSync(pastaV3())).toBe(false);
+  });
+
+  it("com a flag: individual_v3 pelo outbox v3; o MESMO fim reenviado (reconexão, recarga, reboot) = um crédito", async () => {
+    process.env.KING_XP_REGRA = "3";
+    const banco = bancoFalso();
+    const s = await servico(banco);
+    const p = partidaSolo();
+    s.partidaEncerrada(p);
+    s.partidaEncerrada(p); // repetição
+    await s.ocioso();
+    expect(banco.v2).toHaveLength(0);
+    expect(banco.v3.every((l) => l.motivo === "individual_v3" && l.modalidade === "tradicional_individual" && l.partidaId === p.partidaId)).toBe(true);
+    expect(banco.gravados.size).toBe(1);
+    const total = banco.v3[0].humanos[0].total;
+    expect(total).toBeGreaterThan(0);
+    expect(banco.saldo.get(A)).toBe(total);
+    // a pendência volta ao disco e o boot reenvia: a chave é a mesma, o saldo não muda
+    new OutboxV3(pastaV3()).gravar(banco.v3[0]);
+    await s.reprocessar();
+    expect(banco.saldo.get(A)).toBe(total);
+    expect(pendentesV3()).toEqual([]);
+  });
+
+  it("menos de 10 mãos = nada; abaixo de 60% = lançamento com 0; e a solo NUNCA vira partida_v3", async () => {
+    process.env.KING_XP_REGRA = "3";
+    const banco = bancoFalso();
+    const s = await servico(banco);
+    s.partidaEncerrada(partidaSolo(novaPartida(), 9));
+    s.partidaEncerrada(partidaSolo(novaPartida(), 10, { jogadasProprias: 77 }));
+    await s.ocioso();
+    expect(banco.v3).toHaveLength(1);
+    expect(banco.v3[0].humanos[0]).toMatchObject({ participou: false, total: 0 });
+    expect(banco.v3.some((l) => l.motivo === "partida_v3")).toBe(false);
+  });
+});
+
 describe("mesas de torneio no serviço", () => {
   it("cada mesa é um lançamento; a mesma mesa duas vezes = um arquivo e um crédito; inválida é descartada", async () => {
     const banco = bancoFalso();
