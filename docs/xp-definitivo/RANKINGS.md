@@ -43,10 +43,16 @@ Consequência: com XP igual, fica à frente quem chegou antes. Por isso `faltam`
 - **Leitura de `players`:** a função roda como `king_progress_owner`. Esse papel ganhou `SELECT` só em `players(id, display_name, avatar_id)` e uma política de leitura só para ele. O RLS do aparelho não mudou: cada conta continua lendo só o próprio perfil.
 
 ## Pendências e decisões
-- **NOME PÚBLICO NÃO É GRAVADO HOJE:** ninguém escreve `players.display_name` nem `players.avatar_id`; o apelido e o bicho vivem na sala.
-  - Efeito: até existir um caminho de escrita aprovado, o ranking mostra **"Jogador"** e um avatar neutro para todos.
-  - Decisão do titular: (a) opção explícita "Seu nome no ranking" no aparelho, usando a política existente "cada um atualiza o próprio perfil"; ou (b) o servidor grava o apelido validado da sala.
-  - A opção (a) tem consentimento explícito e é a recomendada.
+- **NOME PÚBLICO (08/12/2026): opção (a) implementada, opt-in.** Na tela Ranking, "Mostrar seu nome no ranking" abre um
+  formulário (fechado por padrão) que grava `players.display_name`/`avatar_id` da PRÓPRIA conta pela política existente
+  "cada um atualiza o próprio perfil" (`apps/web/src/auth/perfilDoRanking.ts`). "Não mostrar meu nome" volta a NULL.
+  - Quem não optou continua **"Jogador"** com avatar neutro. O apelido da sala NÃO é copiado.
+  - Migration `20261207140000_perfil_do_ranking` (rollback em `supabase/rollback/`): gatilho em `players` que apara o nome,
+    exige **2 a 14 caracteres** (14 é o limite que já existia no apelido, no CHECK de `players` e no leitor do ranking;
+    20 faria o leitor recusar a resposta inteira), recusa caracteres de controle e invisíveis (erro 22023) e anula o avatar
+    fora do catálogo ou acima do nível da conta.
+  - Testes: `npm run test:perfil-ranking-sql` (8 testes + 6 mutações) e `perfilDoRanking.test.ts`/`ranking.test.tsx` na web.
+  - Ordem de implantação: migration → web. Sem a migration, a escrita passa pelo RLS só com o CHECK antigo (1 a 14) e a validação da web: implantar a migration ANTES da web.
 - **Integridade:** a semente de 32 bits do `KingRoom` (CONTRATO §1) ainda permite prever as mãos. Enquanto ela não for trocada, o ranking é de XP **lançado pelo servidor**, mas não é prova de jogo limpo.
 - **Evolução de posição** ("subiu 3 posições"): não existe, porque não há histórico de posições. Fica para depois, com um snapshot periódico (por exemplo, fim de cada semana) numa tabela própria.
 - **Desempenho:** o ranking é calculado a cada chamada, com um índice novo em `xp_eventos(criado_em)`. Se a base crescer, avaliar visão materializada ou cache.
