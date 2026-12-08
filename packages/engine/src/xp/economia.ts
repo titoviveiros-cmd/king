@@ -124,6 +124,13 @@ export const CONFIG_XP_V3_RECOMENDADA: ConfigXp = Object.freeze({
   }),
 });
 
+/**
+ * A configuração EM USO por servidor e aparelho. Ponto único de troca.
+ * Hoje = a recomendada pela simulação (docs/xp-definitivo/SIMULACAO.md); a escolha final é do titular
+ * (contrato 320/280/100/80/70/50 × recomendada 110/105/100/60/55/50).
+ */
+export const CONFIG_XP_ATIVA: ConfigXp = CONFIG_XP_V3_RECOMENDADA;
+
 export const ehModalidade =(v: unknown): v is Modalidade =>
   typeof v === "string" && (MODALIDADES as readonly string[]).includes(v);
 
