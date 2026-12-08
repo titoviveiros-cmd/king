@@ -32,14 +32,20 @@ describe("a escolha só aparece quando a conta pode receber o XP", () => {
     expect(oferecerSoloNaConta({ ...tudo, conta: "guest", sessaoGuardada: true })).toBe(true);
     expect(oferecerSoloNaConta({ ...tudo, conta: "guest", sessaoGuardada: false })).toBe(false);
   });
+  it("vínculo Google/Apple desligado (conta ausente, como em produção hoje): vale a sessão guardada, igual ao convidado", () => {
+    expect(oferecerSoloNaConta({ ...tudo, conta: null, sessaoGuardada: true })).toBe(true);
+    expect(oferecerSoloNaConta({ ...tudo, conta: undefined, sessaoGuardada: true })).toBe(true);
+    expect(oferecerSoloNaConta({ ...tudo, conta: null, sessaoGuardada: false })).toBe(false);
+    expect(oferecerSoloNaConta({ ...tudo, conta: null, sessaoGuardada: true, identidade: false })).toBe(false);
+  });
   it("sem rede, sem servidor, sem identidade, conta processando/erro/ausente ou recusado: só o local, nunca bloqueia", () => {
     expect(oferecerSoloNaConta({ ...tudo, online: false })).toBe(false);
     expect(oferecerSoloNaConta({ ...tudo, servidor: false })).toBe(false);
     expect(oferecerSoloNaConta({ ...tudo, identidade: false })).toBe(false);
     expect(oferecerSoloNaConta({ ...tudo, conta: "processando" })).toBe(false);
     expect(oferecerSoloNaConta({ ...tudo, conta: "erro" })).toBe(false);
-    expect(oferecerSoloNaConta({ ...tudo, conta: null })).toBe(false);
-    expect(oferecerSoloNaConta({ ...tudo, conta: undefined })).toBe(false);
+    expect(oferecerSoloNaConta({ ...tudo, conta: null, sessaoGuardada: false })).toBe(false);
+    expect(oferecerSoloNaConta({ ...tudo, conta: undefined, sessaoGuardada: false })).toBe(false);
     expect(oferecerSoloNaConta({ ...tudo, recusadoNestaExecucao: true })).toBe(false);
   });
 });

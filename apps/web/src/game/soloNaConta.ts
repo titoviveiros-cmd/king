@@ -42,11 +42,15 @@ export interface CondicoesDoSoloNaConta {
  * A ESCOLHA APARECE? Só quando o caminho da conta pode dar certo. Conta = Google/Apple vinculada, ou uma sessão já
  * guardada (o convidado que já jogou online tem progresso na conta). Conta em processamento/erro, sem rede ou
  * recusada: só o jogo local, como sempre.
+ *
+ * `conta` ausente (`null`/`undefined`) = o VÍNCULO Google/Apple está desligado nesta publicação (`VITE_KING_GOOGLE_LINK`,
+ * como em produção hoje) — não que falte conta: com identidade configurada, quem já jogou online tem a sessão guardada
+ * e recebe XP na conta. Então vale a mesma regra do convidado (08/12/2026, achado da fumaça da homologação).
  */
 export function oferecerSoloNaConta(c: CondicoesDoSoloNaConta): boolean {
   if (!c.servidor || !c.identidade || !c.online || c.recusadoNestaExecucao) return false;
   if (c.conta === "google" || c.conta === "apple") return true;
-  return c.conta === "guest" && c.sessaoGuardada;
+  return (c.conta === "guest" || c.conta == null) && c.sessaoGuardada;
 }
 
 /** Lê `navigator.onLine` sem quebrar onde não existe (teste, SSR): sem a informação, supõe rede. */
