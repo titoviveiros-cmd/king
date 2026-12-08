@@ -119,6 +119,17 @@ export const CODIGO = {
   PARTIDA_ABANDONADA: 4015,
   /** Torneio online: o avatar pedido ainda não foi liberado para esta conta (01/12/2026). */
   AVATAR_BLOQUEADO: 4016,
+  /**
+   * SALA SOLO (08/12/2026) — partida individual ou mini-torneio individual valendo XP na conta. Aditivos: um
+   * cliente anterior nunca pede `solo` e não os vê. Ver rooms/solo.ts.
+   *   • 4017: este servidor não conduz partida individual na conta (regra 3 de XP desligada, ou sem provedor de
+   *     identidade). O cliente volta ao modo "neste aparelho".
+   *   • 4018: a conta já tem uma sala solo aberta (outra aba, outro aparelho). Uma por vez.
+   *   • 4019: a sala é solo de outra conta: ninguém mais entra, nem com o código.
+   */
+  SOLO_INDISPONIVEL: 4017,
+  SOLO_JA_ABERTO: 4018,
+  SOLO_PRIVADO: 4019,
 } as const;
 
 /**
@@ -165,6 +176,13 @@ export interface OpcoesDeEntrada {
    * seria som sem balão). Não autoriza nada: quem pode ENVIAR a coroa é decidido pelo banco.
    */
   recursos?: readonly string[];
+  /**
+   * SALA SOLO (08/12/2026), só na CRIAÇÃO: 1 conta + 3 bots, privada, começa na hora e credita a partida na
+   * conta como `individual_v3`. Exige conta verificada e a regra 3 ligada (senão 4017). Só `true` liga; o
+   * estado da sala criada traz `solo: true` — um servidor anterior ignora o pedido e o cliente percebe pela
+   * ausência do campo.
+   */
+  solo?: boolean;
 }
 
 export interface DefinirPronto {
@@ -461,6 +479,11 @@ export interface OpcoesDoTorneio {
   avatar?: string;
   /** Só na criação. */
   formato?: FormatoDoTorneio;
+  /**
+   * Só na criação (08/12/2026): MINI-TORNEIO INDIVIDUAL valendo XP na conta — 1 conta + bots no resto da
+   * chave, privado, começa na hora. Mesmas exigências e recusas da sala solo (4017/4018/4019).
+   */
+  solo?: boolean;
 }
 
 export interface DefinirConfirmacao {

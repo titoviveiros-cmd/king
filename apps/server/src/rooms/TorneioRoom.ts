@@ -32,7 +32,7 @@ import {
 import {
   AVISO_DE_ABANDONO, abandonarDeVez, abandonou, abrirMesa, elegiveisDoIntervalo, emIntervalo, fecharIntervaloSeAcabou,
   marcarPronto, prazoDeVolta, restoDoIntervalo, resumoDeDuracao, aplicarPresenca, capacidade, confirmar, criarTorneio, definirAvatar, definirToalha,
-  desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, humanosDaMesa, iniciar, inscrever, marcarAusente,
+  desinscrever, eliminado, expirarSeVencido, faseAtual, humanosAtivos, humanosDaMesa, iniciar, inscrever, interromper, marcarAusente,
   marcarDecisaoAutomatica, marcarPresente, mesaAtualDe, mesaPorId, mesasParaAbrir, novaSementeDasMesas, participanteDe, perderMesa,
   podeVoltar, prepararPresencaNaRecuperacao, registrarAtividade, registrarGestoHumano, registrarJogadaHumana, registrarResultado,
   sorteioDaSemente, sorteioSeguro, temHumano, toalhaDoTorneio, totalDeFases, usarToalhaEquipada,
@@ -46,6 +46,7 @@ import { creditoDoTorneio, fimCoerente } from "../torneio/xpDoTorneio.js";
 import { cosmeticosEmUso } from "../progresso/cosmeticos.js";
 import { politicaAtiva } from "../progresso/politicaDeXp.js";
 import { regraXp3Ativa } from "../progresso/regra3.js";
+import { liberarSolo, reservarSolo, soloDisponivel } from "./solo.js";
 import { lancamentoDaMesaV3 } from "../torneio/xpDaMesa.js";
 import { progressoEmUso } from "../progresso/servico.js";
 import { SALA_KING } from "./nomesDasSalas.js";
@@ -200,6 +201,11 @@ export const EstadoPublicoDoTorneio = schema({
   prontos: ["number"],
   /** A toalha das mesas. Aditivo: o cliente anterior a ignora, e o novo não oferece a escolha sem este campo. */
   toalha: "string",
+  /**
+   * MINI-TORNEIO INDIVIDUAL NA CONTA (08/12/2026). Só o torneio solo o preenche (`true`); nos outros fica ausente.
+   * Um servidor anterior ignora o pedido e cria um lobby comum: o cliente percebe pela ausência e volta ao local.
+   */
+  solo: "boolean",
 }, "EstadoPublicoDoTorneio");
 export type EstadoPublicoDoTorneio = InstanceType<typeof EstadoPublicoDoTorneio>;
 
@@ -252,6 +258,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   #creditoGuardado = true;
   /** A criação foi recusada: toda entrada recebe esta recusa (ver onCreate). */
   #recusa: ServerError | null = null;
+  /** TORNEIO SOLO: a conta dona (a 1ª verificada, ou a participante humana na recuperação). Ninguém mais entra. */
+  #donoSolo: string | null = null;
 
   /** O id do torneio desta sala — para a recuperação nunca abrir duas salas do mesmo torneio. */
   idDoTorneio(): string | undefined {
@@ -270,6 +278,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   onCreate(options?: Partial<OpcoesDoTorneio> & { recuperar?: unknown }): void {
     protegerEntrada(this, "torneio");
     const recuperado = typeof options?.recuperar === "string" ? recuperacoes.get(options.recuperar) : undefined;
+    // MINI-TORNEIO SOLO: só `solo === true` liga. Fora da regra 3 ou sem identidade, a criação é recusada.
+    const pedeSolo = options?.recuperar === undefined && options?.solo === true;
     if (options?.recuperar !== undefined) {
       if (!recuperado) throw new ServerError(CODIGO.TORNEIO_INVALIDO, "Torneio a recuperar desconhecido");
       recuperacoes.delete(options.recuperar as string);
@@ -277,7 +287,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       // A RECUSA DA CRIAÇÃO É ENTREGUE NO onAuth. O matchmaking HTTP do Colyseus só sabe responder
       // códigos HTTP; um 4xxx lançado aqui vira "500". A sala recusada não reserva código, não entra
       // na contagem, não aceita ninguém e é descartada vazia pelo próprio framework.
-      this.#recusa = !verificadorEmUso()
+      this.#recusa = pedeSolo && !soloDisponivel()
+        ? new ServerError(CODIGO.SOLO_INDISPONIVEL, "O torneio individual na conta não está disponível neste servidor")
+        : !verificadorEmUso()
         ? new ServerError(CODIGO.TORNEIO_EXIGE_CONTA, "O torneio online exige conta verificada")
         : salasVivas.size >= CAPACIDADE_DO_SERVIDOR.torneiosAtivos
           ? new ServerError(CODIGO.TORNEIO_LIMITE, "Muitos torneios em andamento agora. Tente daqui a pouco.")
@@ -297,6 +309,17 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     });
     if (sementeDeTeste !== null && !recuperado) this.#sorteio = sorteioDaSemente(sementeDeTeste);
     sementeDeTeste = null;
+    if (pedeSolo) this.#t.solo = true;
+    if (this.#t.solo === true) {
+      // Privado: fora de listagem e pareamento; pelo código, só a dona passa do onAuth.
+      void this.setPrivate(true);
+      // Recuperado: a vaga solo volta a ser da participante humana (uma por conta, também depois do reinício).
+      const dona = this.#t.participantes.find((p) => p.humano && p.playerId)?.playerId ?? this.#t.anfitriao;
+      if (recuperado && dona) {
+        this.#donoSolo = dona;
+        if (this.#t.status === "lobby" || this.#t.status === "andamento") reservarSolo(dona, this);
+      }
+    }
     salasVivas.add(this);
     this.setMetadata({ torneio: true });
 
@@ -311,6 +334,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     estado.intervalo = -1;
     estado.aguardados = new ArraySchema<number>();
     estado.prontos = new ArraySchema<number>();
+    if (this.#t.solo === true) estado.solo = true;
     this.setState(estado);
 
     if (recuperado) {
@@ -420,6 +444,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       const r = abandonarDeVez(this.#t, playerId, Date.now());
       if (r === "fora") return this.#recusar(client, "FORA_DA_FASE", "Não há torneio em andamento do qual sair");
       this.#retirar(playerId, true);
+      if (this.#encerrarSoloSemDona()) return;
       this.#mudou();
       this.#talvezFecharIntervalo();
     });
@@ -453,6 +478,18 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       await this.#avatares.ler(id.playerId);
     }
     const t = this.#t;
+    // TORNEIO SOLO (síncrono, depois do último await): a 1ª conta é a dona e reserva a vaga solo; outra conta não
+    // entra nem com o código. As demais regras (abandono, um torneio por conta, ritmo de criação) seguem abaixo.
+    if (t.solo === true) {
+      if (this.#donoSolo === null) {
+        if (!reservarSolo(id.playerId, this)) {
+          throw new ServerError(CODIGO.SOLO_JA_ABERTO, "Você já tem uma partida individual aberta. Termine ou saia dela antes de abrir outra.");
+        }
+        this.#donoSolo = id.playerId;
+      } else if (id.playerId !== this.#donoSolo) {
+        throw new ServerError(CODIGO.SOLO_PRIVADO, "Este é o torneio individual de outra pessoa");
+      }
+    }
     // O CÓDIGO NÃO É CREDENCIAL: depois do início, só entra quem é participante humano do torneio.
     if (t.status !== "lobby") {
       if (!participanteDe(t, id.playerId)) {
@@ -520,6 +557,11 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     this.#mandarIntervalo(client);
     this.#noticiarVolta(id.playerId);
     this.#lerToalhas();
+    // TORNEIO SOLO: sem lobby — a dona é confirmada e o torneio começa já, com bots no resto da chave.
+    if (this.#t.solo === true && this.#t.status === "lobby") {
+      confirmar(this.#t, id.playerId, true);
+      this.#iniciar(client);
+    }
   }
 
   onReconnect(client: ClienteDoTorneio): void {
@@ -588,6 +630,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   onDispose(): void {
     this.#vivo = false;
     if (this.#recusa) return; // nunca existiu de fato
+    liberarSolo(this.#donoSolo, this);
     salasVivas.delete(this);
     codigosEmUso.delete(this.roomId);
     // O ARQUIVO SÓ SAI QUANDO O TORNEIO ACABOU DE VERDADE: lobby que ficou vazio ou expirou, retenção
@@ -926,8 +969,25 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     void this.disconnect();
   }
 
+  /**
+   * TORNEIO SOLO cuja dona saiu de vez (abandono escolhido ou prazo de ausência/inatividade): sem ninguém para
+   * quem jogar, ele é interrompido JÁ — em vez de esperar `torneioSemHumanosMs` — e a vaga solo é liberada. As
+   * mesas já creditadas continuam creditadas (nada é revogado); o resto não rende nada. Devolve se encerrou.
+   */
+  #encerrarSoloSemDona(): boolean {
+    const t = this.#t;
+    if (t.solo !== true || t.status !== "andamento" || !this.#donoSolo || !abandonou(t, this.#donoSolo)) return false;
+    interromper(t, "a dona saiu do torneio individual", Date.now());
+    this.#mudou();
+    this.#aoTerminar();
+    if (this.clients.length === 0) this.#encerrarDeVez();
+    return true;
+  }
+
   #aoTerminar(): void {
     this.#encerrando = true;
+    // Torneio solo acabou (campeão, interrupção, expiração): a conta já pode abrir outra partida individual.
+    if (this.#t.solo === true) liberarSolo(this.#donoSolo, this);
     this.#timerDoIntervalo?.clear();
     this.#timerDoIntervalo = null;
     this.#salvar();
@@ -999,6 +1059,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     if (efeito.abandonaram.length > 0) {
       console.warn(`[torneio] ${efeito.abandonaram.length} participante(s) abandonaram o torneio ${this.#t.codigo}: o bot assume`);
       for (const c of efeito.abandonaram) this.#retirar(c);
+      if (this.#encerrarSoloSemDona()) return true;
       this.#mudou();
       this.#talvezFecharIntervalo();
     } else if (marcas() !== antes) {
