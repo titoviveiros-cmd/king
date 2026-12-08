@@ -51,6 +51,8 @@ export interface EstadoDoTorneio {
   prontos: number[];
   /** A toalha das mesas, ou `""` num servidor anterior (que não oferece a escolha). */
   toalha: string;
+  /** O MINI-TORNEIO INDIVIDUAL NA CONTA (08/12/2026): 1 conta + bots, privado. Ausente = torneio com amigos. */
+  solo?: true;
 }
 
 function lista(v: unknown): unknown[] {
@@ -83,6 +85,7 @@ export function lerEstadoDoTorneio(bruto: unknown): EstadoDoTorneio | null {
     aguardados: numeros(e.aguardados),
     prontos: numeros(e.prontos),
     toalha: texto(e.toalha),
+    ...(e.solo === true ? { solo: true as const } : {}),
     participantes: lista(e.participantes).map((x) => {
       const p = (x ?? {}) as Record<string, unknown>;
       return {

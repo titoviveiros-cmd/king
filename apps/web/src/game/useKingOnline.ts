@@ -41,6 +41,7 @@ import {
 import { servidorConfigurado } from "../net/servidor.js";
 import { cofreDaConta, cofreDaVolta, type Armazenamento } from "./donoDosSaves.js";
 import { anotarEntradaOnline } from "../net/voltaAntiga.js";
+import { AVISO_SOLO_INDISPONIVEL } from "./soloNaConta.js";
 import { codigoDaRecuperacao, esquecerSeFor, guardarRecuperacao, lerRecuperacao, trocarRecuperacao } from "../net/recuperacao.js";
 import { credencialVencida, ocuparSala, pegarAVezDaVolta, voltaRecusadaDeVez } from "../net/salaParaVoltar.js";
 import type { AcaoAutomatica, AtualizacaoDeEstado, RelogioDaDecisao } from "../net/protocolo.js";
@@ -532,11 +533,12 @@ export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecupe
     }
   }, [abrir, assinar, bump, servidor, guardaRecuperacao, soltarTrava]);
 
-  const criarSala = useCallback((nick: string, avatar: string) => {
+  const criarSala = useCallback((nick: string, avatar: string, solo?: true) => {
     // Nem o apelido nem o avatar viajam para a medição: um identifica pessoa, o outro é escolha
     // estética que não muda o funil. O que se quer saber é quantas salas nascem — e isso é
     // medido em `conectar`, quando a sala de fato abriu.
-    void conectar({ tipo: "criar", nick, avatar });
+    // `solo`: a partida individual valendo XP na conta (privada, 1 conta + 3 bots, começa na hora).
+    void conectar(solo === true ? { tipo: "criar", nick, avatar, solo } : { tipo: "criar", nick, avatar });
   }, [conectar]);
   const entrarNaSala = useCallback((codigo: string, nick: string, avatar: string) => {
     // O CÓDIGO NÃO É EVENTO: quatro dígitos são a chave de entrar na partida privada de outras
@@ -742,6 +744,10 @@ export function mensagemDeFalha(e: unknown): string {
   const texto = (e instanceof Error ? e.message : String(e)).replace(/"[^"]*"/g, '""');
   const m = `${texto}${typeof codigo === "number" ? ` ${codigo}` : ""}`;
   if (/4015/.test(m)) return "Você abandonou esta partida e não pode voltar a ela.";
+  // A PARTIDA INDIVIDUAL NA CONTA (08/12/2026). Frases curtas: a tela volta para o jogo neste aparelho.
+  if (/4017/.test(m)) return AVISO_SOLO_INDISPONIVEL;
+  if (/4018/.test(m)) return "Você já tem uma partida individual aberta na conta. Termine aquela ou jogue neste aparelho.";
+  if (/4019/.test(m)) return "Essa partida é individual: só quem a criou joga nela.";
   if (/not found|does not exist|disposed|404/i.test(m)) return "Sala não encontrada. Confira o código.";
   // `is locked`: o Colyseus trava a sala quando os QUATRO assentos são de gente (`maxClients`) —
   // a recusa chega sem o 4002, e caía no genérico (achado do red team da Fase 7).

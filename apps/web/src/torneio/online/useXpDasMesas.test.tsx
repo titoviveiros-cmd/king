@@ -112,6 +112,17 @@ describe("perguntas de tela", () => {
     expect(avancouDaMesa(e, { ...m, fase: 3 }, EU)).toBe(false);               // final: não há próxima fase
     expect(classificacaoDaMesa(e, { ...m, ordem: [] }, EU)).toBeNull();
   });
+  it("a modalidade segue a do servidor: solo ou 1 humano na chave = INDIVIDUAL; 2+ humanos = online (08/12/2026)", () => {
+    const m = mesa(1, 2, "encerrada", [0, 3, 1, 2]);
+    const p = (id: number, humano: boolean) => ({ id, nome: `p${id}`, avatar: "leao", humano, conectado: true, confirmado: true, anfitriao: id === 0, eliminado: false });
+    const umHumano = [p(0, true), p(1, false), p(2, false), p(3, false)];
+    const doisHumanos = [p(0, true), p(1, true), p(2, false), p(3, false)];
+    expect(classificacaoDaMesa(estado([m], { participantes: umHumano }), m, EU)?.modalidade).toBe("torneio_individual_32");
+    expect(classificacaoDaMesa(estado([m], { participantes: doisHumanos }), m, EU)?.modalidade).toBe("torneio_online_32");
+    expect(classificacaoDaMesa(estado([m], { participantes: doisHumanos, solo: true }), m, EU)?.modalidade).toBe("torneio_individual_32");
+    expect(classificacaoDaMesa(estado([m], { formato: "mini16", totalFases: 3, solo: true, participantes: umHumano }), m, EU))
+      .toEqual({ modalidade: "torneio_individual_16", fase: "semifinal", posicao: 1, pontos: 300 });
+  });
   it("partida_id = <torneio>:<fase>:<mesa>", () => {
     expect(partidaDaMesa(T.toUpperCase(), { fase: 2, indice: 1 })).toBe(`${T}:2:1`);
   });
