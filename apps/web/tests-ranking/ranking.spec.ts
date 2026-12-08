@@ -1,6 +1,10 @@
 /**
- * A TELA RANKING, pelo caminho real — SDK do Supabase, sessão guardada, RPC `ranking_xp` — contra um projeto
- * FICTÍCIO cuja rede é interceptada aqui. Nenhum byte sai para a internet.
+ * A TELA RANKING, pelo caminho real — SDK do Supabase, sessão guardada, RPC `ranking_xp_v2` (reserva: `ranking_xp`)
+ * — contra um projeto FICTÍCIO cuja rede é interceptada aqui. Nenhum byte sai para a internet.
+ *
+ * v2 (08/12/2026): abas Online / Neste aparelho / Meus recordes + seletor de período; evolução real (↑/↓/=/—) e
+ * recordes por modalidade da conta; ranking deste aparelho (XP local semeado no armazenamento); reserva na v1
+ * quando a v2 não existe; a evolução na tela de recompensa pela simulação `?demo-xp`.
  *
  * Prova, em cada tamanho do config (568×320, 667×375, 852×393, 320×568, 393×852, e toque):
  *   - o atalho "🏅 Ranking" da Home abre a tela; Semanal, Mensal e Histórico vêm da RPC, UMA leitura por aba;
@@ -33,20 +37,48 @@ const PROGRESSO = { player_id: UID, xp_total: 1500, nivel: 7, xp_no_nivel: 150, 
 const NOMES = ["Mariana", "Tio Zé", null, "Lu", "Rafa", "Bia", "Caio", "Duda", "Edu", "Fê", "Gabi", "Hugo"];
 const AV = ["dragao", "fenix", "leao-imperial", "unicornio", "tucano", "macaco", "raposa", "sapo", "panda", "coruja", "leao", null];
 const NIV = [26, 23, 20, 14, 11, 8, 5, 4, 3, 2, 1, 1];
-function resposta(periodo: string, { vazio = false } = {}) {
+function resposta(periodo: string, { vazio = false, v1 = false } = {}) {
   const base = periodo === "semanal" ? 900 : periodo === "mensal" ? 3_400 : 18_000;
   const topo = vazio ? [] : NOMES.map((nome, i) => ({ posicao: i + 1, nome, avatar: AV[i], nivel: NIV[i], xp: base - i * Math.round(base / 14) }));
   const bordas = periodo === "semanal" ? ["2026-12-07T03:00:00+00:00", "2026-12-14T03:00:00+00:00"]
     : periodo === "mensal" ? ["2026-12-01T03:00:00+00:00", "2027-01-01T03:00:00+00:00"] : [null, null];
   return {
     periodo, inicio: bordas[0], fim: bordas[1], limite: 50, total: vazio ? 0 : 31, topo,
-    eu: vazio ? { posicao: null, nome: "Tito", avatar: "raposa", nivel: 7, xp: 0, faltam: null, no_topo: false }
-      : { posicao: 23, nome: "Tito", avatar: "raposa", nivel: 7, xp: Math.round(base / 9), faltam: 12, no_topo: false },
+    eu: {
+      ...(vazio ? { posicao: null, nome: "Tito", avatar: "raposa", nivel: 7, xp: 0, faltam: null, no_topo: false }
+        : { posicao: 23, nome: "Tito", avatar: "raposa", nivel: 7, xp: Math.round(base / 9), faltam: 12, no_topo: false }),
+      // v2: a evolução REAL (um estado por período) e os recordes por modalidade da conta
+      ...(v1 ? {} : {
+        evolucao: vazio ? null : periodo === "semanal" ? { antes: 27, agora: 23, subiu: 4 } : periodo === "mensal" ? { antes: 21, agora: 23, subiu: -2 } : { antes: null, agora: 23, subiu: null },
+        recordes: vazio ? [] : [
+          { modalidade: "tradicional_online", lancamentos: 4, melhor_xp: 150, xp: 470, melhor_posicao: 1 },
+          { modalidade: "torneio_online_32", lancamentos: 3, melhor_xp: 248, xp: 402, melhor_posicao: 1 },
+          { modalidade: "tradicional_individual", lancamentos: 2, melhor_xp: 75, xp: 128, melhor_posicao: 2 },
+        ],
+      }),
+    },
   };
 }
 
-async function abrir(page: Page, { comConta = true, rpc = "ok", url = "/" }: { comConta?: boolean; rpc?: "ok" | "erro" | "vazio"; url?: string } = {}) {
+/** O XP LOCAL deste aparelho (formato de `game/xpLocal.ts`, v1), por conta: semeado para a aba "Neste aparelho". */
+function xpLocalSemeado(agora: number) {
+  const l = (id: string, modalidade: string, fase: string, posicao: number, pontos: number, base: number, cl: number, de: number, fa: number, minutosAtras: number, xpAntes: number) =>
+    ({ id, modalidade, fase, posicao, pontos, base, bonusClassificacao: cl, bonusDesempenho: de, bonusFase: fa, total: base + cl + de + fa, xpAntes, visto: true, em: agora - minutosAtras * 60_000 });
+  const lancamentos = [
+    l("individual:a", "tradicional_individual", "inicial", 1, 420, 50, 25, 6, 0, 40, 0),
+    l("individual:b", "tradicional_individual", "inicial", 3, -150, 50, 8, -2, 0, 30, 81),
+    l("torneio:copa16:1:m1", "torneio_individual_16", "semifinal", 2, 120, 55, 17, 2, 21, 20, 137),
+    l("torneio:copa32:9:m7", "torneio_individual_32", "final", 1, 650, 60, 30, 12, 51, 10, 232),
+  ];
+  return { v: 1, xpTotal: lancamentos.reduce((s, x) => s + x.total, 0), partidas: 4, ids: lancamentos.map((x) => x.id), lancamentos };
+}
+
+async function abrir(page: Page, { comConta = true, rpc = "ok", url = "/", local = false }: { comConta?: boolean; rpc?: "ok" | "erro" | "vazio" | "v1"; url?: string; local?: boolean } = {}) {
   const chamadas: string[] = [];
+  if (local) {
+    await page.addInitScript(([k, v]) => { localStorage.setItem(k as string, v as string); },
+      [`king:xplocal:${UID}`, JSON.stringify(xpLocalSemeado(Date.now()))] as const);
+  }
   await page.addInitScript(([k, v, comConta]) => {
     if (comConta) localStorage.setItem(k as string, v as string);
     localStorage.setItem("king:cosmeticos:celebrados", JSON.stringify({ "11111111-1111-4111-8111-111111111111":
@@ -60,10 +92,16 @@ async function abrir(page: Page, { comConta = true, rpc = "ok", url = "/" }: { c
     const json = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (u.pathname === "/rest/v1/meu_progresso") return json(200, [PROGRESSO]);
     if (u.pathname === "/rest/v1/cosmeticos_equipados") return json(200, []);
+    if (u.pathname === "/rest/v1/rpc/ranking_xp_v2") {
+      if (rpc === "erro") return json(500, { code: "XX000", message: "banco fora" });
+      if (rpc === "v1") return json(404, { code: "PGRST202", message: "Could not find the function" });
+      const corpo = JSON.parse(req.postData() ?? "{}") as { periodo: string };
+      return json(200, resposta(corpo.periodo, { vazio: rpc === "vazio" }));
+    }
     if (u.pathname === "/rest/v1/rpc/ranking_xp") {
       if (rpc === "erro") return json(404, { code: "PGRST202", message: "Could not find the function" });
       const corpo = JSON.parse(req.postData() ?? "{}") as { periodo: string };
-      return json(200, resposta(corpo.periodo, { vazio: rpc === "vazio" }));
+      return json(200, resposta(corpo.periodo, { vazio: rpc === "vazio", v1: true }));
     }
     if (u.pathname === "/rest/v1/placares_online" || u.pathname === "/rest/v1/xp_eventos") return json(200, []);
     if (u.pathname === "/rest/v1/xp_por_nivel") return json(200, [{ xp: 1750 }]);
@@ -81,13 +119,13 @@ async function medir(page: Page) {
     const c = document.querySelector(".ovcard.ranking")!.getBoundingClientRect();
     const voltar = document.querySelector(".rk-fechar")!.getBoundingClientRect();
     const eu = document.querySelector(".rk-eu")?.getBoundingClientRect();
-    const vazaLado = [...document.querySelectorAll(".rk-linha, .rk-eu, .rk-abas, .rk-periodo")].filter((e) => e.scrollWidth > e.clientWidth + 1).length;
+    const vazaLado = [...document.querySelectorAll(".rk-linha, .rk-eu, .rk-abas, .rk-periodo, .rk-periodos, .rk-modalidades")].filter((e) => e.scrollWidth > e.clientWidth + 1).length;
     const dentro = (r: DOMRect) => r.top >= -0.5 && r.bottom <= innerHeight + 0.5 && r.left >= -0.5 && r.right <= innerWidth + 0.5;
     return { cartao: dentro(c), voltar: dentro(voltar), eu: eu ? dentro(eu) : null, vazaLado, lado: document.documentElement.scrollWidth > innerWidth };
   });
 }
 
-test("Semanal, Mensal e Histórico pela RPC: pódio, linha fixa, uma leitura por aba, cabe na tela", async ({ page }, ti) => {
+test("Online — Semanal, Mensal e Histórico pela RPC v2: pódio, linha fixa com evolução, recordes, uma leitura por período, cabe", async ({ page }, ti) => {
   test.skip(ti.project.name.endsWith("toque") && ti.project.use.viewport!.width < ti.project.use.viewport!.height, "retrato de toque: ver o teste do RotateGate");
   const chamadas = await abrir(page);
   await expect(page.locator(".hm-ranking")).toBeVisible();
@@ -106,27 +144,43 @@ test("Semanal, Mensal e Histórico pela RPC: pódio, linha fixa, uma leitura por
   await expect(tela(page).locator(".rk-periodo")).toContainText("07/12 a 13/12");
   await expect(tela(page).locator(".rk-eu .rk-pos")).toHaveText("23º");
   await expect(tela(page).locator(".rk-eu .rk-falta")).toHaveText("Faltam 12 XP para passar o 22º");
+  await expect(tela(page).getByRole("tab", { name: "Online" })).toHaveAttribute("aria-selected", "true");
+  await expect(tela(page).getByRole("radio", { name: "Semanal" })).toHaveAttribute("aria-checked", "true");
+  await expect(tela(page).getByTestId("rk-evolucao")).toHaveText("↑4");
+  await expect(tela(page).getByTestId("rk-evolucao")).toHaveAttribute("aria-label", /Subiu 4 posições desde antes do seu último crédito \(27º → 23º\)/);
   const m = await medir(page);
   expect(m, JSON.stringify(m)).toEqual({ cartao: true, voltar: true, eu: true, vazaLado: 0, lado: false });
   // a lista rola por dentro até o último
   await linhas.last().scrollIntoViewIfNeeded();
   await expect(linhas.last()).toBeInViewport();
   if (SHOTS) {
-    await tela(page).locator(".rk-lista").evaluate((el) => { el.scrollTop = 0; });
+    await tela(page).locator(".rk-rolagem").evaluate((el) => { el.scrollTop = 0; });
     await page.screenshot({ path: `${SHOTS}/ranking-semanal-${ti.project.name}.png` });
   }
-  // MENSAL e HISTÓRICO
-  await tela(page).getByRole("tab", { name: "Mensal" }).click();
+  // OS RECORDES POR MODALIDADE DA CONTA: no fim da rolagem, depois do topo
+  const recordes = tela(page).getByTestId("rk-recordes-conta");
+  await recordes.scrollIntoViewIfNeeded();
+  await expect(recordes).toBeInViewport();
+  await expect(recordes.locator("li")).toHaveCount(3);
+  await expect(recordes.locator("li").nth(1)).toContainText("Torneio online 32");
+  await expect(recordes.locator("li").nth(1)).toContainText("melhor 248 XP · 402 no total");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ranking-recordes-da-conta-${ti.project.name}.png` });
+  // MENSAL (caiu) e HISTÓRICO (sem base)
+  await tela(page).getByRole("radio", { name: "Mensal" }).click();
   await expect(tela(page).locator(".rk-periodo")).toContainText("Dezembro de 2026");
   await expect(tela(page).locator(".rk-lista .rk-linha").first().locator(".rk-xp")).toHaveText("3.400 XP");
-  await tela(page).getByRole("tab", { name: "Histórico" }).click();
+  await expect(tela(page).getByTestId("rk-evolucao")).toHaveText("↓2");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/ranking-mensal-caiu-${ti.project.name}.png` });
+  await tela(page).getByRole("radio", { name: "Histórico" }).click();
   await expect(tela(page).locator(".rk-periodo")).toContainText("Desde o começo");
   await expect(tela(page).locator(".rk-lista .rk-linha").first().locator(".rk-xp")).toHaveText("18.000 XP");
+  await expect(tela(page).getByTestId("rk-evolucao")).toHaveText("—");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ranking-historico-${ti.project.name}.png` });
   // voltar ao Semanal NÃO relê
-  await tela(page).getByRole("tab", { name: "Semanal" }).click();
+  await tela(page).getByRole("radio", { name: "Semanal" }).click();
   await expect(tela(page).locator(".rk-periodo")).toContainText("07/12 a 13/12");
   const rpcs = chamadas.filter((c) => c.includes("/rpc/ranking_xp"));
+  expect(rpcs.map((c) => c.split(" ")[1])).toEqual(["/rest/v1/rpc/ranking_xp_v2", "/rest/v1/rpc/ranking_xp_v2", "/rest/v1/rpc/ranking_xp_v2"]);
   expect(rpcs.map((c) => JSON.parse(c.split(" ").slice(2).join(" ")))).toEqual([
     { periodo: "semanal", limite: 50 }, { periodo: "mensal", limite: 50 }, { periodo: "historico", limite: 50 }]);
   expect(chamadas.filter((c) => !c.startsWith("GET") && !c.includes("/rpc/ranking_xp"))).toEqual([]);
@@ -139,6 +193,70 @@ test("Semanal, Mensal e Histórico pela RPC: pódio, linha fixa, uma leitura por
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/ranking-recordes-${ti.project.name}.png` });
   await tela(page).getByRole("button", { name: "Voltar" }).click();
   await expect(tela(page)).toHaveCount(0);
+});
+
+test("NESTE APARELHO: os seus melhores resultados e o resumo por modalidade, só do XP local, sem rede", async ({ page }, ti) => {
+  test.skip(retratoDeToque(ti.project.name), "retrato de toque");
+  const chamadas = await abrir(page, { local: true });
+  await page.locator(".hm-ranking").click();
+  await expect(tela(page).locator(".rk-lista .rk-linha")).toHaveCount(12); // o Online carregou primeiro
+  const antes = chamadas.length;
+  await tela(page).getByRole("tab", { name: "Neste aparelho" }).click();
+  const ap = tela(page).getByTestId("rk-aparelho");
+  await expect(ap).toBeVisible();
+  await expect(ap.locator(".rk-periodo")).toContainText("neste aparelho");
+  await expect(ap.locator(".rk-melhores .rk-linha")).toHaveCount(4);
+  await expect(ap.locator(".rk-melhores .rk-linha").first().locator(".rk-nome")).toHaveText("Copa Completa · Final");
+  await expect(ap.locator(".rk-melhores .rk-linha").first().locator(".rk-xp")).toHaveText("153 XP");
+  await expect(ap.locator(".rk-modalidades li")).toHaveCount(3);
+  await expect(ap.getByTestId("rk-nota-aparelho")).toContainText("não vai para a conta, nem para o ranking online");
+  await expect(ap.locator(".rk-rosto")).toHaveCount(0); // nenhum "jogador"
+  const m = await medir(page);
+  expect([m.cartao, m.voltar, m.vazaLado, m.lado]).toEqual([true, true, 0, false]);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/aparelho-semanal-${ti.project.name}.png` });
+  await tela(page).getByRole("radio", { name: "Histórico" }).click();
+  await expect(ap.locator(".rk-total")).toHaveText("4 partidas · 385 XP");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/aparelho-historico-${ti.project.name}.png` });
+  // o histórico do Online não foi pedido por causa do aparelho: a aba local não usa rede
+  expect(chamadas.slice(antes).filter((c) => !c.startsWith("GET"))).toEqual([]);
+});
+
+test("v2 AUSENTE no banco: cai na v1 — o ranking aparece, a evolução é '—' e não há recordes por modalidade", async ({ page }, ti) => {
+  test.skip(ti.project.name !== "667x375" && ti.project.name !== "320x568", "dois tamanhos bastam");
+  const chamadas = await abrir(page, { rpc: "v1" });
+  await page.locator(".hm-ranking").click();
+  await expect(tela(page).locator(".rk-lista .rk-linha")).toHaveCount(12);
+  await expect(tela(page).getByTestId("rk-evolucao")).toHaveText("—");
+  await expect(tela(page).getByTestId("rk-recordes-conta")).toHaveCount(0);
+  expect(chamadas.filter((c) => c.includes("/rpc/")).map((c) => c.split(" ")[1])).toEqual(["/rest/v1/rpc/ranking_xp_v2", "/rest/v1/rpc/ranking_xp"]);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/v1-reserva-${ti.project.name}.png` });
+});
+
+test("RECOMPENSA (?demo-xp): a evolução no ranking aparece SÓ com dado — subiu, entrou, manteve; nunca no XP local", async ({ page }, ti) => {
+  test.skip(retratoDeToque(ti.project.name), "retrato de toque");
+  await page.goto("/?demo-xp");
+  await expect(page.getByRole("dialog", { name: "Simulação da experiência de XP" })).toBeVisible();
+  const fim = () => expect(page.locator('.rc-scrim[data-etapa="5"]')).toBeVisible({ timeout: 12_000 });
+  await page.getByTestId("atalho-individual-1").click();
+  await fim();
+  await expect(page.getByTestId("rc-ranking")).toHaveCount(0); // XP local: nada de ranking
+  await page.locator(".rc-continuar").click();
+  await page.getByTestId("atalho-torneio-online-final").click();
+  await fim();
+  await expect(page.getByTestId("rc-ranking")).toHaveText("Ranking semanal: 14º → 9º ↑5");
+  const vp = page.viewportSize()!;
+  const caixa = (await page.locator(".rc-continuar").boundingBox())!;
+  expect(caixa.y + caixa.height).toBeLessThanOrEqual(vp.height + 1);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/recompensa-subiu-${ti.project.name}.png` });
+  await page.locator(".rc-continuar").click();
+  for (const [estado, texto] of [["entrou", "Ranking semanal: entrou em 23º"], ["manteve", "Ranking semanal: manteve 4º"]] as const) {
+    await page.getByTestId("demo-ranking-estado").selectOption(estado);
+    await page.getByTestId("demo-disparar").click();
+    await fim();
+    await expect(page.getByTestId("rc-ranking")).toHaveText(texto);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/recompensa-${estado}-${ti.project.name}.png` });
+    await page.locator(".rc-continuar").click();
+  }
 });
 
 test("a Home com o atalho: os três atalhos numa linha só e nada vaza para o lado", async ({ page }, ti) => {
@@ -190,10 +308,15 @@ test("DEMONSTRAÇÃO (?demo-ranking, só no build de teste): faixa visível e NE
   await expect(tela(page).locator(".rk-demo")).toHaveText(/DEMONSTRAÇÃO/);
   await expect(tela(page).locator(".rk-lista .rk-linha").first().locator(".rk-nome")).toHaveText("Exemplo 1");
   await expect(tela(page).locator(".rk-eu .rk-falta")).toContainText("Faltam 15 XP");
+  await expect(tela(page).getByTestId("rk-evolucao")).toHaveText("↑4");
   expect(chamadas.filter((c) => c.includes("ranking_xp"))).toEqual([]);
   const m = await medir(page);
   expect(m, JSON.stringify(m)).toEqual({ cartao: true, voltar: true, eu: true, vazaLado: 0, lado: false });
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/demonstracao-${ti.project.name}.png` });
+  await tela(page).getByRole("tab", { name: "Neste aparelho" }).click();
+  await expect(tela(page).locator(".rk-melhores .rk-linha")).toHaveCount(5);
+  expect(chamadas.filter((c) => c.includes("ranking_xp"))).toEqual([]);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/demonstracao-aparelho-${ti.project.name}.png` });
 });
 
 test("reduced-motion: a coroa e o esqueleto ficam parados", async ({ browser }, ti) => {

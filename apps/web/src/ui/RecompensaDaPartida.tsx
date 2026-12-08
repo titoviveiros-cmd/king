@@ -23,6 +23,8 @@ import { AmostraDoItem, MAX_NA_CELEBRACAO } from "./Cosmeticos.js";
 import { Crown } from "./Crown.js";
 import { ordinal } from "./contractText.js";
 import { useContagem } from "./CelebracaoDoXp.js";
+import { leitorDeEvolucaoConfigurado, type LeitorDeEvolucao } from "../auth/ranking.js";
+import { absorverNoRankingLocal } from "../game/rankingLocal.js";
 import "./recompensaDaPartida.css";
 
 /** Marcas da linha do tempo (ms): classificação · XP · decomposição · nível · subida · extras. */
@@ -139,12 +141,50 @@ function NivelEBarra({ r, ativo, parado, subiu }: { r: RecompensaDaPartida; ativ
   );
 }
 
+const NOME_DO_PERIODO = { semanal: "semanal", mensal: "mensal", historico: "histórico" } as const;
+
+/**
+ * (I) A EVOLUÇÃO NO RANKING — SÓ o real: o crédito da CONTA já está no ledger e o banco diz a posição antes e logo
+ * depois DELE (`evolucao_do_lancamento`). XP local, crédito sem id, banco sem a v2 ou qualquer falha: nada aparece.
+ * Também ABSORVE o resultado local no ranking "Neste aparelho" (idempotente; sem rede).
+ */
+export function useEvolucaoNoRanking(r: RecompensaDaPartida, leitor: LeitorDeEvolucao | null): RecompensaDaPartida["ranking"] {
+  const [ev, setEv] = useState<RecompensaDaPartida["ranking"]>(r.ranking);
+  useEffect(() => {
+    if (r.origem === "aparelho") { try { absorverNoRankingLocal(); } catch { /* sem armazenamento: nada */ } return; }
+    if (r.ranking || r.origem !== "conta" || r.lancamento === undefined || !leitor) return;
+    let vivo = true;
+    void leitor.ler(r.lancamento).then((e) => { if (vivo && e) setEv({ periodo: "semanal", ...e.semanal }); }).catch(() => undefined);
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- uma vez por recompensa
+  }, [r.chave]);
+  return ev;
+}
+
+/** A linha da evolução: "6º → 4º (↑2)", "entrou em 9º" ou "manteve 3º". Nunca uma queda (um crédito não derruba). */
+export function LinhaDoRanking({ ranking }: { ranking: NonNullable<RecompensaDaPartida["ranking"]> }) {
+  const { periodo, antes, depois } = ranking;
+  const sobe = antes === null ? 0 : antes - depois;
+  return (
+    <p className={`rc-ranking${sobe > 0 || antes === null ? " sobe" : ""}`} data-testid="rc-ranking">
+      Ranking {NOME_DO_PERIODO[periodo]}:{" "}
+      {antes === null
+        ? <>entrou em <b>{ordinal(depois)}</b></>
+        : sobe > 0
+          ? <><b>{ordinal(antes)}</b> → <b>{ordinal(depois)}</b> <span className="rc-ranking-sobe">↑{sobe}</span></>
+          : <>manteve <b>{ordinal(depois)}</b></>}
+    </p>
+  );
+}
+
 /**
  * A SEQUÊNCIA COMPLETA. `rotuloContinuar` é o botão destacado ("Jogar novamente", "Próxima fase", "Continuar");
  * `onContinuar` é o que ele faz; `onFechar` (opcional) vira um "Fechar" discreto depois que a sequência acaba.
  */
-export function RecompensaDaPartidaTela({ r, rotuloContinuar, onContinuar, onFechar, aviso }: {
+export function RecompensaDaPartidaTela({ r, rotuloContinuar, onContinuar, onFechar, aviso, leitorDeEvolucao }: {
   r: RecompensaDaPartida;
+  /** Quem lê a evolução no ranking de um crédito da conta (padrão: o leitor real; `null` = não pedir). */
+  leitorDeEvolucao?: LeitorDeEvolucao | null;
   rotuloContinuar: string;
   onContinuar: () => void;
   onFechar?: () => void;
@@ -161,6 +201,8 @@ export function RecompensaDaPartidaTela({ r, rotuloContinuar, onContinuar, onFec
   const botao = useRef<HTMLButtonElement>(null);
   useEffect(() => { botao.current?.focus(); }, []);
   useEscape(acabou, () => { setPulou(true); pular(); }, onFechar);
+  const [leitorDaEvolucao] = useState(() => (leitorDeEvolucao === undefined ? leitorDeEvolucaoConfigurado() : leitorDeEvolucao));
+  const ranking = useEvolucaoNoRanking(r, leitorDaEvolucao);
 
   // B: a contagem; sem movimento (ou depois de "Pular"), o número final na hora.
   const n = useContagem(etapa >= 1 ? r.composicao.total : 0, 1100, parado || pulou);
@@ -232,7 +274,7 @@ export function RecompensaDaPartidaTela({ r, rotuloContinuar, onContinuar, onFec
                       : <>Próximo nível neste aparelho: <b>{proxima.nivel}</b> · faltam {proxima.faltam} XP</>}
                   </p>
                 )}
-                {r.ranking && <p className="rc-ranking" data-testid="rc-ranking">Ranking: <b>{ordinal(r.ranking.antes)}</b> → <b>{ordinal(r.ranking.depois)}</b></p>}
+                {ranking && r.origem === "conta" && <LinhaDoRanking ranking={ranking} />}
               </div>
             )}
           </section>

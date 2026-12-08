@@ -42,8 +42,13 @@ export interface RecompensaDaPartida extends ClassificacaoFinal {
   composicao: ComposicaoDaRecompensa;
   /** Nível/barra, no formato que a experiência de XP já usa. */
   nivel: ResultadoDoXp;
-  /** Evolução no ranking: SÓ com dado real (antes e depois). Sem dado: `null` e a tela não mostra nada. */
-  ranking: { antes: number; depois: number } | null;
+  /**
+   * Evolução no ranking: SÓ com dado real — a posição antes e logo depois DESTE crédito, refeita do ledger pelo banco
+   * (`evolucao_do_lancamento`). `antes` nulo = entrou no ranking com ele. Sem dado: `null` e a tela não mostra nada.
+   */
+  ranking: { periodo: "semanal" | "mensal" | "historico"; antes: number | null; depois: number } | null;
+  /** O `id` do crédito no ledger (`xp_eventos`), quando o leitor o trouxe: é com ele que a tela pede a evolução. */
+  lancamento?: number;
 }
 
 export const NOME_DA_MODALIDADE: Readonly<Record<Modalidade, string>> = {
@@ -85,6 +90,7 @@ export function recompensaDaConta(
   return {
     chave: referencia, origem: "conta", modalidade: c.modalidade, fase: c.fase, posicao: c.posicao, pontos: c.pontos,
     composicao: composicaoDe(c, xp.credito.xpDelta), nivel, ranking,
+    ...(xp.credito.lancamento !== undefined ? { lancamento: xp.credito.lancamento } : {}),
   };
 }
 

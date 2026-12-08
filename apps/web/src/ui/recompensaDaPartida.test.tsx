@@ -6,7 +6,9 @@ import { parse } from "node-html-parser";
 import { DESBLOQUEAVEIS } from "../auth/cosmeticos.js";
 import { progressoPelaCurva, xpParaNivel } from "../game/curvaDeNivel.js";
 import type { RecompensaDaPartida } from "../game/recompensaDoXp.js";
-import { RecompensaDaPartidaTela, RecompensaPendente } from "./RecompensaDaPartida.js";
+import { LinhaDoRanking, RecompensaDaPartidaTela, RecompensaPendente, useEvolucaoNoRanking } from "./RecompensaDaPartida.js";
+import { criarLeitorDeEvolucao } from "../auth/ranking.js";
+import { montarHook, prepararAmbienteDeHook } from "../game/rodarHook.js";
 import { montarSimulacao, xpAntesDoCenario, ATALHOS, type ParametrosDaSimulacao } from "./DemoDoXp.js";
 
 const semMovimento = () => vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
@@ -124,5 +126,62 @@ describe("o simulador usa o motor real e fica coerente", () => {
     const antes = progressoPelaCurva(xpAntesDoCenario("libera-item", g)).nivel;
     expect(progressoPelaCurva(xpAntesDoCenario("libera-item", g) + g).nivel).toBeGreaterThanOrEqual(DESBLOQUEAVEIS[0].nivel);
     expect(antes).toBeLessThan(DESBLOQUEAVEIS[0].nivel);
+  });
+});
+
+describe("EVOLUÇÃO NO RANKING (v2): só o real, só da conta", () => {
+  const ver = (ranking: NonNullable<RecompensaDaPartida["ranking"]>) => parse(renderToStaticMarkup(<LinhaDoRanking ranking={ranking} />)).querySelector('[data-testid="rc-ranking"]')!;
+  it("subiu: '6º → 4º ↑2'; entrou: 'entrou em 9º'; manteve: 'manteve 3º' — nunca uma queda", () => {
+    expect(ver({ periodo: "semanal", antes: 6, depois: 4 }).text).toBe("Ranking semanal: 6º → 4º ↑2");
+    expect(ver({ periodo: "semanal", antes: null, depois: 9 }).text).toBe("Ranking semanal: entrou em 9º");
+    expect(ver({ periodo: "mensal", antes: 3, depois: 3 }).text).toBe("Ranking mensal: manteve 3º");
+    expect(ver({ periodo: "historico", antes: 3, depois: 3 }).text).toContain("histórico");
+  });
+
+  it("XP LOCAL nunca mostra ranking, mesmo se alguém preencher o campo", () => {
+    semMovimento();
+    const r = montarSimulacao(P({ modalidade: "tradicional_individual" }));
+    expect(r.origem).toBe("aparelho");
+    expect(html({ ...r, ranking: { periodo: "semanal", antes: 9, depois: 2 } }).querySelector('[data-testid="rc-ranking"]')).toBeNull();
+  });
+
+  describe("o pedido ao banco (hook real, sem jsdom)", () => {
+    const pedidos: number[] = [];
+    const leitor = (resposta: unknown) => criarLeitorDeEvolucao(async () => ({ evolucao: async (n: number) => { pedidos.push(n); return { data: resposta, error: null }; } }));
+    const OK = { semanal: { antes: 7, depois: 4 }, mensal: { antes: 12, depois: 10 }, historico: { antes: 40, depois: 39 } };
+    const conta = (extra: Partial<RecompensaDaPartida> = {}): RecompensaDaPartida => ({ ...montarSimulacao(P()), lancamento: 321, ...extra });
+    let desfazer: () => void = () => {};
+    afterEach(() => { desfazer(); pedidos.length = 0; });
+
+    it("crédito da conta com id: pede UMA vez e devolve a semana do lançamento", async () => {
+      desfazer = prepararAmbienteDeHook();
+      const h = await montarHook(({ r, l }: { r: RecompensaDaPartida; l: ReturnType<typeof leitor> }) => useEvolucaoNoRanking(r, l), { r: conta(), l: leitor(OK) });
+      await h.deixarPassar(); await h.deixarPassar();
+      expect(h.atual).toEqual({ periodo: "semanal", antes: 7, depois: 4 });
+      expect(pedidos).toEqual([321]);
+      await h.desmontar();
+    });
+
+    it.each([
+      ["XP local (aparelho)", () => ({ ...conta(), origem: "aparelho" as const })],
+      ["crédito sem id do ledger", () => { const r = conta(); delete r.lancamento; return r; }],
+    ])("nada é pedido: %s", async (_, montar) => {
+      desfazer = prepararAmbienteDeHook();
+      const h = await montarHook(({ r, l }: { r: RecompensaDaPartida; l: ReturnType<typeof leitor> }) => useEvolucaoNoRanking(r, l), { r: montar(), l: leitor(OK) });
+      await h.deixarPassar(); await h.deixarPassar();
+      expect(h.atual).toBeNull();
+      expect(pedidos).toEqual([]);
+      await h.desmontar();
+    });
+
+    it("o banco não tem o dado (lançamento alheio, sem a v2, estranho): nada aparece", async () => {
+      desfazer = prepararAmbienteDeHook();
+      for (const resposta of [null, { semanal: { antes: 2, depois: 5 } }]) {
+        const h = await montarHook(({ r, l }: { r: RecompensaDaPartida; l: ReturnType<typeof leitor> }) => useEvolucaoNoRanking(r, l), { r: conta(), l: leitor(resposta) });
+        await h.deixarPassar(); await h.deixarPassar();
+        expect(h.atual).toBeNull();
+        await h.desmontar();
+      }
+    });
   });
 });

@@ -42,7 +42,16 @@ export interface ParametrosDaSimulacao {
   estado: EstadoDoCreditoSimulado;
   reducaoDiaria: boolean;
   comRanking: boolean;
+  /** Qual evolução simular quando `comRanking` (v2, 08/12/2026): subiu, entrou no ranking ou manteve a posição. */
+  estadoDoRanking?: EstadoDoRankingSimulado;
 }
+
+export type EstadoDoRankingSimulado = "subiu" | "entrou" | "manteve";
+const RANKING_SIMULADO: Record<EstadoDoRankingSimulado, NonNullable<RecompensaDaPartida["ranking"]>> = {
+  subiu: { periodo: "semanal", antes: 14, depois: 9 },
+  entrou: { periodo: "semanal", antes: null, depois: 23 },
+  manteve: { periodo: "semanal", antes: 4, depois: 4 },
+};
 
 const INDIVIDUAIS: readonly Modalidade[] = ["tradicional_individual", "torneio_individual_16", "torneio_individual_32"];
 
@@ -74,7 +83,7 @@ export function montarSimulacao(p: ParametrosDaSimulacao): RecompensaDaPartida {
       xpNoNivelAntes: antes.nivel === depois.nivel ? antes.xpNoNivel : null, xpNoNivel: depois.xpNoNivel, xpDoNivel: depois.xpDoNivel,
       xpTotal: depois.xpTotal, atribuicao: "partida",
     },
-    ranking: p.comRanking && origem === "conta" ? { antes: 14, depois: 9 } : null,
+    ranking: p.comRanking && origem === "conta" ? RANKING_SIMULADO[p.estadoDoRanking ?? "subiu"] : null,
   };
 }
 
@@ -153,6 +162,10 @@ export default function DemoDoXp({ onFechar }: { onFechar: () => void }) {
             </select></label>
           <label className="xpc-demo-check"><input data-testid="demo-reducao" type="checkbox" checked={p.reducaoDiaria} onChange={(e) => mudar({ reducaoDiaria: e.target.checked })} /> Redução diária</label>
           <label className="xpc-demo-check"><input data-testid="demo-ranking" type="checkbox" checked={p.comRanking} onChange={(e) => mudar({ comRanking: e.target.checked })} /> Ranking (dado fictício)</label>
+          <label>Evolução
+            <select data-testid="demo-ranking-estado" value={p.estadoDoRanking ?? "subiu"} disabled={!p.comRanking} onChange={(e) => mudar({ estadoDoRanking: e.target.value as EstadoDoRankingSimulado })}>
+              <option value="subiu">subiu (14º → 9º)</option><option value="entrou">entrou (23º)</option><option value="manteve">manteve (4º)</option>
+            </select></label>
         </div>
         <div className="xpc-demo-cenas">
           <button type="button" className="btn gold" data-testid="demo-disparar" onClick={() => setDisparo({ ...p })}>Disparar sequência</button>
