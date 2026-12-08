@@ -22,6 +22,7 @@
 import type { CreditoDoTorneio } from "./creditoDoTorneio.js";
 import pg from "pg";
 import { mascarar, type LancamentoConfirmado, type ResultadoDaPartida } from "./tipos.js";
+import type { LancamentoV3 } from "./regra3.js";
 
 const lancamento = (l: { player_id: string; posicao: number; xp_delta: number; novo: boolean }): LancamentoConfirmado => ({
   playerId: l.player_id, posicao: l.posicao, xpDelta: l.xp_delta, novo: l.novo,
@@ -44,6 +45,12 @@ export interface RepositorioDeProgresso {
    * política ligada. O XP é calculado no banco; o servidor manda os fatos.
    */
   creditarTorneio?(c: CreditoDoTorneio): Promise<{ playerId: string; xpDelta: number; novo: boolean }[]>;
+  /**
+   * REGRA 3 (`KING_XP_REGRA=3`): o lançamento de uma partida tradicional ou de UMA mesa de torneio, por
+   * `king_private.creditar_v3`. Opcional: o repositório de teste antigo não tem. Banco sem a função
+   * responde 42883 e o lançamento fica no outbox (nunca troca de regra por isso).
+   */
+  creditarV3?(l: LancamentoV3): Promise<LancamentoConfirmado[]>;
   encerrar(): Promise<void>;
 }
 
@@ -114,6 +121,30 @@ export function parametrosDoCreditoV2(r: ResultadoDaPartida): unknown[] | null {
   return [r.partidaId, r.iniciadaEm, r.terminadaEm, r.humanos.length, r.bots, JSON.stringify(resultado)];
 }
 
+export const CHAMADA_DE_CREDITO_V3 =
+  "select player_id, posicao, xp_delta, novo from king_private.creditar_v3(" +
+  "$1::text, $2::text, $3::text, $4::text, $5::timestamptz, $6::timestamptz, $7::smallint, $8::smallint, $9::jsonb)";
+
+/**
+ * Os parâmetros da porta v3, na forma que o BANCO lê (snake_case). Puro: o teste confere o que sai. Cada
+ * humano leva os fatos (posição, pontos, participação) e a composição do motor — o banco confere a soma,
+ * aplica a redução diária e grava.
+ */
+export function parametrosDoCreditoV3(l: LancamentoV3): unknown[] {
+  const resultado = l.humanos.map((h) => ({
+    player_id: h.playerId, posicao: h.posicao, pontos: h.pontos, participou: h.participou,
+    base: h.base, bonus_classificacao: h.bonusClassificacao, bonus_desempenho: h.bonusDesempenho, bonus_fase: h.bonusFase, total: h.total,
+  }));
+  return [l.partidaId, l.motivo, l.modalidade, l.fase, l.iniciadaEm, l.terminadaEm, l.humanos.length, l.bots, JSON.stringify(resultado)];
+}
+
+/** Os placares (recordes) da TRADICIONAL v3 — os mesmos de hoje: quem participou, com a pontuação final. */
+export function parametrosDosPlacaresV3(l: LancamentoV3): [string, string] | null {
+  if (l.motivo !== "partida_v3") return null;
+  const placares = l.humanos.filter((h) => h.participou).map((h) => ({ player_id: h.playerId, pontos: h.pontos }));
+  return placares.length > 0 ? [l.partidaId, JSON.stringify(placares)] : null;
+}
+
 /** 42883 = `undefined_function`: o banco ainda não tem a porta v2 (migração não aplicada, ou desfeita). */
 const SEM_A_V2 = "42883";
 
@@ -172,6 +203,20 @@ export function repositorioPg(origem: { connectionString: string; ca: string } |
     return (await c.query(CHAMADA_DE_CREDITO, parametrosDoCredito(r))).rows;
   }
 
+  /** O placar num SAVEPOINT: recusa do banco a ELE (função ausente, dado fora da regra) não derruba o XP. */
+  async function gravarPlacares(c: pg.PoolClient, partidaId: string, placares: [string, string]): Promise<void> {
+    await c.query("savepoint placares");
+    try {
+      await c.query(CHAMADA_DOS_PLACARES, placares);
+    } catch (e) {
+      const codigo = (e as { code?: unknown })?.code;
+      if (typeof codigo !== "string" || ESTRUTURAIS.test(codigo)) throw e;
+      // Recusa do banco ao PLACAR (função ausente, dado fora da regra): o XP segue sem ele.
+      await c.query("rollback to savepoint placares");
+      console.log(`[progresso] placar da partida ${mascarar(partidaId)} não gravado: ${codigo}`);
+    }
+  }
+
   return {
     async sondar() {
       await pool.query("select 1");
@@ -192,16 +237,25 @@ export function repositorioPg(origem: { connectionString: string; ca: string } |
       try {
         await c.query("begin");
         const rows = await creditarNaPorta(c, r, true);
-        await c.query("savepoint placares");
-        try {
-          await c.query(CHAMADA_DOS_PLACARES, placares);
-        } catch (e) {
-          const codigo = (e as { code?: unknown })?.code;
-          if (typeof codigo !== "string" || ESTRUTURAIS.test(codigo)) throw e;
-          // Recusa do banco ao PLACAR (função ausente, dado fora da regra): o XP segue sem ele.
-          await c.query("rollback to savepoint placares");
-          console.log(`[progresso] placar da partida ${mascarar(r.partidaId)} não gravado: ${codigo}`);
-        }
+        await gravarPlacares(c, r.partidaId, placares);
+        await c.query("commit");
+        ok = true;
+        return rows.map(lancamento);
+      } finally {
+        if (!ok) await c.query("rollback").catch(() => {});
+        c.release(!ok);
+      }
+    },
+    async creditarV3(l) {
+      // Uma transação: o crédito (ledger + progresso + composição, atômicos dentro da função) e, na
+      // tradicional, o placar dos recordes — como na regra 2.
+      const c = await pool.connect();
+      let ok = false;
+      try {
+        await c.query("begin");
+        const { rows } = await c.query(CHAMADA_DE_CREDITO_V3, parametrosDoCreditoV3(l));
+        const placares = parametrosDosPlacaresV3(l);
+        if (placares) await gravarPlacares(c, l.partidaId, placares);
         await c.query("commit");
         ok = true;
         return rows.map(lancamento);

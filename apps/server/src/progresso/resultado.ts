@@ -32,6 +32,11 @@ export interface PartidaEncerrada {
    * (`capturadorDoRei`). `null`/ausente = fato não estabelecido → o crédito vai pela regra 1.
    */
   capturouRei?: number | null;
+  /**
+   * REGRA 3 DE XP: quantas mãos o motor concluiu (`MatchState.history.length`). Só a regra 3 lê: com menos
+   * de 10, a partida não gera lançamento (ver `regra3.ts`). A regra 2 não muda.
+   */
+  maosConcluidas?: number;
 }
 
 /**

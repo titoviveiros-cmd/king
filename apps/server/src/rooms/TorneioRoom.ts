@@ -45,6 +45,8 @@ import { aceitaRetirada, depositarMesa, type MesaQueAceitaRetirada } from "../to
 import { creditoDoTorneio, fimCoerente } from "../torneio/xpDoTorneio.js";
 import { cosmeticosEmUso } from "../progresso/cosmeticos.js";
 import { politicaAtiva } from "../progresso/politicaDeXp.js";
+import { regraXp3Ativa } from "../progresso/regra3.js";
+import { lancamentoDaMesaV3 } from "../torneio/xpDaMesa.js";
 import { progressoEmUso } from "../progresso/servico.js";
 import { SALA_KING } from "./nomesDasSalas.js";
 import { ehFormato } from "@king/engine";
@@ -603,7 +605,8 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
     const r = iniciar(this.#t, playerId, Date.now(), this.#sorteio);
     if (!r.ok) return this.#recusar(client, r.code, r.message);
     // Só rende XP o torneio que COMEÇA com a política ligada (gravado no arquivo com o início).
-    if (politicaAtiva()) this.#t.xpLigado = true;
+    // Com a REGRA 3 ligada, o XP do torneio é POR MESA (`#creditarMesaV3`) e a política proporcional não vale.
+    if (politicaAtiva() && !regraXp3Ativa()) this.#t.xpLigado = true;
     // O elenco fechou. A sala não morre mais por ficar vazia: o torneio vai até o fim (ou expira).
     this.autoDispose = false;
     for (const fora of r.removidos) {
@@ -654,7 +657,7 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
         }),
         toalha: toalhaDoTorneio(t),
         aoSentar: (playerId) => { if (this.#tentativaViva(m.id, chave)) this.#noticiarVolta(playerId); },
-        aoTerminar: (r) => this.#registrar(m.id, chave, r.partidaId, r.fatos, r.participacao),
+        aoTerminar: (r) => this.#registrar(m.id, chave, r.partidaId, r.fatos, r.participacao, r.maosConcluidas),
         aoPerder: () => this.#mesaPerdida(m.id, chave),
         podeSentar: (playerId) => this.#vivo && podeVoltar(this.#t, playerId, Date.now()),
         // INATIVIDADE: o servidor decidiu por ele / ele fez um gesto. Grava só quando o estado muda
@@ -863,13 +866,17 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
   }
 
   /** O ÚNICO caminho de um resultado para dentro do torneio. Quem chama é a sala que jogou (ou o motor). */
-  #registrar(mesaId: string, chave: string, partidaId: string, fatos: FatosDaMesa, participacao?: boolean[]): void {
+  #registrar(mesaId: string, chave: string, partidaId: string, fatos: FatosDaMesa, participacao?: boolean[], maosConcluidas?: number): void {
     if (!this.#vivo) return;
     const r = registrarResultado(this.#t, { mesaId, chave, partidaId, fatos, agora: Date.now(), participacao });
     if (r.efeito !== "registrado") {
       if (r.efeito !== "duplicado") console.warn(`[torneio] resultado da mesa ${mesaId} recusado: ${r.efeito}`);
       return;
     }
+    // REGRA 3: o XP da mesa nasce AQUI, uma vez (só o 1º registro chega até este ponto), e vai ao outbox ANTES
+    // de o torneio ser gravado — se o processo cair entre os dois, a mesa é rejogada e o banco reconhece a
+    // mesma chave `<torneio>:<fase>:<mesa>`. Nada do que vier depois (eliminação, abandono, interrupção) o desfaz.
+    if (regraXp3Ativa()) this.#creditarMesaV3(mesaId, maosConcluidas);
     this.#salasDasMesas.delete(mesaId);
     this.#salvar();
     this.#mudou();
@@ -881,6 +888,19 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       for (const c of this.#conexoes.values()) this.#contarQuemE(c);
       if (emIntervalo(this.#t)) this.#armarFimDoIntervalo();
       else this.#abrirPendentes();
+    }
+  }
+
+  /** REGRA 3: o lançamento da mesa ao progresso. Nunca lança: XP nunca é pedágio do torneio. */
+  #creditarMesaV3(mesaId: string, maosConcluidas: number | undefined): void {
+    try {
+      const m = mesaPorId(this.#t, mesaId);
+      const l = m ? lancamentoDaMesaV3(this.#t, m, maosConcluidas) : null;
+      if (l && progressoEmUso().mesaDeTorneioConcluida?.(l) === false) {
+        console.error(`[torneio] XP da mesa ${mesaId} do torneio ${this.#t.codigo} não ficou guardado em disco`);
+      }
+    } catch (e) {
+      console.error(`[torneio] XP da mesa ${mesaId} não enviado (${(e as Error)?.name ?? "erro"})`);
     }
   }
 
@@ -1075,7 +1095,9 @@ export class TorneioRoom extends Room<{ state: EstadoPublicoDoTorneio; client: C
       participanteId: id,
       anfitriao: t.anfitriao === playerId,
       recoveryToken: `${this.roomId}:${(client as unknown as { reconnectionToken: string }).reconnectionToken}`,
-      ...(t.xpLigado === true && politicaAtiva() ? { torneioId: t.id } : {}),
+      // O id do torneio vai só quando há XP para a tela consultar: política proporcional ou regra 3 (as mesas
+      // são lançadas como `<torneioId>:<fase>:<mesa>`).
+      ...((t.xpLigado === true && politicaAtiva()) || regraXp3Ativa() ? { torneioId: t.id } : {}),
     });
   }
 
@@ -1145,6 +1167,8 @@ export interface BalancoDaRecuperacao {
  */
 function creditarTorneioSeLigado(t: TorneioOnline): boolean {
   if (!politicaAtiva()) return true;
+  // REGRA 3: o torneio já foi creditado mesa a mesa. A política antiga (torneio inteiro) não roda: sem dupla contagem.
+  if (regraXp3Ativa()) return true;
   try {
     const c = creditoDoTorneio(t);
     if (c) return progressoEmUso().torneioEncerrado?.(c) !== false;
