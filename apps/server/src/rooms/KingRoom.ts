@@ -41,6 +41,7 @@ import { placarLiberadoEm } from "../match/pisoDoPlacar.js";
 import { IdentidadeRecusada, verificadorEmUso, type IdentidadeVerificada } from "../auth/identidade.js";
 import { progressoEmUso } from "../progresso/servico.js";
 import { esquecerSala, registrarSala } from "../progresso/salasVivas.js";
+import { liberarSolo, reservarSolo, soloDisponivel } from "./solo.js";
 import { participou, type AssentoAoFim } from "../progresso/resultado.js";
 import { capturadorDoRei } from "../progresso/capturaDoRei.js";
 import type { Posicao } from "../progresso/tipos.js";
@@ -62,6 +63,9 @@ export const ASSENTOS = 4;
  * A mesa tem sempre 4 assentos, mas não exige 4 pessoas: bots completam. O piso é DOIS — com um
  * humano só, a sala privada não seria multiplayer, seria o modo local com passos extras. Quem
  * quer jogar sozinho contra bots usa "Jogar agora", que não passa por servidor nenhum.
+ *
+ * EXCEÇÃO EXPLÍCITA (08/12/2026): a SALA SOLO (`solo: true` na criação, só com conta verificada e a regra 3 de
+ * XP ligada) é a partida individual valendo XP na conta — a dona + 3 bots. Ver rooms/solo.ts.
  */
 export const MIN_HUMANOS = 2;
 
@@ -154,6 +158,12 @@ export const EstadoPublicoDaSala = schema({
   seats: [AssentoPublico],
   /** Este servidor entende `CLIENT_ABANDON`. Ausente = servidor anterior, que derrubaria quem a enviasse. */
   abandonoExplicito: "boolean",
+  /**
+   * SALA SOLO (08/12/2026): partida individual conduzida pelo servidor, valendo XP na conta. Só a sala solo o
+   * preenche (`true`); nas outras fica ausente, e o estado delas é o de sempre. Um servidor anterior ignora o
+   * pedido de solo e cria uma sala comum: o cliente percebe pela ausência deste campo e volta ao local.
+   */
+  solo: "boolean",
 }, "EstadoPublicoDaSala");
 export type EstadoPublicoDaSala = InstanceType<typeof EstadoPublicoDaSala>;
 
@@ -388,6 +398,17 @@ export class KingRoom extends Room<{
   #resultadoReportado = false;
   #timerDeChegada: { clear(): void } | null = null;
 
+  /**
+   * ══ SALA SOLO (08/12/2026) ══ — ver rooms/solo.ts. Partida individual conduzida pelo servidor: a conta que
+   * criou + 3 bots, privada, começa assim que ela senta. Cartas, prazos, assistência e abandono são os de
+   * sempre; o mínimo de 2 humanos continua valendo para toda sala que NÃO é solo.
+   */
+  #solo = false;
+  /** Pedido de solo recusado na criação: a sala existe só para recusar (no onAuth) e sumir. */
+  #recusaSolo: ServerError | null = null;
+  /** A conta dona da sala solo (a 1ª verificada). Ninguém mais entra. */
+  #donoSolo: string | null = null;
+
   /** Há partida em curso? Só o BOOLEANO — nunca o estado. */
   partidaIniciada(): boolean {
     return this.autoridade.iniciada;
@@ -403,8 +424,26 @@ export class KingRoom extends Room<{
     return this.#torneio !== null;
   }
 
-  onCreate(options?: { mesaDoTorneio?: unknown }): void {
+  /** É sala solo? (Só o booleano.) */
+  salaSolo(): boolean {
+    return this.#solo;
+  }
+
+  onCreate(options?: { mesaDoTorneio?: unknown; solo?: unknown }): void {
     protegerEntrada(this, "mesa");
+    // SALA SOLO: só `solo === true` liga, e nunca numa mesa de torneio (que vem do coordenador, por bilhete).
+    // Sem a regra 3 ou sem identidade verificável, a sala existe só para recusar no onAuth — sem reservar código
+    // nem criar estado (mesmo padrão da mesa forjada, abaixo).
+    if (options && typeof options === "object" && options.solo === true && !("mesaDoTorneio" in options)) {
+      if (!soloDisponivel()) {
+        this.#recusaSolo = new ServerError(CODIGO.SOLO_INDISPONIVEL, "A partida individual na conta não está disponível neste servidor");
+        return;
+      }
+      this.#solo = true;
+      // Privada: fora de qualquer listagem ou pareamento automático. A entrada pelo código ainda chega ao onAuth,
+      // que só deixa passar a dona.
+      void this.setPrivate(true);
+    }
     // MESA DE TORNEIO: só com bilhete válido do coordenador. Pedido com a chave e sem bilhete bom
     // é recusado ANTES de reservar código ou criar estado — a sala não vira mesa nem sala comum.
     if (options && typeof options === "object" && "mesaDoTorneio" in options) {
@@ -436,6 +475,7 @@ export class KingRoom extends Room<{
     estado.status = "lobby" satisfies StatusDaSala;
     estado.tableTheme = TEMA_PADRAO;
     estado.abandonoExplicito = true;
+    if (this.#solo) estado.solo = true;
     estado.seats = new ArraySchema<AssentoPublico>();
     for (let s = 0; s < ASSENTOS; s++) estado.seats.push(assentoVazio(s));
     this.setState(estado);
@@ -477,17 +517,7 @@ export class KingRoom extends Room<{
       if (a.playerId !== ASSENTO_VAZIO) {
         return this.#recusar(client, "", "SEAT_TAKEN", "Esse lugar já está ocupado");
       }
-      a.playerId = PREFIXO_BOT + seat;
-      // O NOME É DO SERVIDOR. Sorteado no frontend, cada cliente veria um nome diferente para o
-      // mesmo bot. Aqui ele entra no estado sincronizado e chega igual a todo mundo.
-      a.nick = nomeDeBotLivre(this.state.seats.map((x) => x.nick).filter(Boolean));
-      a.avatar = avatarDeBot(seat, this.state.seats.filter((x) => x.playerId !== ASSENTO_VAZIO).map((x) => x.avatar));
-      a.connected = true;
-      a.bot = true;
-      // Bot não clica em "estou pronto": ele já nasce pronto. Ver a regra de início.
-      a.ready = true;
-      a.assisted = false;
-      difundir(this, "PLAYER_JOINED", { seat, playerId: a.playerId, nick: a.nick });
+      this.#sentarBot(seat);
       this.#iniciarSePronto();
     });
 
@@ -619,6 +649,8 @@ export class KingRoom extends Room<{
           .catch((e) => registrarErroContido("mesa", e, "troca de avatar bloqueado"));
       }
       assento.avatar = pedido as string;
+      // Sala solo esperando o bicho da dona: com ele resolvido, a partida começa.
+      if (this.#solo) this.#iniciarSePronto();
     });
 
     // ── mensagens sociais ─────────────────────────────────────────────────────────────────────
@@ -689,6 +721,8 @@ export class KingRoom extends Room<{
   #autorizarGestaoDeBot(client: ClienteDoKing, msg: GerirBot): boolean {
     const dados = client.userData;
     if (!dados) { this.#recusar(client, "", "NOT_IN_ROOM", "Você não está sentado"); return true; }
+    // SALA SOLO: a mesa é sempre a conta + 3 bots do servidor. Ninguém mexe na composição.
+    if (this.#solo) { this.#recusar(client, "", "SOLO_TABLE", "Na partida individual a mesa é você e três bots"); return true; }
     if (this.state.status !== "lobby") {
       this.#recusar(client, "", "WRONG_PHASE", "A partida já começou");
       return true;
@@ -966,8 +1000,14 @@ export class KingRoom extends Room<{
     if (this.#torneio) return this.#iniciarMesaDoTorneio(false);
     if (this.state.status !== "lobby" || this.#novaTentativa) return;
     if (this.state.seats.some((a) => a.playerId === ASSENTO_VAZIO)) return;
-    if (this.#humanos() < MIN_HUMANOS) return;
-    if (this.state.seats.some((a) => !a.bot && !a.ready)) return;
+    // A ÚNICA EXCEÇÃO ao mínimo de 2 humanos é a SALA SOLO (conta verificada + regra 3): ela tem exatamente a
+    // dona e três bots, e começa sem "estou pronto". Toda outra sala segue a regra de sempre.
+    if (this.#solo) {
+      if (this.#humanos() !== 1) return;
+    } else {
+      if (this.#humanos() < MIN_HUMANOS) return;
+      if (this.state.seats.some((a) => !a.bot && !a.ready)) return;
+    }
     // NINGUÉM COMEÇA COM UM ASSENTO SEM DONO DE VERDADE. A partida distribui cartas para quatro
     // identidades; começar com uma delas em branco produziria um jogador que a mesa não sabe
     // nomear. O anfitrião também não escapa disso: a regra é do servidor, não do botão.
@@ -1367,10 +1407,14 @@ export class KingRoom extends Room<{
         capturouRei: capturadorDoRei(m),
         // REGRA 3: as mãos concluídas, do histórico do motor (a regra 2 não lê).
         maosConcluidas: m.history.length,
+        // SALA SOLO: credita como `individual_v3` (1 conta + 3 bots), nunca como tradicional online.
+        ...(this.#solo ? { solo: true } : {}),
       });
     } catch (e) {
       console.error(`[progresso] registrador falhou ao receber o fim da partida: ${(e as Error)?.name ?? "erro"}`);
     }
+    // A partida solo acabou: a conta já pode abrir outra (o Placar Final desta continua visível).
+    if (this.#solo) liberarSolo(this.#donoSolo, this);
   }
 
   #recusar(client: ClienteDoKing, actionId: unknown, code: string, message: string): void {
@@ -1504,7 +1548,12 @@ export class KingRoom extends Room<{
     _client: ClienteDoKing, options?: Partial<OpcoesDeEntrada>,
   ): Promise<IdentidadeVerificada | true> {
     if (this.#mesaForjada) throw new ServerError(CODIGO.MESA_DE_TORNEIO_DESCONHECIDA, "Mesa de torneio desconhecida");
+    if (this.#recusaSolo) throw this.#recusaSolo;
     const verificador = verificadorEmUso();
+    // Sala solo sem provedor (só se ele sumisse depois da criação): sem conta não há de quem creditar.
+    if (!verificador && this.#solo) {
+      throw new ServerError(CODIGO.SOLO_INDISPONIVEL, "A partida individual na conta não está disponível neste servidor");
+    }
     // Mesa de torneio sem provedor de identidade não tem como saber quem é o dono de cada assento.
     if (!verificador && this.#torneio) {
       throw new ServerError(CODIGO.TORNEIO_EXIGE_CONTA, "O torneio online exige conta verificada");
@@ -1529,7 +1578,24 @@ export class KingRoom extends Room<{
     if (!this.#torneio && typeof pedido === "string" && (AVATARES as readonly string[]).includes(pedido) && !avatarLivre(pedido)) {
       await this.#avatares.ler(id.playerId);
     }
+    if (this.#solo) this.#autorizarNaSalaSolo(id.playerId);
     return id;
+  }
+
+  /**
+   * SALA SOLO: a 1ª conta verificada é a DONA, e reserva a vaga solo dela (uma por conta, somando partida e
+   * torneio). Qualquer outra conta é recusada, mesmo com o código. Síncrono, DEPOIS do último `await` do onAuth:
+   * duas criações simultâneas da mesma conta nunca passam as duas.
+   */
+  #autorizarNaSalaSolo(playerId: string): void {
+    if (this.#donoSolo === null) {
+      if (!reservarSolo(playerId, this)) {
+        throw new ServerError(CODIGO.SOLO_JA_ABERTO, "Você já tem uma partida individual aberta. Termine ou saia dela antes de abrir outra.");
+      }
+      this.#donoSolo = playerId;
+      return;
+    }
+    if (playerId !== this.#donoSolo) throw new ServerError(CODIGO.SOLO_PRIVADO, "Esta é a partida individual de outra pessoa");
   }
 
   onJoin(client: ClienteDoKing, options?: Partial<OpcoesDeEntrada>): void {
@@ -1651,6 +1717,33 @@ export class KingRoom extends Room<{
     });
     difundir(this, "PLAYER_JOINED", { seat, playerId: dados.playerId, nick }, { except: client });
     if (bloqueado) this.#recusar(client, "", "AVATAR_LOCKED", this.#motivoDoBloqueio(identidade?.playerId, pedido));
+    if (this.#solo) this.#prepararSolo();
+  }
+
+  /**
+   * SALA SOLO: os três lugares restantes recebem bots do SERVIDOR (nome e bicho dele, como no "adicionar bot") e a
+   * partida começa já — sem "estou pronto". Avatar pendente (bloqueado) espera a escolha: começa quando ela vier.
+   */
+  #prepararSolo(): void {
+    if (this.state.status !== "lobby") return;
+    for (let s = 0; s < ASSENTOS; s++) if (this.state.seats[s].playerId === ASSENTO_VAZIO) this.#sentarBot(s as Seat);
+    this.#iniciarSePronto();
+  }
+
+  /** Um bot do servidor no assento vazio `seat`. */
+  #sentarBot(seat: Seat): void {
+    const a = this.state.seats[seat];
+    a.playerId = PREFIXO_BOT + seat;
+    // O NOME É DO SERVIDOR. Sorteado no frontend, cada cliente veria um nome diferente para o
+    // mesmo bot. Aqui ele entra no estado sincronizado e chega igual a todo mundo.
+    a.nick = nomeDeBotLivre(this.state.seats.map((x) => x.nick).filter(Boolean));
+    a.avatar = avatarDeBot(seat, this.state.seats.filter((x) => x.playerId !== ASSENTO_VAZIO).map((x) => x.avatar));
+    a.connected = true;
+    a.bot = true;
+    // Bot não clica em "estou pronto": ele já nasce pronto. Ver a regra de início.
+    a.ready = true;
+    a.assisted = false;
+    difundir(this, "PLAYER_JOINED", { seat, playerId: a.playerId, nick: a.nick });
   }
 
   /** O motivo dito à pessoa: o nível só quando o banco respondeu; sem resposta, dizer "nível N" seria um palpite. */
@@ -1672,6 +1765,7 @@ export class KingRoom extends Room<{
     }
     if (this.#avataresEmUso(dados.seat).includes(pedido)) return this.#recusar(client, "", "AVATAR_TAKEN", "Esse avatar já está em uso na mesa");
     assento.avatar = pedido;
+    if (this.#solo) this.#iniciarSePronto();
   }
 
   /**
@@ -1948,7 +2042,12 @@ export class KingRoom extends Room<{
       return;
     }
     if (this.state.status !== "playing" || this.#encerrando) this.#liberarAssento(dados);
-    else if (code === CloseCode.CONSENTED && this.#pediuAbandono.has(client)) this.#substituirPorBot(dados);
+    else if (code === CloseCode.CONSENTED && this.#pediuAbandono.has(client)) {
+      this.#substituirPorBot(dados);
+      // SALA SOLO abandonada: não sobra ninguém para jogar contra os bots. A sala se desfaz já (sem XP: a partida
+      // não terminou) e a conta pode abrir outra. Numa sala comum, quem ficou segue jogando, como sempre.
+      if (this.#solo) { void this.disconnect(); return; }
+    }
     else if (!dados.identidadePermanente) this.#liberarAssento(dados);
     else {
       this.#marcarQueda(dados, code);
@@ -2124,7 +2223,8 @@ export class KingRoom extends Room<{
   }
 
   onDispose(): void {
-    if (this.#mesaForjada) return; // nunca existiu de fato
+    if (this.#mesaForjada || this.#recusaSolo) return; // nunca existiu de fato
+    if (this.#solo) liberarSolo(this.#donoSolo, this);
     // Mesa de torneio que morre sem ter reportado (derrubada, encerrada pelo torneio): o coordenador
     // decide se reabre — do início, com cartas novas — ou se já não importa.
     this.#timerDeChegada?.clear();

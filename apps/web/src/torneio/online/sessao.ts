@@ -8,7 +8,8 @@ import type {
   ClienteParaServidorTorneio, FormatoDoTorneio, ServidorParaClienteTorneio,
 } from "@king/protocol";
 import type { ProvedorDeIdentidade } from "../../auth/identidade.js";
-import { credencialPara, PrazoDaEntradaEsgotado, PRAZO_DA_ENTRADA_MS } from "../../net/clienteKing.js";
+import { confirmarSalaSolo, credencialPara, PrazoDaEntradaEsgotado, PRAZO_DA_ENTRADA_MS } from "../../net/clienteKing.js";
+import { AVISO_SOLO_INDISPONIVEL } from "../../game/soloNaConta.js";
 import { idDoToken } from "../../game/donoDosSaves.js";
 import { lerEstadoDoTorneio, type EstadoDoTorneio } from "./estado.js";
 import { provedorDeTeste } from "./provedorDeTeste.js";
@@ -19,7 +20,8 @@ import { AVISO_DE_PRAZO_ESGOTADO } from "./registro.js";
 export const SALA_TORNEIO = "torneio";
 
 export type PedidoDeTorneio =
-  | { tipo: "criar"; formato: FormatoDoTorneio; nick: string; avatar: string }
+  // `solo`: o mini-torneio individual VALENDO XP NA CONTA (08/12/2026) — 1 conta + bots, privado, começa na hora.
+  | { tipo: "criar"; formato: FormatoDoTorneio; nick: string; avatar: string; solo?: true }
   | { tipo: "entrar"; codigo: string; nick: string; avatar: string };
 
 export interface SessaoDoTorneio {
@@ -71,11 +73,15 @@ export function abridorDeTorneio(url: string, identidade: ProvedorDeIdentidade |
       protocolVersion: PROTOCOL_VERSION, nick: pedido.nick, avatar: pedido.avatar,
       ...(accessToken ? { accessToken } : {}),
       ...(pedido.tipo === "criar" ? { formato: pedido.formato } : {}),
+      ...(pedido.tipo === "criar" && pedido.solo === true ? { solo: true } : {}),
     };
     const sala = pedido.tipo === "criar"
       ? await client.create(SALA_TORNEIO, opcoes)
       : await client.joinById(pedido.codigo, opcoes);
-    return envolverTorneio(sala, accessToken ? idDoToken(accessToken) : null);
+    const sessao = envolverTorneio(sala, accessToken ? idDoToken(accessToken) : null);
+    // Servidor anterior ao solo abriria um torneio COMUM (lobby esperando amigos): sai e falha com 4017.
+    if (pedido.tipo === "criar" && pedido.solo === true) await confirmarSalaSolo(sala);
+    return sessao;
   };
 }
 
@@ -96,6 +102,10 @@ export function mensagemDoTorneio(e: unknown): string {
   if (e instanceof PrazoDaEntradaEsgotado) return "O servidor demorou a responder. Confira sua internet e tente de novo.";
   const m = `${(e as { code?: unknown })?.code ?? ""} ${(e as Error)?.message ?? ""}`;
   if (/4014/.test(m)) return AVISO_DE_PRAZO_ESGOTADO;
+  // O MINI-TORNEIO INDIVIDUAL NA CONTA (08/12/2026): frases curtas, e a tela volta para o jogo neste aparelho.
+  if (/4017/.test(m)) return AVISO_SOLO_INDISPONIVEL;
+  if (/4018/.test(m)) return "Você já tem uma partida individual aberta na conta. Termine aquela ou jogue neste aparelho.";
+  if (/4019/.test(m)) return "Esse torneio é individual: só quem o criou joga nele.";
   if (/4016/.test(m)) return "Esse avatar ainda não foi liberado para a sua conta. Escolha outro e tente de novo.";
   if (/4006/.test(m)) return "O torneio online precisa de conta. Ele está disponível na versão publicada do KING.";
   if (/4005|4003/.test(m)) return "Não foi possível confirmar a sua conta agora. Tente de novo em instantes.";

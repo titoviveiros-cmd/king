@@ -4,7 +4,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { calcularXp, CONFIG_XP_ATIVA } from "@king/engine";
 import type { AssentoAoFim, PartidaEncerrada } from "./resultado.js";
-import { lancamentoDaPartidaV3, MAOS_DA_PARTIDA, posicoesPelosPontos, regraXp3Ativa, validarLancamentoV3, type LancamentoV3 } from "./regra3.js";
+import {
+  lancamentoDaPartidaV3, lancamentoIndividualV3, MAOS_DA_PARTIDA, posicoesPelosPontos, regraXp3Ativa, validarLancamentoV3, type LancamentoV3,
+} from "./regra3.js";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -141,3 +143,84 @@ describe("validação do lançamento (outbox)", () => {
     expect(() => validarLancamentoV3(extra)).toThrow(/campos inesperados/);
   });
 });
+
+// ═══════════════════ PARTIDA INDIVIDUAL NA CONTA (sala solo, `individual_v3`, 08/12/2026) ═══════════════════
+
+const solo = (extra: Partial<PartidaEncerrada> = {}): PartidaEncerrada =>
+  partida({ assentos: [assento(0, A), bot(1), bot(2), bot(3)], solo: true, ...extra });
+const motorIndividual = (posicao: 1 | 2 | 3 | 4, pontos: number) =>
+  calcularXp({ modalidade: "tradicional_individual", maosConcluidas: 10, posicao, pontos, fase: "inicial" }, CONFIG_XP_ATIVA);
+
+describe("individual_v3 — a partida individual conduzida pelo servidor", () => {
+  it("1 conta + 3 bots, 10 mãos: motivo individual_v3, modalidade tradicional_individual (base 50), fase inicial, XP do motor", () => {
+    const l = lancamentoIndividualV3(solo())!;
+    expect(l).toMatchObject({
+      versao: 3, partidaId: PARTIDA, motivo: "individual_v3", modalidade: "tradicional_individual", fase: "inicial", bots: 3,
+      iniciadaEm: "2026-12-07T12:00:00.000Z", terminadaEm: "2026-12-07T12:40:00.000Z",
+    });
+    const m = motorIndividual(1, 520);
+    expect(m.base).toBe(50);
+    expect(l.humanos).toEqual([{
+      playerId: A, posicao: 1, pontos: 520, participou: true,
+      base: m.base, bonusClassificacao: m.bonusClassificacao, bonusDesempenho: m.bonusDesempenho, bonusFase: m.bonusFase, total: m.total,
+    }]);
+    expect(validarLancamentoV3(JSON.parse(JSON.stringify(l)))).toEqual(l);
+    // nunca é a base da tradicional online
+    expect(l.humanos[0].total).toBeLessThan(motor(1, 520).total);
+  });
+
+  it("menos de 10 mãos = nada; sem o fato do motor = nada", () => {
+    expect(lancamentoIndividualV3(solo({ maosConcluidas: 9 }))).toBeNull();
+    expect(lancamentoIndividualV3(solo({ maosConcluidas: 0 }))).toBeNull();
+    expect(lancamentoIndividualV3(solo({ maosConcluidas: undefined }))).toBeNull();
+    expect(lancamentoIndividualV3(solo({ pontos: undefined }))).toBeNull();
+  });
+
+  it("participação mínima: 77/130 próprias ou desconectado no fim = composição zerada (o lançamento existe, com 0)", () => {
+    const de = (proprias: number, conectado = true) =>
+      lancamentoIndividualV3(solo({ assentos: [assento(0, A, { jogadasProprias: proprias, conectado }), bot(1), bot(2), bot(3)] }))!.humanos[0];
+    expect(de(78)).toMatchObject({ participou: true });
+    expect(de(78).total).toBeGreaterThan(0);
+    expect(de(77)).toMatchObject({ participou: false, base: 0, bonusClassificacao: 0, bonusDesempenho: 0, bonusFase: 0, total: 0 });
+    expect(de(130, false)).toMatchObject({ participou: false, total: 0 });
+  });
+
+  it("SOLO é exatamente 1 humano com conta: 2 humanos, nenhum humano ou identidade sorteada = nada", () => {
+    expect(lancamentoIndividualV3(solo({ assentos: [assento(0, A), assento(1, B), bot(2), bot(3)] }))).toBeNull();
+    expect(lancamentoIndividualV3(solo({ assentos: [bot(0), bot(1), bot(2), bot(3)] }))).toBeNull();
+    expect(lancamentoIndividualV3(solo({ assentos: [assento(0, A, { permanente: false }), bot(1), bot(2), bot(3)] }))).toBeNull();
+    // e a tradicional online continua exigindo 2+: a mesma partida nunca vira os dois
+    expect(lancamentoDaPartidaV3(solo())).toBeNull();
+  });
+
+  it("a validação recusa individual_v3 incoerente: id que não é UUID, outra modalidade/fase, sem início, 2 humanos, ≠ 3 bots", () => {
+    const ok = (): LancamentoV3 => JSON.parse(JSON.stringify(lancamentoIndividualV3(solo())));
+    expect(() => validarLancamentoV3({ ...ok(), partidaId: "nao-uuid" })).toThrow(/UUID/);
+    expect(() => validarLancamentoV3({ ...ok(), modalidade: "tradicional_online" })).toThrow(/incoerente/);
+    expect(() => validarLancamentoV3({ ...ok(), iniciadaEm: null })).toThrow(/incoerente/);
+    const dois = ok(); dois.humanos.push({ ...dois.humanos[0], playerId: B }); dois.bots = 2;
+    expect(() => validarLancamentoV3(dois)).toThrow(/composição/);
+    expect(() => validarLancamentoV3({ ...ok(), bots: 2 })).toThrow(/composição/);
+    // a tradicional online não aceita 1 humano: nem renomeando o motivo
+    expect(() => validarLancamentoV3({ ...ok(), motivo: "partida_v3", modalidade: "tradicional_online" })).toThrow(/composição/);
+  });
+
+  it("mesa de torneio INDIVIDUAL: aceita torneio_individual_16/32 com exatamente 1 humano; recusa 2 humanos", () => {
+    const base = ok16();
+    expect(validarLancamentoV3(base)).toEqual(base);
+    const dois = ok16(); dois.humanos.push({ ...dois.humanos[0], playerId: B }); dois.bots = 2;
+    expect(() => validarLancamentoV3(dois)).toThrow(/composição/);
+    expect(() => validarLancamentoV3({ ...ok16(), partidaId: `${PARTIDA}:0:0`, fase: "inicial", modalidade: "tradicional_individual" })).toThrow(/mesa fora de torneio/);
+    expect(validarLancamentoV3({ ...ok16(), modalidade: "torneio_individual_32", partidaId: `${PARTIDA}:1:0`, fase: "quartas" })).toBeTruthy();
+  });
+});
+
+function ok16(): LancamentoV3 {
+  const h = calcularXp({ modalidade: "torneio_individual_16", maosConcluidas: 10, posicao: 2, pontos: 100, fase: "semifinal" }, CONFIG_XP_ATIVA);
+  return {
+    versao: 3, partidaId: `${PARTIDA}:1:0`, motivo: "mesa_torneio_v3", modalidade: "torneio_individual_16", fase: "semifinal",
+    iniciadaEm: null, terminadaEm: "2026-12-07T12:40:00.000Z", bots: 3,
+    humanos: [{ playerId: A, posicao: 2, pontos: 100, participou: true,
+      base: h.base, bonusClassificacao: h.bonusClassificacao, bonusDesempenho: h.bonusDesempenho, bonusFase: h.bonusFase, total: h.total }],
+  };
+}

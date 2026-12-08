@@ -3,7 +3,7 @@ import { usePartidaIndividual } from "./game/usePartidaIndividual.js";
 import { resumoDaPartidaSalva } from "./game/partidaIndividual.js";
 import { jogosSemConta } from "./game/recuperacaoDeSaves.js";
 import { SaidaDaPartida } from "./ui/SaidaDaPartida.js";
-import { Home, preparoDoConvite, type IndividualDaHome, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
+import { Home, preparoDoConvite, type IndividualDaHome, type NaContaDaHome, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
 import { AVATARES, type Avatar } from "./ui/avatares.js";
 import { haTorneioParaContinuar } from "./torneio/persistencia.js";
 import { encerrarTorneioEliminado } from "./torneio/retomada.js";
@@ -45,6 +45,7 @@ import { leitorDeRecordesConfigurado } from "./auth/recordes.js";
 import { Ranking, pedeDemoDoRanking } from "./ui/Ranking.js";
 import { leitorDeRankingConfigurado } from "./auth/ranking.js";
 import { gravadorDoPerfilConfigurado } from "./auth/perfilDoRanking.js";
+import { AVISO_SOLO_INDISPONIVEL, aparelhoOnline, oferecerSoloNaConta } from "./game/soloNaConta.js";
 
 /**
  * Dois modos, uma Mesa.
@@ -108,7 +109,10 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
   // O MINI-TORNEIO ABERTO: novo (com o avatar recém-escolhido na Home) ou a continuação do salvo.
   const [torneioAberto, setTorneioAberto] = useState<{ continuar: boolean; avatar?: Avatar } | null>(null);
   // O MINI-TORNEIO ONLINE aberto, com o apelido e o bicho escolhidos na Home.
-  const [torneioOnline, setTorneioOnline] = useState<{ nick: string; avatar: Avatar; retomar?: string } | null>(null);
+  // `solo`: o mini-torneio individual VALENDO XP NA CONTA (08/12/2026), aberto pela escolha do "Jogar mini-torneio".
+  const [torneioOnline, setTorneioOnline] = useState<{ nick: string; avatar: Avatar; retomar?: string; solo?: true } | null>(null);
+  // O SERVIDOR DISSE que o individual na conta está desligado (4017): nesta execução a Home volta a ser só local.
+  const [soloDesligado, setSoloDesligado] = useState(false);
   /**
    * O AVATAR DO FLUXO DE AMIGOS (30/11/2026): escolhido uma vez, vale para a sala e para o torneio online,
    * acompanha a troca feita no lobby e é esquecido quando a partida começa — a próxima pede de novo. Só em
@@ -141,8 +145,15 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
 
   const abrirAudio = useCallback(() => setAudioOpen(true), []);
   const voltarParaLocal = useCallback((retorno?: PreparoDaHome) => {
+    if (retorno?.avisoDoSolo === AVISO_SOLO_INDISPONIVEL) setSoloDesligado(true);
     setPreparo(retorno ?? null);
     setEntrada(null);
+  }, []);
+  // O MINI-TORNEIO NA CONTA RECUSADO: a mesma volta, com a frase junto da fileira principal.
+  const recusaDoTorneioNaConta = useCallback((aviso: string) => {
+    if (aviso === AVISO_SOLO_INDISPONIVEL) setSoloDesligado(true);
+    setPreparo({ avisoDoSolo: aviso });
+    setTorneioOnline(null);
   }, []);
   const preparoLido = useCallback(() => setPreparo(null), []);
 
@@ -184,7 +195,10 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
           <ModoTorneioOnline
             nick={torneioOnline.nick} avatar={torneioOnline.avatar} codigoInicial={conviteDeTorneio}
             retomar={torneioOnline.retomar}
-            onSair={fecharTorneioOnline} onOpenAudio={abrirAudio} aoMudarAvatar={setAvatarDosAmigos}
+            onSair={fecharTorneioOnline} onOpenAudio={abrirAudio}
+            // O avatar do solo é da escolha da fileira principal: não vira o "avatar dos amigos".
+            aoMudarAvatar={torneioOnline.solo ? undefined : setAvatarDosAmigos}
+            solo={torneioOnline.solo === true} onRecusaDoSolo={recusaDoTorneioNaConta}
           />
         </Suspense>
       ) : torneioAberto ? (
@@ -201,8 +215,13 @@ export function App({ convite = null }: { convite?: Convite | null } = {}) {
       ) : entrada === null ? (
         <ModoLocal
           onOpenAudio={abrirAudio} tutorial={tutorial} torneio={torneio} avatarDosAmigos={avatarDosAmigos}
-          onIrParaOnline={(e) => { if (e.tipo !== "voltar") setAvatarDosAmigos(AVATARES.find((a) => a === e.avatar) ?? null); setEntrada(e); }}
+          onIrParaOnline={(e) => {
+            if (e.tipo !== "voltar" && !(e.tipo === "criar" && e.solo)) setAvatarDosAmigos(AVATARES.find((a) => a === e.avatar) ?? null);
+            setEntrada(e);
+          }}
           onTorneioOnline={(nick, avatar, retomar) => { if (!retomar) setAvatarDosAmigos(avatar); setTorneioOnline({ nick, avatar, retomar }); }}
+          onTorneioNaConta={(nick, avatar) => setTorneioOnline({ nick, avatar, solo: true })}
+          soloDesligado={soloDesligado}
           preparo={preparo} onPreparoLido={preparoLido} versaoDoPreparo={versaoDoPreparo}
         />
       ) : (
@@ -230,8 +249,12 @@ function Carregando({ texto }: { texto: string }) {
 
 function ModoLocal({
   onOpenAudio, onIrParaOnline, tutorial, preparo, onPreparoLido, versaoDoPreparo = 0, torneio, onTorneioOnline,
-  avatarDosAmigos,
+  avatarDosAmigos, onTorneioNaConta, soloDesligado = false,
 }: {
+  /** O mini-torneio individual VALENDO XP NA CONTA (08/12/2026). */
+  onTorneioNaConta?: (nick: string, avatar: Avatar) => void;
+  /** O servidor recusou o individual na conta por estar desligado: a Home volta a ser só local. */
+  soloDesligado?: boolean;
   /** O avatar já escolhido no fluxo de amigos, ou `null`. */
   avatarDosAmigos: Avatar | null;
   onOpenAudio: () => void;
@@ -319,6 +342,17 @@ function ModoLocal({
     preparo,
     onPreparoLido,
   };
+  // ONDE VALE O XP (08/12/2026): "Valendo XP na conta" só com servidor, identidade, conta neste aparelho e rede.
+  // Faltando algo, a Home é a de sempre (só local). O torneio na conta segue também o interruptor do torneio online.
+  const oferecerNaConta = oferecerSoloNaConta({
+    servidor: servidor.ok, identidade: identidadeConfigurada().configurado, online: aparelhoOnline(),
+    conta: conta?.estado, sessaoGuardada: haSessaoGuardada(), recusadoNestaExecucao: soloDesligado,
+  });
+  const naConta: NaContaDaHome | undefined = oferecerNaConta ? {
+    disponivel: aparelhoOnline,
+    individual: (nick, avatar) => onIrParaOnline({ tipo: "criar", nick, avatar, solo: true }),
+    ...(abreTorneio && onTorneioNaConta ? { torneio: onTorneioNaConta } : {}),
+  } : undefined;
 
   if (screen === "home" || !g.game) {
     return (
@@ -326,6 +360,7 @@ function ModoLocal({
         <Home
           key={versaoDoPreparo}
           individual={individual}
+          naConta={naConta}
           semConta={jogosSemConta(() => reler((n) => n + 1))}
           onStart={g.start}
           onOpenAudio={onOpenAudio}

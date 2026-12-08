@@ -103,7 +103,7 @@ export interface SessaoKing {
 }
 
 export type Pedido =
-  | { tipo: "criar"; nick: string; avatar: string }
+  | { tipo: "criar"; nick: string; avatar: string; solo?: true }
   | { tipo: "entrar"; codigo: string; nick: string; avatar: string }
   | { tipo: "voltar"; recoveryToken: string };
 
@@ -336,7 +336,7 @@ export function abrirComPrazo(
  * como campo presente e vazio, e o que se quer é o campo AUSENTE.
  */
 export function opcoesDeEntrada(
-  pedido: { nick: string; avatar: string }, accessToken?: string,
+  pedido: { nick: string; avatar: string; solo?: true }, accessToken?: string,
 ) {
   return {
     protocolVersion: PROTOCOL_VERSION, nick: pedido.nick, avatar: pedido.avatar,
@@ -344,7 +344,44 @@ export function opcoesDeEntrada(
     // tocaria o som social sem mostrar balão nenhum).
     recursos: RECURSOS_DO_CLIENTE,
     ...(accessToken ? { accessToken } : {}),
+    // Só presente quando pedido: a criação comum continua com as mesmas opções de sempre.
+    ...(pedido.solo === true ? { solo: true } : {}),
   };
+}
+
+/** O servidor não confirmou a sala solo (recusa ou servidor anterior a ela). Mesmo código da recusa do servidor. */
+export const SOLO_INDISPONIVEL = 4017;
+
+/** Quanto se espera o estado dizer `solo: true` depois de criar. O servidor o marca antes da primeira entrada. */
+export const PRAZO_DA_CONFIRMACAO_SOLO_MS = 5_000;
+
+/**
+ * A SALA SOLO É MESMO SOLO? Um servidor ANTERIOR à sala solo ignora a opção e abriria uma sala COMUM (lobby, código
+ * para amigos): sem esta confirmação, a pessoa que pediu "valendo XP na conta" cairia num lobby esperando gente.
+ * Só passa com `solo === true` no estado sincronizado; sem isso no prazo, SAI da sala e falha com 4017 — a tela
+ * mostra a frase curta e volta para o jogo neste aparelho.
+ */
+export function confirmarSalaSolo(
+  sala: { state: unknown; onStateChange(fn: (s: unknown) => void): unknown; leave(consentido?: boolean): unknown },
+  prazoMs = PRAZO_DA_CONFIRMACAO_SOLO_MS,
+): Promise<void> {
+  const ehSolo = (s: unknown) => (s as { solo?: unknown } | null)?.solo === true;
+  if (ehSolo(sala.state)) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    let feito = false;
+    const id = setTimeout(() => {
+      if (feito) return;
+      feito = true;
+      void sala.leave(true);
+      falha(Object.assign(new Error("sala solo não confirmada"), { code: SOLO_INDISPONIVEL }));
+    }, prazoMs);
+    sala.onStateChange((s) => {
+      if (feito || !ehSolo(s)) return;
+      feito = true;
+      clearTimeout(id);
+      ok();
+    });
+  });
 }
 
 /** O que este cliente sabe mostrar além do conjunto original: as reações. Igual a `REACOES` do servidor. */
@@ -370,6 +407,9 @@ export function abridorColyseus(url: string, identidade?: ProvedorDeIdentidade |
     const sala = pedido.tipo === "criar"
       ? await client.create(SALA_KING, opcoes)
       : await client.joinById(pedido.codigo, opcoes);
-    return envolverSala(sala);
+    // Envolvida ANTES da confirmação: o primeiro estado (o que traz `solo`) não se perde para a sessão.
+    const sessao = envolverSala(sala);
+    if (pedido.tipo === "criar" && pedido.solo === true) await confirmarSalaSolo(sala);
+    return sessao;
   };
 }

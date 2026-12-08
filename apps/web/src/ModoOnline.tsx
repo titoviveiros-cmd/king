@@ -36,7 +36,7 @@ export default function ModoOnline({
     // salas por um clique deixaria a primeira órfã até o TTL do servidor.
     if (disparado.current) return;
     disparado.current = true;
-    if (entrada.tipo === "criar") criarSala(entrada.nick, entrada.avatar);
+    if (entrada.tipo === "criar") criarSala(entrada.nick, entrada.avatar, entrada.solo);
     else if (entrada.tipo === "entrar") entrarNaSala(entrada.codigo, entrada.nick, entrada.avatar);
     else voltarParaSala();
   }, [entrada, criarSala, entrarNaSala, voltarParaSala]);
@@ -113,6 +113,9 @@ export default function ModoOnline({
   useEffect(() => {
     if (!falhou) return;
     if (entrada.tipo === "entrar") onSair({ codigo: entrada.codigo, nick: entrada.nick, aviso: g.erro ?? undefined });
+    // A PARTIDA NA CONTA RECUSADA (08/12/2026): a frase curta fica junto do "Jogar agora", sem abrir o painel dos
+    // amigos — o caminho de sempre é jogar neste aparelho.
+    else if (entrada.tipo === "criar" && entrada.solo) onSair({ avisoDoSolo: g.erro ?? undefined });
     else if (entrada.tipo === "criar") onSair({ nick: entrada.nick, aviso: g.erro ?? undefined });
     // Credencial vencida com a partida talvez viva: o painel abre com o código preenchido, e entrar é da pessoa.
     else onSair({ codigo: g.codigoDaVolta ?? undefined, aviso: g.erro ?? undefined });

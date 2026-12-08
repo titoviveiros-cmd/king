@@ -12,6 +12,7 @@ import type { ProgressoDoJogador } from "../auth/progresso.js";
 import { ProgressoNaHome, type ItensDoCard } from "./Progresso.js";
 import type { Convite } from "../net/convite.js";
 import { ROTULO_DA_VERSAO } from "../versao.js";
+import { ROTULO_NA_CONTA, ROTULO_NO_APARELHO, TEXTO_DA_ESCOLHA, TITULO_DA_ESCOLHA } from "../game/soloNaConta.js";
 
 /**
  * O código da sala tem QUATRO DÍGITOS e é sempre string.
@@ -40,6 +41,24 @@ export interface PreparoDaHome {
   codigo?: string;
   nick?: string;
   aviso?: string;
+  /**
+   * O individual VALENDO XP NA CONTA foi recusado (08/12/2026): a frase curta aparece junto do "Jogar agora", SEM
+   * abrir o painel dos amigos — o caminho é jogar neste aparelho.
+   */
+  avisoDoSolo?: string;
+}
+
+/**
+ * O INDIVIDUAL VALENDO XP NA CONTA (08/12/2026). Presente = a Home pergunta, ao tocar em "Jogar agora" ou "Jogar
+ * mini-torneio", onde vale o XP: na conta (servidor) ou neste aparelho (local, offline, como sempre). Ausente (sem
+ * conta, sem rede, sem servidor) = a Home de sempre, direto no jogo local.
+ */
+export interface NaContaDaHome {
+  /** Relido no toque: a rede pode ter caído desde a última pintura. `false` = direto no local. */
+  disponivel: () => boolean;
+  individual: (nick: string, avatar: Avatar) => void;
+  /** Ausente = só a partida individual tem a escolha. */
+  torneio?: (nick: string, avatar: Avatar) => void;
 }
 
 export const AVISO_DE_LINK_INVALIDO = "Esse link de convite não é válido. Digite o código da sala.";
@@ -166,10 +185,12 @@ const SUBSTITUIR = {
 } as const;
 
 export function Home({
-  individual, semConta,
+  individual, semConta, naConta,
   onStart, onOpenAudio, online, tutorial, conta, progresso, onAbrirConta, itens, onAbrirItens, onAbrirRecordes, onAbrirRanking, torneio,
 }: {
   individual?: IndividualDaHome;
+  /** A escolha "Valendo XP na conta" × "Neste aparelho". Ausente = só o jogo local, como sempre. */
+  naConta?: NaContaDaHome;
   /** Jogos salvos sem conta que esta conta pode recuperar. Ausente = nenhum. */
   semConta?: JogosSemConta;
   torneio?: TorneioDaHome;
@@ -206,7 +227,9 @@ export function Home({
   onAbrirItens?: () => void;
 }) {
   const preparo = online?.preparo ?? null;
-  const [painel, setPainel] = useState(() => !!preparo);
+  // Só a frase da recusa do individual na conta não abre o painel dos amigos: ela é da fileira principal.
+  const [painel, setPainel] = useState(() => !!(preparo && (preparo.codigo !== undefined || preparo.nick !== undefined || preparo.aviso !== undefined)));
+  const [avisoDoSolo, setAvisoDoSolo] = useState<string | null>(() => preparo?.avisoDoSolo ?? null);
   const [nick, setNick] = useState(() => (preparo?.nick ?? "").slice(0, 14));
   const [codigo, setCodigo] = useState(() => (preparo?.codigo ?? "").replace(SOMENTE_DIGITOS, "").slice(0, TAMANHO_CODIGO));
   const [aviso, setAviso] = useState<string | null>(() => preparo?.aviso ?? null);
@@ -318,7 +341,16 @@ export function Home({
     torneio: () => { if (torneio) comAvatar(torneio.onAbrir); },
   };
   const salvo = { individual: individual?.podeContinuar ? individual : null, torneio: torneio?.podeContinuar ? torneio : null };
-  const jogar = (m: Modalidade) => { if (salvo[m]) setSubstituindo(m); else comecar[m](); };
+  const jogarNoAparelho = (m: Modalidade) => { if (salvo[m]) setSubstituindo(m); else comecar[m](); };
+  // ONDE VALE O XP (08/12/2026): com conta e rede, a pergunta vem antes; o jogo salvo NESTE aparelho só é
+  // protegido no caminho local (o da conta não toca em nada salvo aqui).
+  const [escolhendoOnde, setEscolhendoOnde] = useState<Modalidade | null>(null);
+  const naContaDe = (m: Modalidade) => (m === "individual" ? naConta?.individual : naConta?.torneio);
+  const jogar = (m: Modalidade) => {
+    setAvisoDoSolo(null);
+    if (naContaDe(m) && naConta!.disponivel()) setEscolhendoOnde(m);
+    else jogarNoAparelho(m);
+  };
   const textos = substituindo && SUBSTITUIR[substituindo === "individual" && individual?.resultado ? "resultado" : substituindo];
   // Sem conta → só com a vaga livre na mesma modalidade: recuperar nunca substitui.
   const recuperavel = { individual: salvo.individual ? null : semConta?.individual, torneio: salvo.torneio ? null : semConta?.torneio };
@@ -415,6 +447,7 @@ export function Home({
       {/* O PROGRESSO FICA ABAIXO DAS AÇÕES, e é o card do jogador, não um painel: quem abre o jogo
           veio jogar, e o XP é a lembrança de que cada partida conta — não o assunto da tela. */}
       {!torneio?.podeContinuar && torneio?.aviso && <p className="tn-prazo" role="status">{torneio.aviso}</p>}
+      {avisoDoSolo && <p className="tn-prazo hm-aviso-solo" role="alert">{avisoDoSolo}</p>}
 
       {progresso && <ProgressoNaHome progresso={progresso} itens={itens} />}
 
@@ -575,6 +608,22 @@ export function Home({
               rotulo: recuperando.falhou ? "Tentar de novo" : "É meu, recuperar", tom: "violet",
               onClick: () => setRecuperando(jogoARecuperar.onRecuperar() ? null : { m: recuperando.m, falhou: true }),
             },
+          ]}
+        />
+      )}
+
+      {escolhendoOnde && naContaDe(escolhendoOnde) && (
+        <DialogoDeEscolha
+          id="onde-vale-o-xp"
+          titulo={TITULO_DA_ESCOLHA}
+          texto={TEXTO_DA_ESCOLHA[escolhendoOnde]}
+          onCancelar={() => setEscolhendoOnde(null)}
+          opcoes={[
+            {
+              rotulo: ROTULO_NA_CONTA, tom: "gold",
+              onClick: () => { const ir = naContaDe(escolhendoOnde)!; setEscolhendoOnde(null); comAvatar((a) => ir(nome, a)); },
+            },
+            { rotulo: ROTULO_NO_APARELHO, tom: "violet", onClick: () => { const m = escolhendoOnde; setEscolhendoOnde(null); jogarNoAparelho(m); } },
           ]}
         />
       )}

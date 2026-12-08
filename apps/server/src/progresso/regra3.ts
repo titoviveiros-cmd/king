@@ -31,7 +31,12 @@ export function regraXp3Ativa(env: Record<string, string | undefined> = process.
   return env.KING_XP_REGRA === "3";
 }
 
-export type MotivoV3 = "partida_v3" | "mesa_torneio_v3";
+/**
+ * `individual_v3` (08/12/2026): a partida tradicional INDIVIDUAL conduzida pelo servidor — sala solo, 1 conta
+ * verificada + 3 bots, cartas do baralho criptográfico. Não entra em `king_private.partidas` (que exige 2+
+ * humanos): só no ledger v3, com `iniciada_em` obrigatório. Ver docs/xp-definitivo/INDIVIDUAL-NA-CONTA.md.
+ */
+export type MotivoV3 = "partida_v3" | "mesa_torneio_v3" | "individual_v3";
 
 export interface HumanoV3 {
   playerId: string;
@@ -116,6 +121,38 @@ export function lancamentoDaPartidaV3(p: PartidaEncerrada): LancamentoV3 | null 
   };
 }
 
+/**
+ * O lançamento da partida INDIVIDUAL autenticada (sala solo) pela regra 3, ou `null` quando não há o que gravar.
+ * Exatamente 1 humano com identidade verificada e 3 bots; a trava das 10 mãos; posição, pontos e mãos do motor.
+ * Quem não participou (menos de 60% das próprias jogadas, ou desconectado no fim) entra com composição zerada —
+ * o mesmo critério da tradicional online.
+ */
+export function lancamentoIndividualV3(p: PartidaEncerrada): LancamentoV3 | null {
+  const maos = p.maosConcluidas;
+  if (typeof maos !== "number" || !Number.isInteger(maos) || maos < MAOS_DA_PARTIDA) return null;
+  if (p.assentos.length !== 4) return null;
+  const humanos = p.assentos.filter((a) => !a.bot);
+  // SOLO = UM humano. Dois ou mais é tradicional online (outra regra, outra base); nenhum não credita.
+  if (humanos.length !== 1) return null;
+  const [h] = humanos;
+  if (!h.permanente) return null;
+  if (!pontosValidos(p.pontos?.[h.seat])) return null;
+  return {
+    versao: 3,
+    partidaId: p.partidaId,
+    motivo: "individual_v3",
+    modalidade: "tradicional_individual",
+    fase: "inicial",
+    iniciadaEm: p.iniciadaEm.toISOString(),
+    terminadaEm: p.terminadaEm.toISOString(),
+    bots: 3,
+    humanos: [humanoV3(
+      { playerId: h.playerId, posicao: p.posicoes[h.seat], pontos: p.pontos![h.seat], participou: participou(h) },
+      "tradicional_individual", "inicial", maos,
+    )],
+  };
+}
+
 /** Posição oficial pelos pontos, como o motor (`rankFrom`): empate = mesma posição (1, 2, 2, 4). */
 export function posicoesPelosPontos(pontos: number[]): Posicao[] {
   return pontos.map((p) => (1 + pontos.filter((q) => q > p).length) as Posicao);
@@ -141,7 +178,7 @@ export function validarLancamentoV3(x: unknown): LancamentoV3 {
   if (!l || typeof l !== "object") throw new LancamentoInvalido("lançamento não é objeto");
   if (Object.keys(l).sort().join(",") !== CHAVES_DO_LANCAMENTO) throw new LancamentoInvalido("campos inesperados no lançamento");
   if (l.versao !== 3) throw new LancamentoInvalido("versão desconhecida");
-  if (l.motivo !== "partida_v3" && l.motivo !== "mesa_torneio_v3") throw new LancamentoInvalido("motivo desconhecido");
+  if (l.motivo !== "partida_v3" && l.motivo !== "mesa_torneio_v3" && l.motivo !== "individual_v3") throw new LancamentoInvalido("motivo desconhecido");
   if (typeof l.partidaId !== "string") throw new LancamentoInvalido("id do lançamento ausente");
   let fases: readonly Fase[];
   try { fases = fasesDaModalidade(l.modalidade as Modalidade); } catch { throw new LancamentoInvalido("modalidade desconhecida"); }
@@ -159,12 +196,22 @@ export function validarLancamentoV3(x: unknown): LancamentoV3 {
     if (!UUID.test(l.partidaId)) throw new LancamentoInvalido("partidaId não é UUID");
     if (l.modalidade !== "tradicional_online" || l.iniciadaEm === null) throw new LancamentoInvalido("partida tradicional incoerente");
     if (l.humanos.length < 2 || (l.bots as number) > 2) throw new LancamentoInvalido("composição inválida");
+  } else if (l.motivo === "individual_v3") {
+    if (!UUID.test(l.partidaId)) throw new LancamentoInvalido("partidaId não é UUID");
+    if (l.modalidade !== "tradicional_individual" || l.fase !== "inicial" || l.iniciadaEm === null) {
+      throw new LancamentoInvalido("partida individual incoerente");
+    }
+    if (l.humanos.length !== 1 || l.bots !== 3) throw new LancamentoInvalido("composição inválida");
   } else {
     const m = ID_DA_MESA.exec(l.partidaId);
     if (!m) throw new LancamentoInvalido("id da mesa inválido");
-    if (l.modalidade !== "torneio_online_32" && l.modalidade !== "torneio_online_16") throw new LancamentoInvalido("mesa fora de torneio online");
+    const online = l.modalidade === "torneio_online_32" || l.modalidade === "torneio_online_16";
+    const individual = l.modalidade === "torneio_individual_32" || l.modalidade === "torneio_individual_16";
+    if (!online && !individual) throw new LancamentoInvalido("mesa fora de torneio");
     if (fases[Number(m[2])] !== l.fase) throw new LancamentoInvalido("fase não bate com o índice da mesa");
     if (l.humanos.length < 1) throw new LancamentoInvalido("composição inválida");
+    // Torneio INDIVIDUAL = um humano no torneio inteiro: a mesa dele tem exatamente 1 humano e 3 bots.
+    if (individual && l.humanos.length !== 1) throw new LancamentoInvalido("composição inválida");
   }
   const vistos = new Set<string>();
   for (const h of l.humanos) {

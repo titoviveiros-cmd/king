@@ -16,6 +16,22 @@ import type { MesaOnline, TorneioOnline } from "./coordenador.js";
 export const modalidadeDoFormato = (formato: TorneioOnline["formato"]): Modalidade =>
   formato === "copa32" ? "torneio_online_32" : "torneio_online_16";
 
+/** Quantos humanos com conta o torneio tinha NO INÍCIO (o elenco fecha em `iniciar` e não muda mais). */
+export const humanosNoInicio = (t: Pick<TorneioOnline, "participantes">): number =>
+  t.participantes.filter((p) => p.humano && typeof p.playerId === "string" && p.playerId !== "").length;
+
+/**
+ * A MODALIDADE DO TORNEIO (08/12/2026, antifraude). "Online" (base 110/105) só com ≥ 2 humanos com conta
+ * inscritos no início — é o que faz dele uma disputa entre pessoas. Com 1 humano (a sala solo, ou um torneio
+ * comum iniciado sozinho com `KING_TORNEIO_UM_HUMANO=1`) ele é INDIVIDUAL (60/55): uma conta contra bots não
+ * pode render a base de quem enfrentou outras pessoas. Abandonos depois do início não mudam a modalidade.
+ */
+export function modalidadeDoTorneio(t: Pick<TorneioOnline, "formato" | "participantes">): Modalidade {
+  const individual = humanosNoInicio(t) < 2;
+  if (t.formato === "copa32") return individual ? "torneio_individual_32" : "torneio_online_32";
+  return individual ? "torneio_individual_16" : "torneio_online_16";
+}
+
 /**
  * O lançamento v3 da mesa, ou `null` quando não há o que creditar: mesa sem resultado, com menos de 10
  * mãos concluídas (trava do servidor), sem humano com conta, ou com fatos fora do esperado.
@@ -25,7 +41,7 @@ export function lancamentoDaMesaV3(t: TorneioOnline, m: MesaOnline, maosConcluid
   // TRAVA DAS 10 MÃOS (servidor).
   if (!r || typeof maosConcluidas !== "number" || !Number.isInteger(maosConcluidas) || maosConcluidas < MAOS_DA_PARTIDA) return null;
   if (m.assentos.length !== 4 || r.fatos.pontos.length !== 4) return null;
-  const modalidade = modalidadeDoFormato(t.formato);
+  const modalidade = modalidadeDoTorneio(t);
   const fase = fasesDaModalidade(modalidade)[m.fase];
   if (!fase) return null;
   const posicoes = posicoesPelosPontos(r.fatos.pontos);

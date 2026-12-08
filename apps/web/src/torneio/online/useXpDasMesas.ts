@@ -36,11 +36,24 @@ export function minhasMesasEncerradas(e: EstadoDoTorneio | null, participanteId:
   return e.mesas.filter((m) => m.estado === "encerrada" && m.assentos.includes(participanteId));
 }
 
+/**
+ * A MODALIDADE DE XP DESTE TORNEIO, como o servidor a decide (08/12/2026): torneio solo, ou com MENOS DE 2 humanos
+ * na chave, é INDIVIDUAL (60/55); com 2+ humanos, online (110/105). Só rótulo da tela "XP a confirmar": o número
+ * creditado vem sempre do ledger.
+ */
+export function modalidadeDoTorneioLido(e: Pick<EstadoDoTorneio, "formato" | "participantes" | "solo">): Modalidade {
+  // Sem a lista de participantes (estado ainda incompleto) não há como contar: fica o rótulo de sempre.
+  const humanos = e.participantes.filter((p) => p.humano).length;
+  const individual = e.solo === true || (e.participantes.length > 0 && humanos < 2);
+  if (e.formato === "copa32") return individual ? "torneio_individual_32" : "torneio_online_32";
+  return individual ? "torneio_individual_16" : "torneio_online_16";
+}
+
 /** A classificação que o SERVIDOR já mandou para a mesa (ordem e pontos), ou `null` se faltar. */
 export function classificacaoDaMesa(e: EstadoDoTorneio, m: MesaLida, participanteId: number): ClassificacaoFinal | null {
   const pos = m.ordem.indexOf(participanteId) + 1;
   if (pos < 1 || pos > 4) return null;
-  const modalidade: Modalidade = e.formato === "copa32" ? "torneio_online_32" : "torneio_online_16";
+  const modalidade = modalidadeDoTorneioLido(e);
   const fase: Fase | undefined = fasesDaModalidade(modalidade)[m.fase];
   if (!fase) return null;
   const assento = m.assentos.indexOf(participanteId);

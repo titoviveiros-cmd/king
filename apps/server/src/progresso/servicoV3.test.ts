@@ -164,6 +164,24 @@ describe("tradicional pela regra 3", () => {
     expect(logs.some((m) => m.includes("banco sem a regra de XP 3"))).toBe(true);
   });
 
+  it("economia do banco (KXE01/KXE02): pendente SEM retentativa, nunca regra 2; 22023 (recusa): NÃO repete e fica no disco", async () => {
+    process.env.KING_XP_REGRA = "3";
+    for (const code of ["KXE01", "KXE02", "22023"]) {
+      rmSync(dir, { recursive: true, force: true });
+      dir = mkdtempSync(join(tmpdir(), "king-v3-")); // outbox limpo: só a partida deste código
+      const banco = bancoFalso([{ code }]);
+      const s = await servico(banco);
+      s.partidaEncerrada(partida());
+      await s.ocioso();
+      expect(banco.v3, code).toHaveLength(1); // uma chamada só: sem martelar (as esperas permitiriam 3)
+      expect(banco.v2, code).toHaveLength(0);
+      expect(s.estado, code).toBe("closed"); // não é disjuntor nem credencial
+      expect(pendentesV3(), code).toHaveLength(1); // fica no disco
+    }
+    expect(logs.filter((m) => m.includes("economia de XP do banco"))).toHaveLength(2);
+    expect(logs.some((m) => m.includes("recusado pelo banco (22023)"))).toBe(true);
+  });
+
   it("SEM CRÉDITO DUPLO: o mesmo lançamento repetido pelo outbox (remoção que falhou, reboot) é reconhecido pela chave", async () => {
     process.env.KING_XP_REGRA = "3";
     const banco = bancoFalso();
@@ -188,6 +206,57 @@ describe("tradicional pela regra 3", () => {
     await servico(banco);
     expect(banco.v3).toHaveLength(1);
     expect(banco.v2).toHaveLength(0);
+  });
+});
+
+// ═══════════════════ PARTIDA INDIVIDUAL NA CONTA (sala solo, 08/12/2026) ═══════════════════
+
+const partidaSolo = (id = novaPartida(), maos = 10, extra: Partial<AssentoAoFim> = {}): PartidaEncerrada => ({
+  ...partida(id, maos), assentos: [assento(0, A, extra), bot(1), bot(2), bot(3)], solo: true,
+});
+
+describe("partida individual (solo) no serviço", () => {
+  it("SEM a flag: a solo não credita NADA — nem regra 2, nem v3, nem outbox (a sala nem existe sem a flag)", async () => {
+    const banco = bancoFalso();
+    const s = await servico(banco);
+    s.partidaEncerrada(partidaSolo());
+    await s.ocioso();
+    expect(banco.v2).toHaveLength(0);
+    expect(banco.v3).toHaveLength(0);
+    expect(existsSync(pastaV3())).toBe(false);
+  });
+
+  it("com a flag: individual_v3 pelo outbox v3; o MESMO fim reenviado (reconexão, recarga, reboot) = um crédito", async () => {
+    process.env.KING_XP_REGRA = "3";
+    const banco = bancoFalso();
+    const s = await servico(banco);
+    const p = partidaSolo();
+    s.partidaEncerrada(p);
+    s.partidaEncerrada(p); // repetição
+    await s.ocioso();
+    expect(banco.v2).toHaveLength(0);
+    expect(banco.v3.every((l) => l.motivo === "individual_v3" && l.modalidade === "tradicional_individual" && l.partidaId === p.partidaId)).toBe(true);
+    expect(banco.gravados.size).toBe(1);
+    const total = banco.v3[0].humanos[0].total;
+    expect(total).toBeGreaterThan(0);
+    expect(banco.saldo.get(A)).toBe(total);
+    // a pendência volta ao disco e o boot reenvia: a chave é a mesma, o saldo não muda
+    new OutboxV3(pastaV3()).gravar(banco.v3[0]);
+    await s.reprocessar();
+    expect(banco.saldo.get(A)).toBe(total);
+    expect(pendentesV3()).toEqual([]);
+  });
+
+  it("menos de 10 mãos = nada; abaixo de 60% = lançamento com 0; e a solo NUNCA vira partida_v3", async () => {
+    process.env.KING_XP_REGRA = "3";
+    const banco = bancoFalso();
+    const s = await servico(banco);
+    s.partidaEncerrada(partidaSolo(novaPartida(), 9));
+    s.partidaEncerrada(partidaSolo(novaPartida(), 10, { jogadasProprias: 77 }));
+    await s.ocioso();
+    expect(banco.v3).toHaveLength(1);
+    expect(banco.v3[0].humanos[0]).toMatchObject({ participou: false, total: 0 });
+    expect(banco.v3.some((l) => l.motivo === "partida_v3")).toBe(false);
   });
 });
 

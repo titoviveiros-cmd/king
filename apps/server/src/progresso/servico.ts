@@ -49,7 +49,7 @@ import { resultadoParaCredito, type PartidaEncerrada } from "./resultado.js";
 import { jogadoresEmSalasVivas } from "./salasVivas.js";
 import { mascarar, UUID, type ResultadoDaPartida } from "./tipos.js";
 import { OutboxV3 } from "./outboxV3.js";
-import { lancamentoDaPartidaV3, regraXp3Ativa, validarLancamentoV3, type LancamentoV3 } from "./regra3.js";
+import { lancamentoDaPartidaV3, lancamentoIndividualV3, regraXp3Ativa, validarLancamentoV3, type LancamentoV3 } from "./regra3.js";
 
 export type EstadoDoProgresso = "disabled" | "probing" | "closed" | "open_auth" | "open_circuit";
 
@@ -188,6 +188,9 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
   }
 
   async #entregarTorneio(c: CreditoDoTorneio, esperas = this.#esperas): Promise<boolean> {
+    // REGRA 3 (F1, 08/12/2026): o torneio é creditado mesa a mesa, e o EXECUTE de `creditar_torneio_v1` foi
+    // revogado. Uma pendência antiga da política proporcional fica no disco — nunca chama a porta revogada.
+    if (regraXp3Ativa()) return false;
     const creditar = this.#repositorio.creditarTorneio?.bind(this.#repositorio);
     if (!creditar) return false; // sem a porta (sem migration): fica pendente no disco
     const emVoo = Symbol(c.torneioId);
@@ -217,6 +220,14 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
   }
 
   partidaEncerrada(p: PartidaEncerrada): void {
+    // SALA SOLO: só existe com a regra 3 (a criação é recusada sem ela) e só credita como `individual_v3`.
+    // Nunca cai na regra 2 nem na tradicional online: sem a flag, não há lançamento nenhum.
+    if (p.solo === true) {
+      if (!regraXp3Ativa()) return;
+      const l = lancamentoIndividualV3(p);
+      if (l) this.#registrarV3(l);
+      return;
+    }
     // REGRA 3 só com `KING_XP_REGRA=3`. Sem ela, o caminho abaixo é o de sempre, intocado.
     if (regraXp3Ativa()) {
       const l = lancamentoDaPartidaV3(p);
@@ -275,8 +286,21 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
         } catch (e) {
           // Banco sem a regra 3 (migration não aplicada): fica no outbox, sem martelar. Nunca vira "credita
           // pela regra 2" — trocar de regra por causa de uma falha não é decisão do servidor.
-          if ((e as { code?: unknown })?.code === "42883") {
+          const codigo = (e as { code?: unknown })?.code;
+          if (codigo === "42883") {
             this.#log(`[progresso] banco sem a regra de XP 3: ${mascarar(l.partidaId)} fica pendente no outbox`);
+            return false;
+          }
+          // ECONOMIA DO BANCO (F1, 08/12/2026): KXE01 = calculado com a economia anterior; KXE02 = sem economia
+          // vigente. Também não se conserta repetindo agora: fica no outbox, sem martelar (como o 42883).
+          if (codigo === "KXE01" || codigo === "KXE02") {
+            this.#log(`[progresso] economia de XP do banco (${codigo}): ${mascarar(l.partidaId)} fica pendente no outbox`);
+            return false;
+          }
+          // 22023 = o banco RECUSOU o lançamento (composição divergente, 2ª mesa na fase, modalidade trocada no
+          // torneio…). Repetir dá a mesma recusa: NÃO repete. Fica no disco para auditoria (nunca é apagado aqui).
+          if (codigo === "22023") {
+            this.#log(`[progresso] lançamento v3 ${mascarar(l.partidaId)} recusado pelo banco (22023): sem nova tentativa`);
             return false;
           }
           const classe = classificarFalha(e);

@@ -37,6 +37,11 @@ export interface PartidaEncerrada {
    * de 10, a partida não gera lançamento (ver `regra3.ts`). A regra 2 não muda.
    */
   maosConcluidas?: number;
+  /**
+   * SALA SOLO (08/12/2026): a partida INDIVIDUAL conduzida pelo servidor (1 conta + 3 bots). Só a regra 3 a
+   * credita, como `individual_v3`; nunca vai pela regra 2 nem vira `partida_v3`.
+   */
+  solo?: boolean;
 }
 
 /**

@@ -247,6 +247,11 @@ export interface TorneioOnline {
    */
   xpLigado?: true;
   /**
+   * MINI-TORNEIO INDIVIDUAL NA CONTA (08/12/2026, `rooms/solo.ts`): 1 conta + bots no resto da chave, privado,
+   * começa na hora. Gravado: a recuperação o reabre como solo. Ausente = torneio comum.
+   */
+  solo?: true;
+  /**
    * A TOALHA das mesas (30/11/2026): a que o anfitrião escolheu no lobby ou, sem escolha, a que ele equipou.
    * Vale em todas as fases e sobrevive ao reinício. Ausente (arquivo anterior) = a padrão.
    */
@@ -472,7 +477,9 @@ export function iniciar(
   if (t.status !== "lobby") return recusa("FORA_DA_FASE", "O torneio já começou");
   if (t.anfitriao !== playerId) return recusa("NAO_ANFITRIAO", "Só o anfitrião pode iniciar o torneio");
   const humanos = confirmados(t);
-  const minimo = minHumanosParaIniciar();
+  // O MINI-TORNEIO SOLO é a exceção explícita ao mínimo de humanos: exatamente a dona, confirmada.
+  if (t.solo === true && humanos.length !== 1) return recusa("HUMANOS_INSUFICIENTES", "O torneio individual é só seu");
+  const minimo = t.solo === true ? 1 : minHumanosParaIniciar();
   if (humanos.length < minimo) {
     return recusa("HUMANOS_INSUFICIENTES", minimo === 1 ? "É preciso pelo menos um jogador confirmado" : "São precisos pelo menos dois jogadores confirmados");
   }
@@ -1174,6 +1181,8 @@ export function desserializar(texto: string): TorneioOnline | null {
   }
   // Marca do XP: só `true` vale. Outra forma não condena o torneio: some (= não rende XP).
   if (o.xpLigado !== undefined && o.xpLigado !== true) delete o.xpLigado;
+  // Marca do solo: só `true` vale; outra forma = arquivo adulterado, e o torneio não se reabre.
+  if (o.solo !== undefined && o.solo !== true) return null;
   // Toalha desconhecida também não condena o torneio: vale a padrão.
   if (o.toalha !== undefined && !ehToalha(o.toalha)) delete o.toalha;
   // Intervalo entre fases e telemetria (27/11/2026): opcionais; qualquer outra forma é recusada.

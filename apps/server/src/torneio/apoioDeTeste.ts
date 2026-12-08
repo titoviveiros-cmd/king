@@ -161,8 +161,8 @@ export class Participante {
     sala.onLeave((code) => { this.saiu = code; });
   }
 
-  async criar(formato: "mini16" | "copa32"): Promise<string> {
-    this.#escutar((await this.sdk.create("torneio", this.opcoes({ formato }))) as SalaSdk);
+  async criar(formato: "mini16" | "copa32", extra: Record<string, unknown> = {}): Promise<string> {
+    this.#escutar((await this.sdk.create("torneio", this.opcoes({ formato, ...extra }))) as SalaSdk);
     return this.sala!.roomId;
   }
 

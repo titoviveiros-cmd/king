@@ -72,6 +72,13 @@ type PropriedadesDoTorneioOnline = {
   retomar?: string;
   onSair: () => void;
   onOpenAudio: () => void;
+  /**
+   * O MINI-TORNEIO INDIVIDUAL VALENDO XP NA CONTA (08/12/2026): a entrada só cria torneio solo (1 conta + bots,
+   * privado, começa na hora). Sem código, sem convite. Ausente = o torneio com amigos de sempre.
+   */
+  solo?: boolean;
+  /** O servidor recusou o solo: a frase curta, e quem chamou volta para o jogo neste aparelho. */
+  onRecusaDoSolo?: (aviso: string) => void;
 };
 
 /**
@@ -98,8 +105,11 @@ export default function ModoTorneioOnline(props: PropriedadesDoTorneioOnline) {
 }
 
 function TorneioOnlineTela({
-  nick, avatar: avatarDeEntrada, codigoInicial, retomar, onSair, onOpenAudio, aoMudarAvatar, t,
+  nick, avatar: avatarDeEntrada, codigoInicial, retomar, onSair, onOpenAudio, aoMudarAvatar, t, solo, onRecusaDoSolo,
 }: PropriedadesDoTorneioOnline & { t: TorneioOnline }) {
+  // SOLO RECUSADO na criação (desligado, outra partida da conta aberta): volta para o jogo neste aparelho.
+  const recusaDoSolo = solo && !t.estado && t.conexao === "erro" ? t.erro : null;
+  useEffect(() => { if (recusaDoSolo) onRecusaDoSolo?.(recusaDoSolo); }, [recusaDoSolo, onRecusaDoSolo]);
   // UMA ESCOLHA POR FLUXO (30/11/2026): vale o avatar da Home até a pessoa trocar no lobby e o servidor
   // confirmar. É com ele que se cria, entra ou volta. Durante o torneio, o servidor guarda o de cada um.
   const [avatar, setAvatar] = useState<Avatar>(avatarDeEntrada);
@@ -238,7 +248,9 @@ function TorneioOnlineTela({
   }
 
   if (!t.estado || t.conexao === "fora" || t.conexao === "erro" || t.conexao === "conectando") {
-    return <TelaEntrada t={t} nick={nick} avatar={avatar} codigoInicial={codigoInicial} onSair={onSair} />;
+    return solo
+      ? <TelaEntradaSolo t={t} nick={nick} avatar={avatar} onSair={onSair} />
+      : <TelaEntrada t={t} nick={nick} avatar={avatar} codigoInicial={codigoInicial} onSair={onSair} />;
   }
 
   const e = t.estado;
@@ -345,6 +357,40 @@ function TelaEntrada({ t, nick, avatar, codigoInicial, onSair }: {
           </button>
         )}
         {ultimo && prazoEsgotado && <p className="tn-sub tno-prazo" role="status">{AVISO_DE_PRAZO_ESGOTADO_NA_TELA}</p>}
+      </div>
+    </Moldura>
+  );
+}
+
+/**
+ * A ENTRADA DO MINI-TORNEIO NA CONTA: só o formato. Sem código nem convite — é privado, e começa na hora com bots
+ * no resto da chave. "Voltar ao torneio" (o mesmo registro do torneio com amigos) continua na Home.
+ */
+function TelaEntradaSolo({ t, nick, avatar, onSair }: { t: TorneioOnline; nick: string; avatar: Avatar; onSair: () => void }) {
+  const ocupado = t.conexao === "conectando";
+  return (
+    <Moldura titulo="Mini-torneio valendo XP na conta" onSair={onSair}>
+      <h1 className="tn-h1">Mini-torneio na conta</h1>
+      <p className="tn-sub">Você e bots na chave, sem esperar ninguém. Mesas de 4, as 10 mãos oficiais, os <b>2 primeiros</b> de cada mesa avançam. Cada mesa vale XP na sua conta.</p>
+      {t.erro && <p className="tn-aviso" role="alert">{t.erro}</p>}
+      {ocupado && <p className="tn-sub" role="status">Conectando…</p>}
+      <div className="tn-formatos">
+        {(["mini16", "copa32"] as const).map((id) => {
+          const f = FORMATOS[id];
+          return (
+            <button
+              key={id}
+              className={`tn-formato tn-formato-${id}`}
+              disabled={ocupado}
+              aria-label={`Jogar ${f.nome} valendo XP na conta: ${f.participantes} participantes`}
+              onClick={toque(() => t.criar(id, nick, avatar, true))}
+            >
+              <span className="tn-formato-nome">{f.nome}</span>
+              <span className="tn-formato-num">{f.participantes}</span>
+              <span className="tn-formato-fases">{f.fases.join(" → ")}</span>
+            </button>
+          );
+        })}
       </div>
     </Moldura>
   );

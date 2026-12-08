@@ -61,7 +61,8 @@ export interface TorneioOnline {
   ausentar(): Promise<void>;
   /** Saída DEFINITIVA (já confirmada na tela). */
   abandonar(): void;
-  criar(formato: FormatoDoTorneio, nick: string, avatar: string): void;
+  /** `solo`: o mini-torneio individual valendo XP na conta (1 conta + bots, privado, começa na hora). */
+  criar(formato: FormatoDoTorneio, nick: string, avatar: string, solo?: true): void;
   entrar(codigo: string, nick: string, avatar: string): void;
   confirmar(sim: boolean): void;
   escolherAvatar(avatar: string): void;
@@ -247,7 +248,9 @@ export function useTorneioOnline(abridor?: AbridorDeTorneio): TorneioOnline {
     pronto: () => { setRecusa(null); enviar?.enviar("TORNEIO_PRONTO", {}); },
     ausentar,
     abandonar: () => { setRecusa(null); enviar?.enviar("TORNEIO_ABANDONAR", {}); },
-    criar: (formato, nick, avatar) => { void conectar({ tipo: "criar", formato, nick, avatar }); },
+    criar: (formato, nick, avatar, solo) => {
+      void conectar(solo === true ? { tipo: "criar", formato, nick, avatar, solo } : { tipo: "criar", formato, nick, avatar });
+    },
     entrar: (codigo, nick, avatar) => { void conectar({ tipo: "entrar", codigo: codigo.replace(/\D/g, ""), nick, avatar }); },
     confirmar: (sim) => { setRecusa(null); enviar?.enviar("TORNEIO_CONFIRMAR", { confirmado: sim }); },
     escolherAvatar: (avatar) => { setRecusa(null); enviar?.enviar("TORNEIO_AVATAR", { avatar }); },
