@@ -124,6 +124,7 @@ let configuracaoEmUso: string | null = null;
  * seja lida do lugar errado nem gravada em texto puro no meio do caminho.
  */
 let armazenamentoDaSessao: Promise<ArmazenamentoDaSessao | null> = Promise.resolve(null);
+let sessaoPronta = true;
 
 /**
  * 429 NA RENOVAÇÃO NÃO É "SESSÃO MORTA" (red team da Fase 9). O SDK trata 5xx como passageiro —
@@ -172,6 +173,21 @@ function anotarSaida(): void {
 /** O app nativo diz onde guardar a sessão. Chamado UMA vez, antes de qualquer cliente existir. */
 export function registrarArmazenamentoDaSessao(pronto: Promise<ArmazenamentoDaSessao | null>): void {
   armazenamentoDaSessao = pronto;
+  // O arranque do app ainda está decidindo onde a sessão mora (e acendendo o marcador): até ele
+  // acabar, "não há sessão" no localStorage não quer dizer "ninguém logado". Ver `donoDosSaves.ts`.
+  sessaoPronta = false;
+  const fim = () => { if (armazenamentoDaSessao === pronto) sessaoPronta = true; };
+  pronto.then(fim, fim);
+}
+
+/** O arranque do app já decidiu onde a sessão mora? Na web é sempre `true`. */
+export function sessaoDoAparelhoPronta(): boolean {
+  return sessaoPronta;
+}
+
+/** Onde a sessão vive neste aparelho (o cofre, no app), assim que o arranque decidir. Nunca rejeita. */
+export function aguardarSessaoDoAparelho(): Promise<ArmazenamentoDaSessao | null> {
+  return armazenamentoDaSessao.catch(() => null);
 }
 
 /**
@@ -254,4 +270,5 @@ export function esquecerPortaDeAutenticacao(): void {
   compartilhado = null;
   configuracaoEmUso = null;
   armazenamentoDaSessao = Promise.resolve(null);
+  sessaoPronta = true;
 }

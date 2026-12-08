@@ -212,3 +212,10 @@
 .tn-mesa.tn-mesa-agora{border-color:var(--gold);border-width:2.5px;background:linear-gradient(180deg,rgba(92,62,20,.55),rgba(45,26,86,.92));}
 @media (max-height:340px){ .tn-consulta-voltar{min-height:32px;} }
 
+
+/* O AVISO DE SAVE QUE FALHOU (30/11/2026): faixa fina no topo da mesa, abaixo do diálogo (z 120). */
+.tn-save-aviso{position:fixed;z-index:110;top:calc(var(--st) + 4px);left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:8px;max-width:min(92vw,560px);padding:5px 8px 5px 12px;border-radius:12px;
+  color:#ffe9a8;background:rgba(40,28,8,.94);border:1px solid rgba(244,197,66,.55);box-shadow:0 8px 24px -10px #000;
+  font-size:clamp(.66rem,2vh,.8rem);font-weight:700;line-height:1.2;}
+.tn-save-aviso .btn{flex:0 0 auto;min-height:30px;padding:3px 12px;font-size:inherit;}

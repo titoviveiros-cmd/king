@@ -6,6 +6,7 @@ import { SaidaDaPartida } from "./ui/SaidaDaPartida.js";
 import { Home, preparoDoConvite, type IndividualDaHome, type OnlineDaHome, type PreparoDaHome, type TorneioDaHome, type TutorialDaHome } from "./ui/Home.js";
 import { AVATARES, type Avatar } from "./ui/avatares.js";
 import { haTorneioParaContinuar } from "./torneio/persistencia.js";
+import { identificarContaDaHome } from "./game/identificarConta.js";
 import { encerrarTorneioEliminado } from "./torneio/retomada.js";
 import "./torneio/home.css";
 import { Mesa } from "./ui/Mesa.js";
@@ -266,6 +267,9 @@ function ModoLocal({
   useBotaoVoltar(screen === "mesa", aoVoltarDoAparelho);
   // Lido a cada render da Home, como o do mini-torneio: muda ao pausar, terminar, encerrar ou trocar de conta.
   const [, reler] = useState(0);
+  // App recém-atualizado: a sessão está no cofre e o id da conta ainda não foi anotado. Identifica-o (sem rede)
+  // e redesenha a Home, para o "Continuar" aparecer. Conta já conhecida, ou sem login: não faz nada.
+  useEffect(() => identificarContaDaHome(() => reler((n) => n + 1)), []);
   const salva = screen === "home" ? resumoDaPartidaSalva() : null;
   const individual: IndividualDaHome = {
     podeContinuar: salva !== null,
