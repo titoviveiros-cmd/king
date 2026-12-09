@@ -411,8 +411,13 @@ export function leitorDeProgressoConfigurado(): LeitorDeProgresso | null {
       // derrubaria a leitura inteira — e o card de XP junto. Com `*`, banco velho devolve as 5
       // colunas de sempre e a sequência simplesmente não aparece. A ordem do rollout não importa.
       meuProgresso: async () => await c.from("meu_progresso").select("*").maybeSingle<LinhaDoMeuProgresso>(),
-      creditoDaPartida: async (partidaId) =>
-        await c.from("xp_eventos").select("xp_delta, posicao, id").eq("partida_id", partidaId).maybeSingle(),
+      // REGRA 3 (09/12/2026): o id do lançamento v3 mora em `lancamento_v3`; na partida individual na conta
+      // (`individual_v3`) `partida_id` fica NULO. Sem achar por `partida_id`, procura por `lancamento_v3` (só `eq`).
+      creditoDaPartida: async (partidaId) => {
+        const r = await c.from("xp_eventos").select("xp_delta, posicao, id").eq("partida_id", partidaId).maybeSingle();
+        if (r.error || r.data) return r;
+        return await c.from("xp_eventos").select("xp_delta, posicao, id").eq("lancamento_v3", partidaId).maybeSingle();
+      },
       creditoDoTorneio: async (torneioId) =>
         await c.from("xp_eventos").select("xp_delta, posicao, id").eq("torneio_id", torneioId).eq("motivo", "torneio_concluido").maybeSingle(),
       // A ORDEM: o RLS (`xp_eventos_leio_os_meus`) limita às linhas DESTA conta; `id` é sequencial.
@@ -424,8 +429,13 @@ export function leitorDeProgressoConfigurado(): LeitorDeProgresso | null {
       // REGRA 3 (07/12/2026): leitura PRÓPRIA (RLS) do ledger e da composição novos. Só leitura, `*` pelo mesmo motivo.
       composicaoV3DaPartida: async (partidaId) =>
         await c.from("xp_composicao_v3").select("*").eq("partida_id", partidaId).maybeSingle<LinhaDaComposicaoV3>(),
-      mesasDoTorneioV3: async (torneioId) =>
-        await c.from("xp_eventos").select("partida_id, xp_delta, id").eq("motivo", "mesa_torneio_v3").like("partida_id", `${torneioId}:%`),
+      // A mesa (`<torneio>:<fase>:<mesa>`) NÃO é UUID: no ledger ela está em `lancamento_v3` (`partida_id` é uuid e
+      // fica nulo). Devolvida com o nome `partida_id` para casar com a composição (09/12/2026, achado da fumaça).
+      mesasDoTorneioV3: async (torneioId) => {
+        const r = await c.from("xp_eventos").select("lancamento_v3, xp_delta, id").eq("motivo", "mesa_torneio_v3").like("lancamento_v3", `${torneioId}:%`);
+        if (r.error || !Array.isArray(r.data)) return { data: null, error: r.error ?? new Error("sem dados") };
+        return { data: (r.data as { lancamento_v3: string; xp_delta: number; id: number }[]).map((l) => ({ partida_id: l.lancamento_v3, xp_delta: l.xp_delta, id: l.id })), error: null };
+      },
       composicoesDoTorneioV3: async (torneioId) =>
         await c.from("xp_composicao_v3").select("*").like("partida_id", `${torneioId}:%`),
     };
