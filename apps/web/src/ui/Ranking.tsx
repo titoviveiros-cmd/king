@@ -14,11 +14,12 @@
 // build de produção o módulo de exemplo nem entra no pacote.
 import { useCallback, useEffect, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
-import { Crown } from "./Crown.js";
+import { CoroaReal, Medalha } from "./Royal.js";
 import { RostoDoAvatar } from "./RostoDoAvatar.js";
 import { AVATARES, AVATAR_PADRAO, avatarLiberado, desenhoDoAvatar, type Avatar } from "./avatares.js";
 import { NOME_MAXIMO, tamanhoDoNome, validarNomeDoRanking, type GravadorDoPerfil } from "../auth/perfilDoRanking.js";
 import { ConteudoDosRecordes } from "./Recordes.js";
+import { SeloDaOrigem } from "./Progresso.js";
 import {
   rotuloDoPeriodo, type EvolucaoNoRanking, type LeitorDeRanking, type LeituraDoRanking, type LinhaDoRanking, type MeuBloco,
   type PeriodoDoRanking, type RecordeDaModalidade,
@@ -55,21 +56,37 @@ const DO_PERIODO: Record<PeriodoDoRanking, string> = { semanal: "nesta semana", 
 const nomeDe = (n: string | null) => n ?? "Jogador";
 const ord = (n: number) => `${n}º`;
 
+/**
+ * PRIVACIDADE (Royal 0.3.0): o avatar só aparece ao lado de um NOME público — o opt-in "Seu nome no ranking".
+ * Sem nome, a conta é "Jogador" e o rosto é o neutro ("?"), mesmo que o banco devolva um avatar: "Jogador" com
+ * avatar ainda seria um sinal para reconhecer alguém. Nenhum id de conta chega aqui (o leitor recusa UUID).
+ */
+export const avatarPublico = (l: Pick<LinhaDoRanking, "nome" | "avatar">): LinhaDoRanking["avatar"] => (l.nome === null ? null : l.avatar);
+
 function Rosto({ avatar }: { avatar: LinhaDoRanking["avatar"] }) {
   const d = desenhoDoAvatar(avatar ?? undefined);
   return <span className={`rk-rosto${avatar ? "" : " sem"}`} aria-hidden>{avatar ? <RostoDoAvatar d={d} /> : "?"}</span>;
 }
 
-function Linha({ l, minha }: { l: LinhaDoRanking; minha: boolean }) {
+/**
+ * Uma linha do ranking online. No PÓDIO (1º–3º) a mesma linha vira um degrau: coroa (só no 1º), avatar no aro do
+ * metal, nome, nível, XP e a base com a medalha. A ordem no documento continua 1º, 2º, 3º (leitores de tela e
+ * testes); só o CSS põe o 1º no meio.
+ */
+function Linha({ l, minha, podio = false }: { l: LinhaDoRanking; minha: boolean; podio?: boolean }) {
   const medalha = l.posicao <= 3 ? MEDALHA[l.posicao - 1] : null;
+  const coroa = l.posicao === 1 && <span className="rk-coroa"><CoroaReal size={podio ? 30 : 20} /></span>;
   return (
-    <li className={`rk-linha${medalha ? ` ${medalha}` : ""}${minha ? " minha" : ""}`}
+    <li className={`rk-linha${medalha ? ` ${medalha}` : ""}${minha ? " minha" : ""}${podio ? " rk-degrau" : ""}`}
+      data-posicao={l.posicao}
       aria-label={`${l.posicao}º, ${nomeDe(l.nome)}${minha ? " (você)" : ""}, nível ${l.nivel}, ${NUM.format(l.xp)} XP`}>
+      {podio && coroa}
       <span className="rk-pos" aria-hidden>
-        {l.posicao === 1 && <span className="rk-coroa"><Crown size={18} /></span>}
+        {!podio && coroa}
+        {podio && medalha && <span className="rk-medalha-svg"><Medalha metal={medalha} size={18} /></span>}
         {l.posicao}º
       </span>
-      <Rosto avatar={l.avatar} />
+      <Rosto avatar={avatarPublico(l)} />
       <span className="rk-quem">
         <b className="rk-nome">{nomeDe(l.nome)}{minha && <em> · você</em>}</b>
         <span className="rk-nivel">Nível {l.nivel}</span>
@@ -104,7 +121,7 @@ function MinhaLinha({ eu, periodo }: { eu: MeuBloco; periodo: PeriodoDoRanking }
           <span className={`rk-evol ${ev.classe}`} data-testid="rk-evolucao" title={ev.leitura} aria-label={ev.leitura}>{ev.marca}</span>
         )}
       </span>
-      <Rosto avatar={eu.avatar} />
+      <Rosto avatar={avatarPublico(eu)} />
       <span className="rk-quem">
         <b className="rk-nome">Você{eu.nome ? <em> · {eu.nome}</em> : null}</b>
         <span className="rk-falta">
@@ -174,19 +191,29 @@ export function ConteudoDoPeriodo({ periodo, leitura, onTentar }: { periodo: Per
   const { ranking } = leitura;
   const eu = ranking.eu;
   const minhaPosicao = eu?.noTopo ? eu.posicao : null;
+  const podio = ranking.topo.slice(0, 3);
+  const resto = ranking.topo.slice(3);
   return (
     <div className="rk-corpo">
       <p className="rk-periodo">
         <span>{rotuloDoPeriodo(ranking)}</span>
+        <SeloDaOrigem origem="conta" className="rk-selo" />
         {ranking.total > 0 && <span className="rk-total">{NUM.format(ranking.total)} {ranking.total === 1 ? "jogador" : "jogadores"}</span>}
       </p>
       <div className="rk-rolagem">
         {ranking.topo.length === 0
-          ? <p className="rk-aviso rk-vazio">{VAZIO[periodo]}</p>
+          ? <p className="rk-aviso rk-vazio"><span className="rk-vazio-coroa" aria-hidden><CoroaReal size={40} /></span>{VAZIO[periodo]}</p>
           : (
-            <ol className="rk-lista" aria-label={`Ranking ${periodo}`}>
-              {ranking.topo.map((l) => <Linha key={l.posicao} l={l} minha={l.posicao === minhaPosicao} />)}
-            </ol>
+            <>
+              <ol className="rk-lista rk-podio" aria-label={`Pódio ${periodo}`} data-lugares={podio.length}>
+                {podio.map((l) => <Linha key={l.posicao} l={l} minha={l.posicao === minhaPosicao} podio />)}
+              </ol>
+              {resto.length > 0 && (
+                <ol className="rk-lista rk-resto" start={4} aria-label={`Ranking ${periodo}, do 4º em diante`}>
+                  {resto.map((l) => <Linha key={l.posicao} l={l} minha={l.posicao === minhaPosicao} />)}
+                </ol>
+              )}
+            </>
           )}
         {eu?.recordes && <RecordesDaConta recordes={eu.recordes} periodo={periodo} />}
       </div>
@@ -223,11 +250,12 @@ export function ConteudoDoAparelho({ periodo, leitura }: { periodo: PeriodoLocal
     <div className="rk-corpo rk-aparelho" data-testid="rk-aparelho">
       <p className="rk-periodo">
         <span>{rotulo} · neste aparelho</span>
+        <SeloDaOrigem origem="aparelho" className="rk-selo" />
         {r.partidas > 0 && <span className="rk-total">{NUM.format(r.partidas)} {r.partidas === 1 ? "partida" : "partidas"} · {NUM.format(r.xp)} XP</span>}
       </p>
       <div className="rk-rolagem">
         {r.melhores.length === 0
-          ? <p className="rk-aviso rk-vazio">{VAZIO_LOCAL[periodo]}<br /><small>Jogue uma partida individual ou um mini-torneio contra os bots.</small></p>
+          ? <p className="rk-aviso rk-vazio"><span className="rk-vazio-coroa" aria-hidden><CoroaReal size={40} /></span>{VAZIO_LOCAL[periodo]}<br /><small>Jogue uma partida individual ou um mini-torneio contra os bots.</small></p>
           : (
             <>
               <h3 className="rk-sub">Seus melhores resultados</h3>
@@ -314,7 +342,7 @@ export function SeuNomeNoRanking({ eu, nivel, playerId, gravador, onSalvo }: {
   return (
     <form className="rk-meu-nome aberto" aria-label="Seu nome no ranking" onSubmit={(e) => { e.preventDefault(); void salvar(nome); }}>
       <p className="rk-meu-nome-nota">
-        <b>Seu nome no ranking</b> — opcional. Fica visível para todos que abrem o ranking. Sem ele, você aparece como “Jogador”.
+        <b>Seu nome no ranking</b> — opcional. Fica visível para todos que abrem o ranking. Sem ele, você aparece como “Jogador”, sem avatar.
       </p>
       <label className="rk-meu-nome-campo">
         <span>Nome (2 a {NOME_MAXIMO})</span>
@@ -414,7 +442,7 @@ export function Ranking({ progresso, leitor, leitorDeRecordes, onFechar, abaInic
     <div className="ov" onClick={onFechar}>
       <div className="ovcard ranking" role="dialog" aria-modal="true" aria-labelledby="rk-titulo"
         onClick={(e) => e.stopPropagation()}>
-        <h2 id="rk-titulo"><span aria-hidden>🏅</span> Ranking</h2>
+        <h2 id="rk-titulo" className="rk-cabeca"><CoroaReal size={34} className="rk-cabeca-coroa" /><span className="rl-titulo rk-titulo">Ranking</span></h2>
         {demo && <p className="rk-demo" role="note">{demo.faixa}</p>}
         <div className="rk-abas" role="tablist" aria-label="Ranking">
           <span className="rk-grupo xp" role="presentation">
