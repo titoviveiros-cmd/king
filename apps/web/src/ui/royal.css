@@ -183,11 +183,110 @@
 .rl-entra{animation:rlEntra var(--rl-dur-media) var(--rl-curva-mola) both;}
 @keyframes rlEntra{from{opacity:0;transform:translateY(12px) scale(.98);}to{opacity:1;transform:none;}}
 
+/* ══════════════════════════════════ §3 APLICAÇÃO ══════════════════════════════════ */
+
+/* ── HOME ── o fundo real, o emblema e o wordmark em ouro com contorno. */
+.home{background:var(--rl-fundo);}
+.home .rl-marca{display:flex;flex-direction:column;align-items:center;gap:clamp(2px,.8vh,8px);flex:none;}
+.home .rl-marca .rl-coroa{width:clamp(46px,12vh,96px);height:auto;}
+.home .kw{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 0 #5a3706) drop-shadow(0 0 1px #5a3706) drop-shadow(0 8px 22px rgba(244,197,66,.32));}
+.home .rl-marca .rl-divisor{margin-top:clamp(2px,.6vh,6px);}
+/* CELULAR DEITADO (até 400 px de altura): a decoração cede antes de tudo. A coroa vai para o LADO do
+   wordmark e o divisor sai — a marca passa a ter exatamente a altura do wordmark de antes. */
+@media (max-height:400px){
+  .home .rl-marca{flex-direction:row;gap:.5em;}
+  .home .rl-marca .rl-coroa{width:auto;height:clamp(26px,10vh,40px);}
+  .home .rl-marca .rl-divisor{display:none;}
+}
+/* Os atalhos redondos da Home e da Mesa (tela cheia, som, recordes, conta): painel roxo, fio violeta. */
+.audiobtn{background:linear-gradient(180deg,rgba(54,27,104,.72),rgba(22,10,44,.82));border-color:var(--rl-borda-violeta);
+  box-shadow:0 4px 12px -6px #000,var(--rl-luz-topo);}
+
+/* ── MESA ── o pano "Noite Imperial" ganha mais profundidade: foco violeta e vinheta escura nas bordas.
+   Só os quatro tokens do padrão mudam; os temas conquistados (verde, vinho, azul…) ficam como estão. */
+:root,
+.mesa[data-tema="imperial"],.tema-amostra[data-tema="imperial"]{
+  --mesa-halo:rgba(244,197,66,.10);
+  --mesa-foco:rgba(140,84,232,.30);
+  --mesa-base:linear-gradient(165deg,#221047,#0c041a);
+  --mesa-brilho:rgba(6,2,16,.62);
+  --mesa-inlay:rgba(244,197,66,.16);
+}
+.mesa .inlay{box-shadow:0 0 0 7px rgba(155,108,255,.04),inset 0 0 70px rgba(155,108,255,.07);}
+
+/* HUD do contrato e slot de trunfo: o painel roxo da casa. A cor da FASE (magenta/turquesa) continua
+   sendo a borda e o halo do HUD — é informação, não enfeite. */
+.hud{background:linear-gradient(180deg,rgba(36,17,72,.95),rgba(13,6,27,.95));}
+.trumpslot{background:linear-gradient(180deg,rgba(40,18,80,.92),rgba(13,6,27,.92));
+  box-shadow:0 6px 20px -6px #000,0 0 26px rgba(244,197,66,.22),var(--rl-luz-topo);}
+.trumpslot.red .sym{color:#ff4d6a;}
+
+/* Cards dos jogadores: painel roxo com fio violeta e luz no topo. A vez (.active) e os estados
+   (ausente, castigo) continuam vencendo: têm especificidade maior e não foram tocados. */
+.opp,.youtag{background:var(--rl-painel-mesa);border-color:var(--rl-borda-violeta);
+  box-shadow:0 8px 22px -10px #000,var(--rl-luz-topo);}
+/* O ARO DOURADO do avatar: o mesmo traço de 2px de antes (geometria intacta), agora em ouro. As
+   MOLDURAS conquistadas (.mold) ficam de fora — o aro largo e o selo delas continuam sendo a
+   diferença de quem as desbloqueou. A cor do assento (--ident) segue no preenchimento. */
+.opp .av:not(.mold),.youtag .av:not(.mold),.pl-av:not(.mold),.fimlinha .av:not(.mold){border-color:#e9b93a;
+  box-shadow:0 0 0 1px rgba(90,55,6,.85),0 2px 8px -2px rgba(0,0,0,.7);}
+.opp .n,.youtag .n{text-shadow:0 1px 0 rgba(0,0,0,.45);}
+
+/* A vaza vencedora: o mesmo contorno dourado, com o halo do metal. */
+.trick .slot.win{outline-color:#ffd75e;box-shadow:0 0 24px rgba(244,197,66,.6),0 0 0 4px rgba(244,197,66,.14);}
+
+/* ── CARTAS ── brancas e limpas, papel com leve degradê, borda fina e sombra de pouso. Os naipes
+   ganham vermelho e preto de verdade (o vermelho antigo puxava para o magenta da casa). Os baralhos
+   conquistados têm seletores mais fortes e continuam pintando a própria face e o verso. */
+.card{background:var(--rl-carta-face);border-color:#d8d2c2;
+  box-shadow:0 1px 1px rgba(0,0,0,.18),0 4px 10px rgba(0,0,0,.38);}
+.card.red{color:var(--rl-naipe-vermelho);}
+.card.black{color:var(--rl-naipe-preto);}
+.card .idx b{letter-spacing:-.02em;}
+.trumpbtn.red{color:#ff4d6a;}
+
+/* ── DIÁLOGOS E PAINÉIS GLOBAIS ── a mesma caixa roxa com fio dourado em todo lugar que abre por cima. */
+.ovcard,.trumppanel,.placar{background:var(--rl-painel);border-color:var(--rl-borda-ouro-fina);
+  box-shadow:var(--rl-sombra-3),var(--rl-luz-topo),0 0 0 1px rgba(155,108,255,.12);}
+.ov{background:radial-gradient(80% 70% at 50% 45%,rgba(40,14,80,.55),rgba(8,3,16,.8));}
+.ovcard h2,.trumppanel h2{text-shadow:0 2px 0 rgba(0,0,0,.35);}
+.tn-consulta{background:var(--rl-painel);border-color:var(--rl-borda-violeta);box-shadow:var(--rl-sombra-3),var(--rl-luz-topo);}
+.pickmsg{background:var(--rl-ouro-metal);color:var(--rl-tinta-ouro);border-color:#fff3c4;}
+
+/* ── CELEBRAÇÕES BASE ──
+   Fim da mão (placar entre-mãos): o título em ouro com contorno e um filete de ouro no topo da caixa.
+   Fim da partida: o encerramento ganha o fundo real e raios lentos atrás da coroa. Nada pulsa para sempre. */
+.pl-title{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 0 #5a3706) drop-shadow(0 0 1px #5a3706);}
+/* O filete é uma CAMADA DE FUNDO, e não um pseudo-elemento posicionado: o placar não ganha
+   `position` nova (o painel de frases do social ancora por dentro dele). */
+.placar{background:linear-gradient(90deg,transparent,var(--rl-ouro) 30%,var(--rl-ouro-claro) 50%,var(--rl-ouro) 70%,transparent)
+    top center / 76% 2px no-repeat,var(--rl-painel);}
+.pl-row.lead{background:linear-gradient(90deg,rgba(244,197,66,.2),rgba(244,197,66,.05));}
+
+.fim{background:radial-gradient(120% 90% at 50% 8%,rgba(244,197,66,.16),transparent 58%),
+    radial-gradient(90% 70% at 50% 110%,rgba(140,72,226,.42),transparent 62%),
+    radial-gradient(140% 110% at 50% 50%,transparent 50%,rgba(2,0,6,.6) 100%),
+    rgba(10,4,22,.95);}
+.fimtitulo{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 0 #5a3706) drop-shadow(0 0 1px #5a3706) drop-shadow(0 6px 18px rgba(244,197,66,.35));}
+/* Raios atrás da coroa: nascem com a coroa (.on), giram devagar e ficam em opacidade baixa. */
+.coroawrap::after{content:"";position:absolute;left:50%;top:55%;width:clamp(150px,36vh,300px);aspect-ratio:1;
+  margin:calc(clamp(150px,36vh,300px) / -2) 0 0 calc(clamp(150px,36vh,300px) / -2);border-radius:50%;
+  pointer-events:none;z-index:-1;opacity:0;
+  background:repeating-conic-gradient(from 0deg,rgba(255,226,122,.22) 0deg 7deg,transparent 7deg 22deg);
+  -webkit-mask:radial-gradient(closest-side,#000 30%,transparent 100%);mask:radial-gradient(closest-side,#000 30%,transparent 100%);
+  transition:opacity .6s ease .2s;}
+.coroawrap.on::after{opacity:.7;animation:rlGira 28s linear infinite;}
+@keyframes rlGira{to{transform:rotate(360deg);}}
+.coroawrap .crown{position:relative;}
+
 /* ══════════════════════════════════ §4 MOVIMENTO REDUZIDO ══════════════════════════════════
    Toda animação NOVA deste arquivo para. A informação nunca morou nela: o brilho, o halo e os raios
    continuam visíveis, parados. As animações antigas de theme.css têm os próprios blocos. */
 @media (prefers-reduced-motion:reduce){
-  .rl-aro--vez::after,.rl-emblema--flutua .rl-coroa,.rl-entra{animation:none;}
+  .rl-aro--vez::after,.rl-emblema--flutua .rl-coroa,.rl-entra,.coroawrap.on::after{animation:none;}
   .rl-brilho::after{animation:none;opacity:0;}
   .rl-btn,.rl-btn:hover,.rl-btn:active{transition:none;}
 }

@@ -10,6 +10,7 @@ import { DialogoDeEscolha } from "./DialogoDeEscolha.js";
 import type { ContaDaHome } from "../auth/useConta.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
 import { ProgressoNaHome, type ItensDoCard } from "./Progresso.js";
+import { CoroaReal, DivisorReal } from "./Royal.js";
 import type { Convite } from "../net/convite.js";
 import { ROTULO_DA_VERSAO } from "../versao.js";
 import { ROTULO_NA_CONTA, ROTULO_NO_APARELHO, TEXTO_DA_ESCOLHA, TITULO_DA_ESCOLHA } from "../game/soloNaConta.js";
@@ -368,7 +369,13 @@ export function Home({
 
   return (
     <div className="home">
-      <div className="kw">KING</div>
+      {/* A MARCA (Royal Edition): a coroa com a gema violeta, o wordmark e o divisor. Só ornamento:
+          a coroa e o divisor ficam fora da leitura de tela; o texto continua sendo "KING". */}
+      <div className="rl-marca">
+        <span className="rl-emblema"><CoroaReal size={96} /></span>
+        <div className="kw">KING</div>
+        <DivisorReal />
+      </div>
       <div className="tg">Fuja do <b>King</b>. Domine a mesa.</div>
       {/* POR MODALIDADE (29/11/2026): individual, mini-torneio, amigos. O "↩ Continuar" fica EMBAIXO do
           "Jogar" da mesma modalidade, só de contorno (o cheio começa, o contornado continua), e só
