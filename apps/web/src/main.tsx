@@ -4,6 +4,8 @@ import "@fontsource/gabarito/800.css";
 import "@fontsource/nunito/400.css";
 import "@fontsource/nunito/700.css";
 import "./ui/theme.css";
+// O TEMA ÚNICO da Royal Edition: tokens e acabamento premium, sempre DEPOIS de theme.css (índice no topo).
+import "./ui/royal.css";
 import { App } from "./App.js";
 import { iniciarAnalytics } from "./analytics/iniciar.js";
 import { capturarConvite } from "./net/convite.js";
