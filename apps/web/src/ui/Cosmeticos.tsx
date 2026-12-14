@@ -11,8 +11,8 @@ import { useEffect, useRef, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
 import type { ResumoLocal } from "../game/xpLocal.js";
-import { Barra } from "./Progresso.js";
-import { Crown } from "./Crown.js";
+import { Barra, SeloDaOrigem } from "./Progresso.js";
+import { CoroaReal } from "./Royal.js";
 import { classeDaMoldura } from "./Insignia.js";
 import { reacaoDe } from "./social.js";
 import {
@@ -138,15 +138,27 @@ function useDemorou(falta: string | null): boolean {
  * O TOPO DA VITRINE (30/11/2026): nível, XP acumulado, quanto falta e a próxima recompensa. Os números são os
  * do BANCO (`meu_progresso`), sem fórmula aqui. O que falta é a diferença entre dois deles.
  */
-function ResumoDoNivel({ p }: { p: ProgressoDoJogador }) {
+function ResumoDoNivel({ p, moldura }: {
+  p: ProgressoDoJogador;
+  /** A moldura EQUIPADA (lida do banco); `null` = nenhuma ou escolhas ainda não lidas. */
+  moldura: ItemDoCatalogo | null;
+}) {
   const proximo = proximoDesbloqueio(p.nivel);
   const falta = Math.max(0, p.xpDoNivel - p.xpNoNivel);
   const liberados = liberadosNo(p.nivel).length;
   return (
     <div className="it-resumo">
-      <h3 className="it-sub-titulo it-conta-titulo">Nível da conta</h3>
+      <div className="it-resumo-cabeca">
+        <h3 className="it-sub-titulo it-conta-titulo">Nível da conta</h3>
+        <SeloDaOrigem origem="conta" />
+      </div>
       <div className="it-nivel" role="group"
         aria-label={`Nível ${p.nivel}. ${p.xpTotal} XP acumulados. ${p.xpNoNivel} de ${p.xpDoNivel} XP neste nível; faltam ${falta} para o nível ${p.nivel + 1}`}>
+        {/* O DESTAQUE: a moldura em uso (a da conta, lida do banco) com o emblema da coroa. O avatar não aparece
+            aqui de propósito: ele é escolhido a cada partida e não fica guardado (ver avatares.ts). */}
+        <span className="it-heroi" role="img" aria-label={moldura ? `Moldura em uso: ${moldura.nome}` : "Sem moldura em uso"}>
+          <span className={`sl-av s0 it-heroi-av${classeDaMoldura(moldura?.valor)}`} data-moldura={moldura?.valor ?? ""}><CoroaReal size={30} /></span>
+        </span>
         <span className="pg-nivel"><small>Nível</small><b>{p.nivel}</b></span>
         <span className="it-xp">
           <span className="it-xp-linha"><b>{p.xpNoNivel} / {p.xpDoNivel} XP</b><span className="it-total">{p.xpTotal} XP total</span></span>
@@ -164,6 +176,58 @@ function ResumoDoNivel({ p }: { p: ProgressoDoJogador }) {
       </div>
       <p className="sub it-contagem">✓ {liberados} desbloqueados · 🔒 {DESBLOQUEAVEIS.length - liberados} bloqueados</p>
     </div>
+  );
+}
+
+/** A moldura equipada na conta (no máximo uma), lida dos equipados que o banco devolveu. */
+export const molduraEquipada = (e: Equipados): ItemDoCatalogo | null =>
+  CATALOGO.find((i) => i.categoria === "moldura" && e[i.id]) ?? null;
+
+/** Quantas próximas recompensas e quantas conquistas a vitrine do topo mostra. */
+export const PROXIMAS_NA_VITRINE = 3;
+export const CONQUISTAS_NA_VITRINE = 4;
+
+/**
+ * A VITRINE DA CONTA (Royal 0.3.0), no topo da lista: as PRÓXIMAS recompensas (o catálogo e o nível em que cada uma
+ * libera — regra fixa, não promessa de prazo) e as CONQUISTAS já liberadas pelo nível da conta (as mais recentes).
+ * Só com o nível LIDO do banco; sem ele, nada aparece (nenhum nível inventado).
+ */
+export function VitrineDaConta({ nivel }: { nivel: number }) {
+  const proximas = DESBLOQUEAVEIS.filter((i) => i.nivel > nivel).slice(0, PROXIMAS_NA_VITRINE);
+  const conquistas = liberadosNo(nivel).slice(-CONQUISTAS_NA_VITRINE).reverse();
+  return (
+    <section className="it-vitrine" aria-label="Vitrine da conta" data-testid="it-vitrine">
+      <div className="it-vitrine-bloco proximas">
+        <h3 className="it-vitrine-titulo">Próximas recompensas</h3>
+        {proximas.length === 0
+          ? <p className="it-vitrine-vazio">Todos os itens da Coroa já foram liberados.</p>
+          : (
+            <ul className="it-vitrine-itens">
+              {proximas.map((i) => (
+                <li key={i.id} data-proxima={i.id}>
+                  <span className="it-vitrine-quadro bloqueado"><AmostraDoItem id={i.id} /><span className="it-vitrine-cadeado" aria-hidden>🔒</span></span>
+                  <b>{i.nome}</b><small>nível {i.nivel}</small>
+                </li>
+              ))}
+            </ul>
+          )}
+      </div>
+      <div className="it-vitrine-bloco conquistas">
+        <h3 className="it-vitrine-titulo">Conquistas <small>{liberadosNo(nivel).length} de {DESBLOQUEAVEIS.length}</small></h3>
+        {conquistas.length === 0
+          ? <p className="it-vitrine-vazio">Nenhum item conquistado ainda. O primeiro libera no nível {DESBLOQUEAVEIS[0].nivel}.</p>
+          : (
+            <ul className="it-vitrine-itens">
+              {conquistas.map((i) => (
+                <li key={i.id} data-conquista={i.id}>
+                  <span className="it-vitrine-quadro"><AmostraDoItem id={i.id} /></span>
+                  <b>{i.nome}</b>
+                </li>
+              ))}
+            </ul>
+          )}
+      </div>
+    </section>
   );
 }
 
@@ -213,11 +277,12 @@ export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso
       <div className="ovcard itens" role="dialog" aria-modal="true" aria-labelledby="it-titulo" onClick={(e) => e.stopPropagation()}>
         <h2 id="it-titulo">Itens da Coroa</h2>
         {progresso
-          ? <ResumoDoNivel p={progresso} />
+          ? <ResumoDoNivel p={progresso} moldura={podeEquipar ? molduraEquipada(equipados!) : null} />
           : <p className="it-explica" role="status">{!comSessao ? SEM_SESSAO : demorou ? SEM_PROGRESSO : LENDO}</p>}
         {local && <BlocoNesteAparelho local={local} />}
         {progresso && !equipados && demorou && <p className="it-explica" role="status">{SEM_ESCOLHAS}</p>}
         <div className="it-lista">
+          {progresso && <VitrineDaConta nivel={progresso.nivel} />}
           {CATEGORIAS.map((cat) => (
             <section key={cat.id} className={`it-categoria cat-${cat.id}`} aria-labelledby={`it-cat-${cat.id}`}>
               <h3 id={`it-cat-${cat.id}`} className="it-cat-titulo">{cat.nome}</h3>
@@ -270,7 +335,7 @@ export function NovoItemDesbloqueado({ itens, onVer, onFechar }: {
   return (
     <div className={`novoitem${saindo ? " saindo" : ""}`} onClick={() => setSaindo(true)} role="status" aria-live="polite">
       <div className="ni-cartao" onClick={(e) => e.stopPropagation()}>
-        <span className="ni-coroa" aria-hidden><Crown size={44} /></span>
+        <span className="ni-coroa rl-emblema" aria-hidden><CoroaReal size={56} /></span>
         <b className="ni-titulo">NOVO ITEM DESBLOQUEADO!</b>
         {/* No máximo QUATRO na celebração (os mais altos, os mais novos); o resto vira "e mais N" —
             quem sobe vários níveis de uma vez não ganha uma lista que passa da tela. */}

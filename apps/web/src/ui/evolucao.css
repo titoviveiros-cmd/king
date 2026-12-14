@@ -1,0 +1,140 @@
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════
+   KING 0.3.0 · ROYAL EDITION — EVOLUÇÃO (Frente 3): Itens e níveis, Meus Recordes, recompensa da partida e as
+   celebrações de nível e de item. Usa os tokens --rl-* de royal.css. Só apresentação dos números que já chegam
+   (banco ou este aparelho): nenhuma regra, nenhum cálculo de nível aqui.
+   Regras da casa: animação nova só em transform e opacity, e toda ela para com prefers-reduced-motion
+   (bloco no fim). As caixas medidas pelos testes de layout continuam com a geometria de theme.css.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── O SELO DA ORIGEM do XP: "Valendo XP na conta" (ouro) × "Neste aparelho" (violeta) ── */
+.selo-origem{font-size:clamp(.5rem,1.35vh,.64rem);padding:1px 8px;line-height:1.5;}
+.selo-origem.conta::before{content:"";width:.5em;height:.5em;border-radius:50%;background:var(--rl-ouro);box-shadow:0 0 6px var(--rl-ouro);}
+.selo-origem.aparelho{color:var(--rl-violeta-claro);border-color:var(--rl-borda-violeta);background:rgba(155,108,255,.12);}
+.selo-origem.aparelho::before{content:"";width:.5em;height:.5em;transform:rotate(45deg);background:var(--rl-violeta);}
+
+/* ── A BARRA ANIMADA: enche da esquerda (scaleX) ao abrir a tela; a largura final é a de sempre ── */
+.ovcard.itens .pg-barra i,.ovcard.recordes .rec-barra i,.ovcard.ranking .rec-barra i{transform-origin:left center;
+  animation:evEnche var(--rl-dur-festa) var(--rl-curva-sai) .15s both;}
+.ovcard.itens .pg-barra,.ovcard.recordes .rec-barra,.ovcard.ranking .rec-barra{background:rgba(8,3,18,.6);box-shadow:inset 0 1px 2px rgba(0,0,0,.6),0 0 0 1px rgba(176,138,255,.22);}
+.ovcard.itens .it-resumo .pg-barra i,.ovcard.recordes .rec-evolucao .rec-barra i,.ovcard.ranking .rec-evolucao .rec-barra i{
+  background:linear-gradient(90deg,#8b5cf6,#c084fc 55%,#ffe27a);box-shadow:0 0 10px rgba(192,132,252,.6);}
+@keyframes evEnche{from{transform:scaleX(0);}to{transform:scaleX(1);}}
+
+/* ══════════ ITENS E NÍVEIS (VitrineDeItens) ══════════ */
+.ovcard.itens h2{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:var(--rl-contorno-titulo);text-shadow:none;text-transform:uppercase;letter-spacing:var(--rl-titulo-espaco);}
+.it-resumo{padding:clamp(4px,1vh,8px) 10px;border-radius:var(--rl-raio-md);background:rgba(14,6,30,.5);
+  border:1px solid var(--rl-borda-ouro-fina);box-shadow:var(--rl-luz-topo);}
+.it-resumo-cabeca{flex-basis:100%;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 8px;}
+.it-resumo-cabeca .it-sub-titulo{flex-basis:auto;}
+.it-conta-titulo{color:var(--rl-ouro);}
+/* o DESTAQUE: a moldura em uso, com a coroa de gema violeta no centro */
+.it-heroi{flex:none;display:grid;place-items:center;}
+.it-heroi .it-heroi-av{width:calc(var(--ui)*2.8);height:calc(var(--ui)*2.8);font-size:calc(var(--ui)*1.2);
+  background:radial-gradient(circle at 50% 35%,#4a2192,#1c0b3d 75%);color:var(--rl-ouro);}
+.it-heroi .it-heroi-av:not(.mold){border:2px solid #f4c542;box-shadow:0 0 0 1px var(--rl-ouro-sombra),0 0 14px rgba(244,197,66,.35);}
+.it-heroi .it-heroi-av svg{width:68%;height:auto;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6));}
+.it-nivel .pg-nivel,.it-local .pg-nivel{background:var(--rl-medalha-ouro);
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.35),0 0 0 1.5px var(--rl-ouro-sombra),0 0 14px rgba(244,197,66,.35);}
+.it-local .pg-nivel{background:radial-gradient(circle at 35% 30%,#efe4ff,#a985ff 50%,#4b2a99);color:#1a0b36;}
+/* "Neste aparelho": o mesmo bloco, em violeta, para nunca parecer o nível da conta */
+.it-local{border-color:var(--rl-borda-violeta);background:linear-gradient(180deg,rgba(64,30,128,.32),rgba(14,6,30,.5));}
+.it-local .it-sub-titulo{color:var(--rl-violeta-claro);}
+.it-local .pg-barra i{background:linear-gradient(90deg,#6d28d9,#b79cff);}
+
+/* a vitrine do topo da lista: próximas recompensas e conquistas */
+.it-vitrine{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.it-vitrine-bloco{min-width:0;display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:var(--rl-raio-sm);
+  background:linear-gradient(180deg,rgba(64,30,128,.4),rgba(14,6,30,.55));border:1px solid var(--rl-borda-violeta);box-shadow:var(--rl-luz-topo);}
+.it-vitrine-bloco.conquistas{border-color:var(--rl-borda-ouro-fina);}
+.it-vitrine-titulo{margin:0;font-family:var(--rl-fonte-titulo);font-weight:800;font-size:clamp(.56rem,1.4vh,.7rem);letter-spacing:.12em;
+  text-transform:uppercase;color:var(--rl-violeta-claro);}
+.conquistas .it-vitrine-titulo{color:var(--rl-ouro);}
+.it-vitrine-titulo small{color:var(--muted);letter-spacing:.04em;}
+.it-vitrine-itens{list-style:none;margin:0;padding:0;display:flex;gap:6px;overflow:hidden;}
+.it-vitrine-itens li{flex:1 1 0;min-width:0;max-width:96px;overflow:hidden;display:flex;flex-direction:column;align-items:center;gap:1px;text-align:center;}
+.it-vitrine-itens b{max-width:100%;font-family:var(--rl-fonte-titulo);font-weight:800;font-size:clamp(.54rem,1.35vh,.66rem);color:#fff;
+  line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.it-vitrine-itens small{font-size:clamp(.5rem,1.3vh,.6rem);color:var(--rl-violeta-claro);font-weight:800;}
+.it-vitrine-quadro{position:relative;display:grid;place-items:center;width:100%;overflow:hidden;}
+.it-vitrine-quadro .it-amostra{width:auto;transform:scale(.86);}
+.it-vitrine-quadro.bloqueado .it-amostra{filter:grayscale(.85) brightness(.7);}
+.it-vitrine-cadeado{position:absolute;right:2px;bottom:0;font-size:11px;filter:drop-shadow(0 1px 2px #000);}
+.it-vitrine-vazio{margin:0;color:var(--muted);font-size:clamp(.58rem,1.5vh,.72rem);line-height:1.3;}
+@media (max-width:520px){ .it-vitrine{grid-template-columns:1fr;} }
+
+/* os cartões da vitrine: painel roxo; em uso em ouro; desbloqueado com fio violeta */
+.it-cat-titulo::before{content:"";display:inline-block;width:.5em;height:.5em;margin-right:.5em;transform:rotate(45deg);vertical-align:.1em;
+  background:linear-gradient(135deg,#e6d4ff,var(--rl-gema) 55%,#4b14a3);box-shadow:0 0 0 1px var(--rl-ouro);}
+.it-item{background:linear-gradient(90deg,rgba(64,30,128,.34),rgba(14,6,30,.55));border-color:rgba(176,138,255,.18);box-shadow:var(--rl-luz-topo);}
+.it-item.desbloqueado{border-color:rgba(176,138,255,.42);}
+.it-item.equipado{border-color:var(--rl-borda-ouro);background:linear-gradient(90deg,rgba(244,197,66,.16),rgba(14,6,30,.55));
+  box-shadow:var(--rl-luz-topo),0 0 16px -6px rgba(244,197,66,.6);}
+.it-item.bloqueado{background:rgba(10,4,22,.45);}
+
+/* ══════════ MEUS RECORDES ══════════ */
+.ovcard.recordes h2{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:var(--rl-contorno-titulo);text-shadow:none;text-transform:uppercase;letter-spacing:var(--rl-titulo-espaco);}
+.rec-secao{background:linear-gradient(180deg,rgba(64,30,128,.36),rgba(14,6,30,.55));border-color:var(--rl-borda-violeta);box-shadow:var(--rl-luz-topo);}
+.rec-titulo{color:var(--rl-ouro);}
+.rec-evolucao .rec-nivel b{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 0 #5a3706);}
+.rec-linha.ouro .rec-medalha{background:var(--rl-medalha-ouro);}
+.rec-linha.prata .rec-medalha{background:var(--rl-medalha-prata);}
+.rec-linha.bronze .rec-medalha{background:var(--rl-medalha-bronze);}
+.rec-medalha{box-shadow:inset 0 0 0 2px rgba(255,255,255,.35),0 0 0 1.5px rgba(0,0,0,.45),0 0 10px var(--rec-brilho);}
+
+/* ══════════ RECOMPENSA DA PARTIDA ══════════ */
+.rc-painel{background:var(--rl-painel);border-color:var(--rl-borda-ouro);
+  box-shadow:0 0 44px -8px rgba(244,197,66,.7),var(--rl-luz-topo),inset 0 0 40px -20px rgba(155,108,255,.8);}
+.rc-topo .rc-coroa svg{width:100%;height:auto;}
+.rc-posicao,.rc-ganho{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  text-shadow:none;filter:drop-shadow(0 2px 0 #5a3706) drop-shadow(0 0 10px rgba(244,197,66,.4));}
+.rc-origem-selo{margin-top:2px;}
+.rc-subida b{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 0 #5a3706);}
+.rc-subida .rc-coroa-sobe svg{width:clamp(30px,6vh,40px);height:auto;}
+.origem-aparelho .rc-painel{border-color:var(--rl-borda-violeta);box-shadow:0 0 40px -10px rgba(155,108,255,.8),var(--rl-luz-topo);}
+/* telas baixas: o selo vai para a MESMA linha do ganho e a coroa/medalha volta ao tamanho de antes,
+   para o painel não crescer nada em altura (o rodapé com Home/Continuar não pode ser coberto) */
+@media (orientation:landscape) and (max-height:420px){
+  .rc-xp{flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:8px;}
+  .rc-xp .rc-rotulo{flex-basis:100%;text-align:center;}
+  .rc-origem-selo{margin-top:0;font-size:.5rem;padding:0 6px;}
+  .rc-topo .rc-coroa svg{width:34px;}
+}
+
+/* ══════════ CELEBRAÇÃO DE NÍVEL (SubidaDeNivel) E DE ITEM (NovoItemDesbloqueado) ══════════ */
+.xpc-painel{background:var(--rl-painel);border-color:var(--rl-ouro);
+  box-shadow:0 0 44px -8px rgba(244,197,66,.85),var(--rl-luz-topo),inset 0 0 40px -22px rgba(155,108,255,.9);}
+.xpc-titulo,.ni-titulo{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:var(--rl-contorno-titulo);text-transform:uppercase;}
+.xpc-coroa.rl-emblema{line-height:0;}
+.xpc-coroa .rl-coroa{position:relative;z-index:1;}
+.xpc-coroa svg{width:clamp(44px,11vh,64px);height:auto;}
+/* os raios atrás da coroa: giram devagar, opacidade baixa; param com movimento reduzido */
+.xpc-raios{position:absolute;left:50%;top:50%;width:clamp(120px,30vh,200px);aspect-ratio:1;border-radius:50%;pointer-events:none;
+  translate:-50% -50%;opacity:.65;
+  background:repeating-conic-gradient(from 0deg,rgba(255,226,122,.28) 0deg 7deg,transparent 7deg 22deg);
+  -webkit-mask:radial-gradient(closest-side,#000 25%,transparent 100%);mask:radial-gradient(closest-side,#000 25%,transparent 100%);
+  animation:evGira 26s linear infinite;}
+@keyframes evGira{to{transform:rotate(360deg);}}
+.xpc-selo-origem{margin-top:-2px;}
+.ni-cartao{background:var(--rl-painel);border-color:var(--rl-borda-ouro);box-shadow:var(--rl-sombra-3),var(--rl-luz-topo),0 0 30px rgba(244,197,66,.28);}
+.ni-coroa svg{width:clamp(40px,10vh,56px);height:auto;}
+@media (max-height:360px){ .xpc-raios{display:none;} .xpc-coroa svg{width:40px;} }
+
+/* ══════════ O CARD DA HOME (só pintura: a geometria é a de theme.css, medida por homeCard.spec) ══════════ */
+.hm-progresso{background:linear-gradient(180deg,rgba(54,27,104,.6),rgba(18,8,38,.72));border-color:var(--rl-borda-ouro-fina);
+  box-shadow:0 8px 20px -12px #000,var(--rl-luz-topo);}
+.hm-progresso .pg-nivel{background:var(--rl-medalha-ouro);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35),0 0 0 1.5px var(--rl-ouro-sombra),0 0 12px rgba(244,197,66,.32);}
+.hm-progresso .pg-barra i{background:linear-gradient(90deg,#8b5cf6,#c084fc 55%,#ffe27a);}
+
+/* ══════════ MOVIMENTO REDUZIDO: toda animação nova deste arquivo para ══════════ */
+@media (prefers-reduced-motion:reduce){
+  .ovcard.itens .pg-barra i,.ovcard.recordes .rec-barra i,.ovcard.ranking .rec-barra i,.xpc-raios{animation:none;}
+}
+
+/* As barras da recompensa e da celebração: a conta em violeta→ouro; "Neste aparelho" só em violeta. */
+.rc-barra-agora,.xpc-barra-agora{background:linear-gradient(90deg,#8b5cf6,#c084fc 55%,#ffe27a);box-shadow:0 0 10px rgba(192,132,252,.6);}
+.origem-aparelho .rc-barra-agora{background:linear-gradient(90deg,#6d28d9,#b79cff);}

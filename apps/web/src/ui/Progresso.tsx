@@ -1,6 +1,7 @@
 import type { ComposicaoDoXp, ProgressoDoJogador, SequenciaDoJogador } from "../auth/progresso.js";
 import { sequenciaDaPartida, type FaseDoXp, type XpDaPartida } from "../game/xpDaPartida.js";
 import { sfxTap } from "../audio/sounds.js";
+import "./evolucao.css";
 
 /**
  * A PROGRESSÃO DO JOGADOR, como o Design System a define: orgânica, NÃO dashboard — badge de
@@ -20,6 +21,25 @@ export function Barra({ p }: { p: ProgressoDoJogador }) {
 }
 
 export const dias = (n: number) => `${n} ${n === 1 ? "dia" : "dias"}`;
+
+/**
+ * DE ONDE VEM ESTE XP (Royal 0.3.0) — o selo único das telas de evolução e ranking. "Valendo XP na conta" = o XP
+ * que o SERVIDOR confirmou e lançou na conta; "Neste aparelho" = o progresso local, que não vai para a conta, nem
+ * para o ranking online, e não libera itens. Os dois nomes são os mesmos da escolha da Home.
+ */
+export type OrigemDoXp = "conta" | "aparelho";
+export const ROTULO_DA_ORIGEM: Readonly<Record<OrigemDoXp, string>> = { conta: "Valendo XP na conta", aparelho: "Neste aparelho" };
+const EXPLICACAO_DA_ORIGEM: Readonly<Record<OrigemDoXp, string>> = {
+  conta: "XP confirmado pelo servidor e lançado na sua conta",
+  aparelho: "XP só deste aparelho: não vai para a conta nem para o ranking online, e não libera itens",
+};
+export function SeloDaOrigem({ origem, className = "" }: { origem: OrigemDoXp; className?: string }) {
+  return (
+    <span className={`rl-selo selo-origem ${origem} ${className}`.trim()} data-origem={origem} title={EXPLICACAO_DA_ORIGEM[origem]}>
+      {ROTULO_DA_ORIGEM[origem]}
+    </span>
+  );
+}
 
 /** O recorde só aparece quando diz algo que a sequência atual não diz. */
 const recordeVisivel = (s: SequenciaDoJogador) => s.recorde > s.atual && s.recorde >= 2;
