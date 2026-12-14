@@ -117,7 +117,7 @@ export function ConteudoDosRecordes({ progresso, leitor }: {
                   <p className="rec-linha-txt">🔥 Recorde de sequência: <b>{progresso.sequencia.recorde} {progresso.sequencia.recorde === 1 ? "dia" : "dias"}</b></p>
                 )}
               </>
-            ) : <p className="rec-vazio">O XP vem das partidas online com outras pessoas. Jogue uma para começar a evoluir.</p>}
+            ) : <p className="rec-vazio">O XP da conta vem das partidas online com outras pessoas e das partidas contra os bots valendo XP na conta. Jogue uma para começar a evoluir.</p>}
           </section>
 
           {/* ── PRÓXIMO DESBLOQUEIO ── */}

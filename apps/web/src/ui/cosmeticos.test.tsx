@@ -403,10 +403,12 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
     expect(r.querySelectorAll(".it-botao")).toHaveLength(0);
   });
 
-  it("diz de onde vem o XP: online com outras pessoas; contra os bots não conta; nada de loja", () => {
+  it("diz de onde vem o XP: online com outras pessoas e bots valendo XP na conta; Neste aparelho fica local; nada de loja", () => {
     expect(vitrine(1).querySelector(".it-origem")!.text).toBe(ORIGEM_DO_XP);
     expect(ORIGEM_DO_XP).toMatch(/online/);
-    expect(ORIGEM_DO_XP).toMatch(/bots não contam/);
+    expect(ORIGEM_DO_XP).toMatch(/bots jogadas em “Valendo XP na conta”/);
+    expect(ORIGEM_DO_XP).toMatch(/Neste aparelho”, o XP fica só aqui/);
+    expect(ORIGEM_DO_XP).not.toMatch(/não contam/);
     const html = vitrine(18).toString();
     expect(html).not.toMatch(/R\$|preço|comprar|moeda|sorteio|loot|baú/i);
   });

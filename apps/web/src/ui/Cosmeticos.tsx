@@ -21,7 +21,7 @@ import {
 } from "../auth/cosmeticos.js";
 
 /** O que a vitrine diz sobre de onde vem o XP. Sem promessa que a partida solo não cumpre. */
-export const ORIGEM_DO_XP = "Itens liberam com o nível. XP vem só de partidas online com outras pessoas — partidas contra os bots não contam.";
+export const ORIGEM_DO_XP = "Itens liberam com o nível. O XP da conta vem das partidas online com outras pessoas e das partidas contra os bots jogadas em “Valendo XP na conta”. Em “Neste aparelho”, o XP fica só aqui.";
 
 const ROTULO: Record<ReturnType<typeof estadoDoItem>, string> = {
   bloqueado: "Bloqueado",
@@ -186,7 +186,7 @@ export function BlocoNesteAparelho({ local }: { local: ResumoLocal }) {
           <span className="it-falta">Faltam {falta} XP para o nível {p.nivel + 1} neste aparelho</span>
         </span>
       </span>
-      <p className="it-local-nota">Vem das partidas e mini-torneios contra bots. Não vai para a conta nem para o ranking, e não libera itens.</p>
+      <p className="it-local-nota">Vem das partidas e mini-torneios contra bots jogados em “Neste aparelho”. Não vai para a conta nem para o ranking, e não libera itens.</p>
     </div>
   );
 }
