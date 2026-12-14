@@ -32,8 +32,10 @@ describe("o que a página precisa dizer", () => {
     expect(TEXTO).toMatch(/Jogar contra os bots não cria conta nenhuma/);
   });
 
-  it("identificador anônimo guardado no aparelho, sem ligação com a conta", () => {
-    expect(TEXTO).toMatch(/Identificador anônimo/);
+  it("identificador PSEUDÔNIMO (medição pseudonimizada, não anonimizada) guardado no aparelho, sem ligação com a conta", () => {
+    expect(TEXTO).toMatch(/Identificador pseudônimo/);
+    expect(TEXTO).toMatch(/a medição é pseudonimizada, não anonimizada/);
+    expect(TEXTO).not.toMatch(/Identificador anônimo|medição de uso anônima/);
     expect(TEXTO).toMatch(/guarda no próprio aparelho/);
     expect(TEXTO).toMatch(/não tem ligação com a sua conta de jogo/);
   });
