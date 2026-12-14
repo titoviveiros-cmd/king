@@ -37,6 +37,9 @@ const IDENTIDADE_RECUSADA = 4003;
 
 /** Precisa bater com apps/server/src/rooms/identidade.ts. */
 const AVATARES = ["leao", "coruja", "raposa", "macaco", "panda", "tucano", "unicornio", "sapo"];
+// Desde os avatares desbloqueáveis (B, 01/12), só estes quatro valem para quem não tem progresso
+// verificado — e este verificador entra sem conta. Espelho de AVATARES_LIVRES (identidade.ts).
+const LIVRES = ["leao", "coruja", "panda", "sapo"];
 /** Precisa bater com `TEMAS_DA_MESA`. O padrão não serve de prova: só o outro exige o handler. */
 const TEMA_NAO_PADRAO = "verde";
 /** Uma amostra de apps/server/src/rooms/social.ts — basta uma etiqueta válida e uma inválida. */
@@ -111,7 +114,7 @@ async function tentarEntrar(token) {
   const cliente = new Client(URL_WS);
   try {
     const s = await cliente.create(SALA, {
-      protocolVersion: PROTOCOL_VERSION, nick: "Verificador", avatar: "raposa", ...(token ? { accessToken: token } : {}),
+      protocolVersion: PROTOCOL_VERSION, nick: "Verificador", avatar: "coruja", ...(token ? { accessToken: token } : {}),
     });
     let playerId = null;
     s.onMessage("SERVER_WELCOME", (m) => { playerId = m?.you?.playerId ?? "?"; });
@@ -217,7 +220,7 @@ try {
   let boasVindas = null;
   const recusas = [];
   const sociaisDoPrimeiro = [];
-  sala = await cliente.create(SALA, { protocolVersion: PROTOCOL_VERSION, nick: "Verificador", avatar: "raposa" });
+  sala = await cliente.create(SALA, { protocolVersion: PROTOCOL_VERSION, nick: "Verificador", avatar: "coruja" });
   sala.onMessage("SERVER_WELCOME", (m) => { boasVindas = m; });
   sala.onMessage("ACTION_REJECTED", (m) => recusas.push(m));
   sala.onMessage("SOCIAL_MESSAGE", (m) => sociaisDoPrimeiro.push(m));
@@ -244,8 +247,8 @@ try {
   const meu = sala.state?.seats?.[0];
   if (meu?.avatar === undefined) {
     falhar("campo `avatar` AUSENTE no assento — o servidor é anterior à identidade sincronizada");
-  } else if (meu.avatar !== "raposa") {
-    falhar(`avatar devolvido "${meu.avatar}" — enviamos "raposa"`);
+  } else if (meu.avatar !== "coruja") {
+    falhar(`avatar devolvido "${meu.avatar}" — enviamos "coruja"`);
   } else ok("avatar presente e preservado no estado autoritativo");
 
   // ── 4. NOME DE BOT vindo do servidor ──────────────────────────────────────────────────────
@@ -313,13 +316,27 @@ try {
   // exatamente ele que apareceu como Leão num teste real: o servidor no ar não conhecia a
   // etiqueta e `avatarValido` a trocou pelo padrão, em silêncio, do jeito que um conjunto fechado
   // deve mesmo tratar lixo. Se este servidor devolver "leao" aqui, ele é velho.
+  // Desde B o unicórnio é DESBLOQUEÁVEL (nível 12): sem conta, a resposta certa é AVATAR_LOCKED.
+  // Um servidor anterior a B o aceitaria; um anterior ao catálogo o trocaria por "leao".
   recusas.length = 0;
   sala.send("CLIENT_SET_AVATAR", { avatar: "unicornio" });
   if (!(await ate(() => sala.state?.seats?.[0]?.avatar === "unicornio" || recusas.length > 0, 8000))) {
     falhar("CLIENT_SET_AVATAR caiu no vazio — o servidor é anterior à troca de avatar na sala");
-  } else if (sala.state?.seats?.[0]?.avatar !== "unicornio") {
-    falhar(`unicórnio recusado ("${recusas[0]?.code}") — nenhum outro assento humano o ocupa`);
-  } else ok("catálogo com unicórnio e troca de avatar em vigor");
+  } else if (sala.state?.seats?.[0]?.avatar === "unicornio") {
+    falhar("unicórnio ACEITO sem conta — o servidor é anterior aos avatares desbloqueáveis");
+  } else if (recusas[0]?.code !== "AVATAR_LOCKED") {
+    falhar(`unicórnio sem conta respondeu "${recusas[0]?.code}" — esperado AVATAR_LOCKED`);
+  } else ok("catálogo com unicórnio bloqueado para quem não tem progresso");
+
+  // E a troca para um avatar LIVRE que nenhum assento ocupa vale.
+  const alvo = LIVRES.find((x) => x !== "coruja" && !(sala.state?.seats ?? []).some((s) => s.avatar === x));
+  recusas.length = 0;
+  sala.send("CLIENT_SET_AVATAR", { avatar: alvo });
+  if (!(await ate(() => sala.state?.seats?.[0]?.avatar === alvo || recusas.length > 0, 8000))) {
+    falhar(`a troca para "${alvo}" caiu no vazio`);
+  } else if (sala.state?.seats?.[0]?.avatar !== alvo) {
+    falhar(`"${alvo}" recusado ("${recusas[0]?.code}") — nenhum outro assento o ocupa`);
+  } else ok(`troca de avatar em vigor ("${alvo}")`);
 
   // `ready:false` foi acrescentado a uma mensagem que JÁ EXISTIA, então o servidor velho não
   // expulsa ninguém: ele simplesmente ignora o campo e o "desmarcar" não desmarca nada. Sem
@@ -337,12 +354,12 @@ try {
   // do próprio lobby, uma segunda pessoa aparecendo com o bicho errado, e uma partida que não
   // começava. Nada disso é visível de uma conexão só.
   //
-  // A sala já existe e já tem: o assento 0 com unicórnio, a mesa VERDE aplicada e um bot no
+  // A sala já existe e já tem: o assento 0 com o avatar `alvo`, a mesa VERDE aplicada e um bot no
   // assento 1. É exatamente o cenário do defeito. Daqui em diante ele é levado até o fim.
 
   const clienteB = new Client(URL_WS);
   segunda = await clienteB.joinById(codigo, {
-    protocolVersion: PROTOCOL_VERSION, nick: "Verificadora", avatar: "unicornio",
+    protocolVersion: PROTOCOL_VERSION, nick: "Verificadora", avatar: alvo,
   });
   const b = escutar(segunda);
   const a = { sala, recusas, sociais: sociaisDoPrimeiro };
@@ -363,8 +380,8 @@ try {
   // recusado por causa de um desenho — mas escolher POR ela também não. O assento fica vazio até
   // ela decidir, e vazio é o único valor que não parece uma escolha.
   const bichoDela = avatarNo(b, assentoB);
-  if (bichoDela === "unicornio") {
-    falhar("DOIS humanos com unicórnio — a exclusividade não vale na entrada");
+  if (bichoDela === alvo) {
+    falhar("DOIS humanos com o mesmo avatar — a exclusividade não vale na entrada");
   } else if (bichoDela !== "") {
     falhar(`o servidor escolheu "${bichoDela}" pela pessoa em vez de deixar pendente`);
   } else ok("identidade pendente: o servidor não escolheu um substituto");
@@ -394,17 +411,17 @@ try {
   // EXCLUSIVIDADE NA TROCA. Agora ela pede explicitamente o bicho do outro: aqui a resposta certa
   // é RECUSAR, não substituir em silêncio.
   b.recusas.length = 0;
-  segunda.send("CLIENT_SET_AVATAR", { avatar: "unicornio" });
-  if (!(await ate(() => b.recusas.length > 0 || avatarNo(b, assentoB) === "unicornio", 8000))) {
+  segunda.send("CLIENT_SET_AVATAR", { avatar: alvo });
+  if (!(await ate(() => b.recusas.length > 0 || avatarNo(b, assentoB) === alvo, 8000))) {
     falhar("pedir um avatar ocupado não teve resposta nenhuma");
-  } else if (avatarNo(b, assentoB) === "unicornio") {
-    falhar("o segundo humano ASSUMIU o unicórnio do primeiro");
+  } else if (avatarNo(b, assentoB) === alvo) {
+    falhar("o segundo humano ASSUMIU o avatar do primeiro");
   } else if (b.recusas.at(-1).code !== "AVATAR_TAKEN") {
     falhar(`avatar ocupado respondeu "${b.recusas.at(-1).code}" — esperado AVATAR_TAKEN`);
   } else ok("exclusividade na troca: avatar ocupado é recusado com AVATAR_TAKEN");
 
   // E TROCAR PARA UM LIVRE VALE, com o outro aparelho enxergando.
-  const livre = AVATARES.find((x) => !assentosDe(b).map((s) => s.avatar).includes(x));
+  const livre = LIVRES.find((x) => !assentosDe(b).map((s) => s.avatar).includes(x));
   b.recusas.length = 0;
   segunda.send("CLIENT_SET_AVATAR", { avatar: livre });
   if (!(await ate(() => avatarNo(b, assentoB) === livre && avatarNo(a, assentoB) === livre, 8000))) {
