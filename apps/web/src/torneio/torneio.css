@@ -63,29 +63,145 @@
 .tn-elenco li{display:flex;padding:4px 8px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid var(--line);
   animation:tnSobe .4s cubic-bezier(.34,1.4,.64,1) both;animation-delay:calc(var(--tn-i) * 22ms);}
 
-/* ── chave ── */
-.tn-chave{display:flex;gap:clamp(8px,1.6vw,16px);width:100%;flex:1 1 auto;min-height:0;overflow:auto;
-  overscroll-behavior:contain;padding:2px 2px 6px;justify-content:safe center;}
-.tn-col{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;width:clamp(150px,22vw,210px);}
-.tn-col-titulo{margin:0;font-family:var(--disp);font-weight:800;text-transform:uppercase;letter-spacing:.1em;
-  font-size:calc(var(--ui)*.72);color:var(--violet);position:sticky;top:0;background:var(--night);padding:2px 0;z-index:1;}
-.tn-col-mesas{display:flex;flex-direction:column;justify-content:space-around;gap:6px;flex:1;}
-.tn-mesa{border-radius:12px;padding:5px 7px;text-align:left;background:linear-gradient(180deg,rgba(45,26,86,.9),rgba(36,21,70,.9));
-  border:1.5px solid var(--line);font-size:calc(var(--ui)*.74);}
-.tn-mesa.tn-meu-caminho{border-color:var(--gold);box-shadow:0 0 0 1px rgba(244,197,66,.4),0 0 18px -4px rgba(244,197,66,.55);}
-.tn-mesa-vaga{opacity:.55;border-style:dashed;}
-.tn-mesa-nome{display:block;font-family:var(--disp);font-weight:800;font-size:.86em;color:var(--muted);margin-bottom:2px;}
+/* ── chave (Royal Edition, F2) ──
+   O desenho está explicado em ChaveReal.tsx. Em resumo: uma GRADE com uma linha por mesa da 1ª fase,
+   todas da mesma altura (--tn-slot), em todas as colunas — as das fases, as das conexões (SVG) e a do
+   campeão. A mesa k da fase f ocupa 2^f linhas e fica centrada nelas; por isso as conexões em % caem
+   no centro de cada mesa sem medir nada. A chave inteira rola POR DENTRO (32 jogadores não cabem em
+   640×360) e os títulos das fases ficam presos no topo. Fonte mínima de 11 px (legível em 640×360). */
+.tn-chave{
+  --tn-fs:clamp(11px,min(1.2vw,2.45vh),14px);
+  --tn-slot:9.7em;     /* uma mesa da 1ª fase: nome + 4 linhas + a fita, com respiro */
+  --tn-cab:2.1em;      /* o título da fase (preso no topo) — o mesmo alto nas colunas das conexões */
+  --tn-elo:clamp(12px,2.2vw,20px);
+  --tn-tronow:clamp(96px,12vw,140px);
+  /* a largura de uma fase: o que couber na largura da chave, entre 12em (legível) e 17em. Sem container
+     query (WebView antiga), uma faixa fixa. A final é 18% mais larga (medalha + nome + pontos + coroa). */
+  --tn-colw:clamp(12em,18vw,17em);
+  position:relative;display:flex;align-items:flex-start;gap:0;width:100%;flex:1 1 auto;min-height:0;overflow:auto;
+  overscroll-behavior:contain;padding:0 4px 8px;justify-content:safe center;font-size:var(--tn-fs);}
+.tn-col,.tn-elos,.tn-trono{display:flex;flex-direction:column;flex:0 0 auto;}
+.tn-col{width:var(--tn-colw);}
+.tn-col[data-final]{width:calc(var(--tn-colw) * 1.18);}
+@supports (container-type:inline-size){
+  .tn-chave{container-type:inline-size;
+    --tn-colw:clamp(12em,calc((100cqw - 8px - var(--tn-fases) * var(--tn-elo) - var(--tn-tronow)) / (var(--tn-fases) + .18)),17em);}
+  .tn-conquista-chave .tn-chave{--tn-colw:clamp(11em,calc((100cqw - 8px - (var(--tn-fases) - 1) * var(--tn-elo)) / (var(--tn-fases) + .18)),15em);}
+}
+.tn-elos{width:var(--tn-elo);}
+.tn-trono{width:var(--tn-tronow);}
+.tn-col-titulo,.tn-trono-titulo{position:sticky;top:0;z-index:3;margin:0;display:flex;align-items:center;justify-content:center;
+  font-family:var(--disp);font-weight:800;text-transform:uppercase;letter-spacing:.12em;font-size:.78em;line-height:1;white-space:nowrap;
+  color:var(--rl-violeta-claro);background:linear-gradient(180deg,rgba(18,8,34,.97) 72%,rgba(18,8,34,0));}
+.tn-col[data-final] .tn-col-titulo,.tn-trono-titulo{color:var(--rl-ouro);}
+/* (o título tem font-size .78em: a altura do cabeçalho volta à base para alinhar com as conexões) */
+.tn-col-titulo,.tn-trono-titulo{height:calc(var(--tn-cab) / .78);}
+.tn-elos-cab{height:var(--tn-cab);flex:none;}
+.tn-col-mesas,.tn-elos-grade,.tn-trono-grade{display:grid;grid-template-rows:repeat(var(--tn-linhas,4),var(--tn-slot));}
+
+/* as conexões: tracejado = ainda em aberto · violeta cheio = decidido · ouro = o seu caminho */
+.tn-elo{display:block;width:100%;height:100%;overflow:visible;}
+.tn-elo-traco{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;}
+.tn-elo-aberto{stroke:rgba(176,138,255,.34);stroke-dasharray:3 4;}
+.tn-elo-feito{stroke:rgba(190,160,255,.78);}
+.tn-elo-meu{stroke:var(--rl-ouro);stroke-width:3;filter:drop-shadow(0 0 3px rgba(244,197,66,.65));}
+
+/* a mesa */
+.tn-mesa{position:relative;align-self:center;min-width:0;padding:.45em .5em .45em;border-radius:var(--rl-raio-sm);text-align:left;
+  background:var(--rl-painel-mesa);border:1px solid var(--rl-borda-violeta);box-shadow:0 6px 16px -10px #000,var(--rl-luz-topo);}
+.tn-mesa-nome{display:block;margin:0 0 .3em;font-family:var(--disp);font-weight:800;font-size:.8em;line-height:1.2;color:var(--rl-violeta-claro);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .tn-mesa-nome em{font-style:normal;color:var(--faint);font-weight:700;}
-.tn-vaga{color:var(--faint);font-size:.9em;}
-.tn-mesa-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;}
-.tn-linha{display:flex;align-items:center;gap:5px;min-width:0;padding:1px 3px;border-radius:6px;}
-.tn-linha .tn-av{width:1.6em;height:1.6em;font-size:.9em;}
-.tn-linha .tn-nome{flex:1;min-width:0;}
-.tn-linha .tn-pts{font-variant-numeric:tabular-nums;font-weight:800;color:var(--muted);}
-.tn-linha.tn-passou{background:rgba(45,212,191,.12);}
+.tn-mesa-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.12em;}
+.tn-linha{display:flex;align-items:center;gap:.4em;min-width:0;height:1.5em;padding:0 .3em;border-radius:6px;}
+.tn-chave .tn-linha .tn-av{width:1.3em;height:1.3em;font-size:.92em;}
+.tn-chave .tn-av.rl-aro{--rl-aro-tam:1.42em;border-width:1.5px;background:radial-gradient(circle at 35% 30%,#3d1a80,#140828);}
+.tn-chave .tn-av .av-arte{width:100%;height:100%;object-fit:cover;vertical-align:0;}
+.tn-linha .tn-nome{flex:1;min-width:0;font-weight:800;font-size:.95em;}
+.tn-linha .tn-pts{flex:none;font-variant-numeric:tabular-nums;font-weight:800;font-size:.9em;color:var(--muted);}
+.tn-selo{flex:none;color:var(--turq);font-weight:900;}
+.tn-fora{flex:none;color:#ff8fca;font-weight:900;font-size:.8em;}
+/* quem avança: faixa turquesa + ✓ · quem caiu: apagado, riscado de leve + ✕ (nunca só a cor) */
+.tn-linha.tn-passou{background:linear-gradient(90deg,rgba(45,212,191,.18),rgba(45,212,191,.04));}
 .tn-linha.tn-caiu{opacity:.62;}
-.tn-linha.tn-eu .tn-nome{color:var(--gold);}
-.tn-selo{color:var(--turq);font-weight:900;}
+.tn-linha.tn-caiu .tn-nome{text-decoration:line-through;text-decoration-color:rgba(255,143,202,.5);text-decoration-thickness:1px;}
+.tn-linha.tn-caiu .tn-bot{display:inline-block;margin-left:.3em;} /* o risco é do nome, não da etiqueta */
+/* VOCÊ: a linha em ouro, o aro mais forte e a etiqueta escrita */
+.tn-linha.tn-eu{background:rgba(244,197,66,.13);box-shadow:inset 0 0 0 1px rgba(244,197,66,.5);}
+.tn-linha.tn-eu.tn-passou{background:linear-gradient(90deg,rgba(244,197,66,.24),rgba(45,212,191,.1));}
+.tn-linha.tn-eu .tn-nome{color:var(--rl-ouro);}
+.tn-chave .tn-linha.tn-eu .tn-av.rl-aro{border-width:2px;box-shadow:0 0 0 1px var(--rl-ouro-sombra),0 0 8px rgba(244,197,66,.75);}
+.tn-voce{flex:none;font-family:var(--disp);font-weight:800;font-size:.6em;line-height:1;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--rl-tinta-ouro);background:var(--rl-ouro-metal);border-radius:999px;padding:.22em .55em;}
+
+/* o caminho, a mesa de agora e a próxima partida */
+.tn-mesa.tn-meu-caminho{border-color:var(--rl-borda-ouro);box-shadow:0 0 0 1px rgba(244,197,66,.3),0 0 16px -4px rgba(244,197,66,.5),var(--rl-luz-topo);}
+.tn-mesa.tn-mesa-ao-vivo{border-color:rgba(255,92,138,.65);}
+.tn-mesa.tn-mesa-proxima,.tn-mesa.tn-mesa-agora{border:2px solid var(--rl-ouro);}
+.tn-mesa.tn-mesa-agora{background:linear-gradient(180deg,rgba(92,62,20,.6),rgba(45,26,86,.94));}
+.tn-mesa-vaga{display:flex;flex-direction:column;justify-content:center;min-height:5em;border-style:dashed;opacity:.72;background:rgba(255,255,255,.025);box-shadow:none;}
+.tn-mesa-vaga.tn-mesa-proxima{opacity:1;border:2px dashed var(--rl-ouro);}
+.tn-vaga{color:var(--faint);font-size:.85em;}
+/* a fita no alto da mesa: "ao vivo", "você joga aqui", "sua próxima partida" — escrita, não só cor */
+.tn-fita{position:absolute;top:0;right:.5em;z-index:1;transform:translateY(-58%);display:inline-flex;align-items:center;gap:.4em;
+  max-width:calc(100% - 1em);overflow:hidden;text-overflow:ellipsis;padding:.18em .6em;border-radius:999px;
+  font-family:var(--disp);font-weight:800;font-size:.62em;line-height:1.1;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;
+  color:#ffd0e6;background:#4a0d33;border:1px solid rgba(255,92,138,.7);box-shadow:0 2px 6px -2px #000;}
+.tn-fita-proxima,.tn-fita-agora{color:var(--rl-tinta-ouro);background:var(--rl-ouro-metal);border-color:#fff3c4;}
+.tn-vivo-ponto{flex:none;display:inline-block;width:.7em;height:.7em;border-radius:50%;background:#ff3d7f;
+  box-shadow:0 0 0 2px rgba(255,61,127,.28);animation:tnVivo 1.4s ease-in-out infinite;}
+@keyframes tnVivo{0%,100%{opacity:1;}50%{opacity:.3;}}
+
+/* A GRANDE FINAL: maior, em ouro, com a coroa; os quatro com medalha (1º a 4º) */
+.tn-mesa.tn-mesa-final{font-size:1.06em;padding-top:1.05em;border:1.5px solid var(--rl-borda-ouro);
+  background:radial-gradient(120% 70% at 50% 0%,rgba(244,197,66,.22),transparent 60%),linear-gradient(180deg,rgba(60,26,120,.92),rgba(20,9,42,.96));
+  box-shadow:0 0 0 1px rgba(244,197,66,.25),0 0 26px -6px rgba(244,197,66,.6),var(--rl-luz-topo);}
+.tn-mesa-final.tn-mesa-vaga{min-height:6.4em;opacity:.9;align-items:center;}
+.tn-final-coroa{position:absolute;left:50%;top:0;width:2.1em;height:auto;transform:translate(-50%,-55%);filter:drop-shadow(0 3px 6px rgba(0,0,0,.6));}
+.tn-mesa-final .tn-mesa-nome{text-align:center;color:var(--rl-ouro);letter-spacing:.16em;text-transform:uppercase;}
+.tn-mesa-final .tn-fita{top:auto;bottom:0;transform:translateY(58%);}
+.tn-mesa-final .tn-linha.tn-caiu{opacity:1;}
+.tn-mesa-final .tn-linha.tn-caiu .tn-nome{text-decoration:none;}
+/* a final ocupa a altura de várias mesas: as linhas podem crescer e o nome quebra em vez de sumir */
+.tn-mesa-final .tn-linha{height:auto;min-height:1.7em;padding:.15em .3em;}
+.tn-mesa-final .tn-linha .tn-nome{white-space:normal;overflow-wrap:anywhere;line-height:1.15;}
+.tn-mesa-final .tn-linha.tn-lugar-1{background:linear-gradient(90deg,rgba(244,197,66,.32),rgba(244,197,66,.06));}
+.tn-mesa-final .tn-lugar-1 .tn-nome{color:#fff4cf;}
+.tn-mesa-final .tn-lugar-1 .tn-selo{color:var(--rl-ouro);}
+.tn-chave .tn-medalha{--rl-medalha-tam:1.22em;font-size:.82em;}
+.tn-medalha-4{background:radial-gradient(circle at 35% 30%,#e4d8ff,#8a6ae0 55%,#3b2380);color:#f4ecff;}
+
+/* O CAMPEÃO: um só, no fim da chave, ligado à final */
+.tn-trono-lugar{align-self:center;display:flex;flex-direction:column;align-items:center;gap:.3em;min-width:0;margin:0 .1em;
+  padding:.8em .45em .75em;border-radius:var(--rl-raio-md);text-align:center;background:var(--rl-painel);border:1px dashed var(--rl-borda-violeta);}
+.tn-trono-coroa{width:2.7em;height:auto;}
+.tn-trono:not(.tn-trono-definido) .tn-trono-coroa{opacity:.35;filter:grayscale(.7);}
+.tn-trono .tn-trono-av{width:auto;height:auto;font-size:1.55em;--rl-aro-tam:1.9em;}
+.tn-trono .tn-trono-av .av-arte{width:100%;height:100%;object-fit:cover;vertical-align:0;}
+.tn-trono-vazio{display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:50%;border:1.5px dashed var(--rl-borda-violeta);
+  color:var(--faint);font-family:var(--disp);font-weight:800;}
+.tn-trono-nome{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--disp);font-weight:800;font-size:1em;color:#fff4cf;}
+.tn-trono-adefinir{color:var(--faint);font-family:var(--body);font-weight:700;font-size:.85em;}
+.tn-trono-extra{display:flex;gap:.4em;align-items:center;}
+.tn-trono-definido .tn-trono-lugar{border:1.5px solid var(--rl-borda-ouro);
+  background:radial-gradient(90% 60% at 50% 30%,rgba(244,197,66,.26),transparent 70%),var(--rl-painel);
+  box-shadow:var(--rl-brilho-ouro),var(--rl-luz-topo);}
+.tn-trono-definido .tn-trono-nome{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.tn-trono-eu .tn-trono-lugar{box-shadow:0 0 0 2px var(--rl-ouro),var(--rl-brilho-ouro),var(--rl-luz-topo);}
+
+/* Na tela da conquista a chave divide a largura com a taça e o pódio: colunas mais estreitas e sem a
+   coluna do campeão (a placa e o pódio ao lado já dizem quem é). */
+.tn-conquista-chave .tn-chave{--tn-elo:clamp(10px,1.6vw,18px);}
+@supports not (container-type:inline-size){ .tn-conquista-chave .tn-chave{--tn-colw:clamp(11em,15vw,15em);} }
+.tn-conquista-chave .tn-trono,.tn-conquista-chave .tn-elos-trono{display:none;}
+
+/* Tela estreita (celular deitado): enquanto não há campeão, a coluna dele (só "a definir") cede o lugar às fases. */
+@media (max-width:720px){
+  .tn-chave.tn-chave-sem-campeao{--tn-tronow:0px;}
+  .tn-chave-sem-campeao .tn-trono,.tn-chave-sem-campeao .tn-elos-trono{display:none;}
+}
+
+@media (prefers-reduced-motion:reduce){ .tn-vivo-ponto{animation:none;} }
 
 /* ── preparando ── */
 .tn-barra{width:min(80vw,460px);height:12px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;border:1px solid var(--line);}
@@ -209,7 +325,6 @@
   font-size:clamp(.9rem,min(2.4vw,4.4vh),1.2rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .tn-consulta-voltar{flex:none;min-height:36px;}
 .tn-consulta .tn-chave:focus-visible,.tn-consulta-voltar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
-.tn-mesa.tn-mesa-agora{border-color:var(--gold);border-width:2.5px;background:linear-gradient(180deg,rgba(92,62,20,.55),rgba(45,26,86,.92));}
 @media (max-height:340px){ .tn-consulta-voltar{min-height:32px;} }
 
 

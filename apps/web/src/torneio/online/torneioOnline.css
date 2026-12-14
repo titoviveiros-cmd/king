@@ -63,7 +63,7 @@
 .tno-consulta-voltar{flex:none;min-height:36px;}
 .tno-consulta-aviso{margin:0;flex:0 0 auto;font-size:clamp(.68rem,1.9vh,.82rem);color:var(--muted);}
 .tno-consulta .tn-chave:focus-visible,.tno-consulta-voltar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
-.tn-mesa.tno-mesa-agora{border-color:var(--gold);border-width:2.5px;background:linear-gradient(180deg,rgba(92,62,20,.55),rgba(45,26,86,.92));}
+.tn-mesa.tno-mesa-agora{border:2px solid var(--rl-ouro);background:linear-gradient(180deg,rgba(92,62,20,.6),rgba(45,26,86,.94));}
 @media (max-height:340px){ .tno-consulta-aviso{line-height:1.15;} .tno-consulta-voltar{min-height:32px;} }
 
 /* ── PÓDIO FINAL: os quatro da mesa final, na ordem oficial ──

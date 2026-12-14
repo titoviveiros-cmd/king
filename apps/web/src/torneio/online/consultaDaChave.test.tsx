@@ -99,7 +99,10 @@ describe("o painel da consulta", () => {
     expect(agora[0].getAttribute("aria-current")).toBe("true");
     expect(agora[0].getAttribute("aria-label")).toBe("Mesa 1 — a mesa em que você está jogando, em jogo");
     expect(agora[0].classList.contains("tn-meu-caminho")).toBe(true);
-    expect(root.querySelectorAll(".tn-linha.tn-eu").map((l) => l.text)).toEqual(["🦁Humano 0"]);
+    // Royal Edition (F2): a linha da pessoa ganhou a etiqueta escrita "você" (o destaque não é só cor).
+    // Continua sendo UMA linha só, com o bicho e o nome dela; a etiqueta fica fora do `.tn-nome`.
+    expect(root.querySelectorAll(".tn-linha.tn-eu").map((l) => l.text)).toEqual(["🦁Humano 0você"]);
+    expect(root.querySelector(".tn-linha.tn-eu .tn-nome")!.text).toBe("Humano 0");
   });
 
   it("resultados SÓ do que o servidor confirmou: pontos e ✓ na encerrada, nada nas em jogo ou aguardando", () => {
