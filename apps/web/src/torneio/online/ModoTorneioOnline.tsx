@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { sfxTap } from "../../audio/sounds.js";
-import { AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
+import { AVATARES, GRUPOS_DE_AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
 import { PreviaDoAvatar, RostoDoAvatar, SeloDeBloqueio, usePreviaDoAvatar } from "../../ui/RostoDoAvatar.js";
 import { nivelLembrado } from "../../auth/cosmeticos.js";
 import { CopiarCodigo } from "../../ui/CopiarCodigo.js";
@@ -464,8 +464,11 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
           ))}
         </div>
       ) : (
-      <div className="tno-bichos" role="radiogroup" aria-label="Seu avatar no torneio">
-        {AVATARES.map((id) => {
+      <>
+      {GRUPOS_DE_AVATARES.map((g) => (
+      <div key={g.id} className={g.id === "bichos" ? "tno-bichos" : "tno-bichos tno-personagens"} role="radiogroup"
+        aria-label={g.id === "bichos" ? "Seu avatar no torneio" : "Personagens da coleção Royal"}>
+        {g.ids.map((id) => {
           const d = desenhoDoAvatar(id);
           const marcado = eu_?.avatar === id;
           // o da inscrição nunca aparece bloqueado: o torneio em que ele foi escolhido continua com ele
@@ -473,7 +476,7 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
           return (
             <button key={id} type="button" role="radio" aria-checked={marcado} aria-disabled={bloqueado || undefined}
               aria-label={bloqueado ? `${d.rotulo} — bloqueado, nível ${NIVEL_DO_AVATAR[id]}` : d.rotulo}
-              className={`hm-av ${marcado ? "tno-av-marcado" : ""}${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}`}
+              className={`hm-av ${marcado ? "tno-av-marcado" : ""}${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}${d.retrato ? " av-humano" : ""}`}
               onClick={toque(() => { if (bloqueado) { previaDoAvatar.abrir(id); return; } t.escolherAvatar(id); setTrocando(false); })}>
               <RostoDoAvatar d={d} />
               {bloqueado && <SeloDeBloqueio id={id} />}
@@ -481,6 +484,8 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
           );
         })}
       </div>
+      ))}
+      </>
       )}
       {trocando && previaDoAvatar.previa && <PreviaDoAvatar id={previaDoAvatar.previa} onFechar={previaDoAvatar.fechar} />}
       <div className="tn-acoes">

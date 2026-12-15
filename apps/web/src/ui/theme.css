@@ -3006,6 +3006,44 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   padding:6px 12px;min-height:32px;cursor:pointer;}
 .av-previa-fechar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
 
+/* ══ OS PERSONAGENS DA COLEÇÃO ROYAL (KING 0.3.0, 14/12/2026) ══════════════════════════════════════════
+   A arte deles é um RETRATO (busto em volume), e não um ícone do tamanho do texto: preenche o círculo do
+   avatar em todo lugar (mesa, placar, lobby, chave, ranking, perfil, vitrine), sobre a cor do assento.
+   Nos botões dos seletores, um disco roxo com fio dourado (o aro da referência) dentro do quadrado do botão.
+   Os bichos não mudam: as regras abaixo só valem para `.av-retrato`, `.av-humano` e os grupos novos. */
+.av-arte.av-retrato{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:50%;object-fit:cover;vertical-align:top;}
+.hm-av.av-humano .av-retrato,.sl-avop.av-humano .av-retrato{width:86%;
+  background:radial-gradient(circle at 50% 32%,#6a3aa8,#24103e 72%);box-shadow:0 0 0 1.5px #f4c542,0 2px 6px -2px rgba(0,0,0,.7);}
+.sl-avop.av-humano i{display:grid;place-items:center;width:100%;height:100%;}
+.av-previa-rosto .av-retrato{width:100%;}
+/* O seletor da Home: os oito + três de sempre (a grade não muda) e, abaixo, os doze personagens na MESMA grade de
+   16 meias-colunas — oito numa linha e os quatro últimos centralizados, do mesmo tamanho dos bichos. */
+.hm-personagens{display:grid;grid-template-columns:repeat(16,1fr);gap:4px;width:100%;min-width:0;}
+.hm-personagens > .hm-av{grid-column:span 2;}
+.hm-personagens > .hm-av:nth-of-type(9){grid-column:5 / span 2;}
+.hm-avlegenda{grid-column:1 / -1;text-align:center;font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.62);
+  letter-spacing:.16em;text-transform:uppercase;color:#ffe27a;opacity:.9;}
+/* O lobby da sala e o do torneio online: os personagens numa fileira própria, logo abaixo dos bichos. */
+.sl-personagens{padding-top:calc(var(--ui)*.3);border-top:1px solid rgba(244,197,66,.28);}
+.tno-personagens{padding-top:4px;margin-top:2px;border-top:1px solid rgba(244,197,66,.28);}
+/* Os Itens: a coleção Royal logo depois dos Avatares por nível — doze rostos, todos "Livre". */
+.it-colecao{flex:none;display:flex;flex-direction:column;gap:clamp(4px,.9vh,8px);}
+.it-colecao-titulo{margin:0;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.5vh,.74rem);
+  letter-spacing:.14em;text-transform:uppercase;color:var(--gold);}
+.it-personagens-nota{margin:0;color:var(--muted);font-size:clamp(.66rem,1.7vh,.8rem);line-height:1.3;}
+.it-personagens{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px;}
+.it-personagem{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 4px;border-radius:12px;text-align:center;
+  background:rgba(255,255,255,.05);border:1px solid var(--line);}
+.it-personagem .it-personagem-rosto{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;
+  box-shadow:0 0 0 2px #f4c542,0 3px 8px -3px rgba(0,0,0,.7);}
+.it-personagem b{font-family:var(--disp);font-weight:800;color:#fff;font-size:clamp(.6rem,1.5vh,.72rem);line-height:1.15;}
+.it-personagem-estado{font-family:var(--disp);font-weight:800;font-size:clamp(.56rem,1.4vh,.66rem);letter-spacing:.04em;
+  text-transform:uppercase;color:var(--turq);}
+@media (max-height: 360px){
+  .it-personagem .it-personagem-rosto{width:34px;height:34px;}
+  .it-personagens{grid-template-columns:repeat(auto-fill,minmax(64px,1fr));}
+}
+
 /* NESTE APARELHO (regra 3, 07/12/2026): o XP local das partidas individuais, SEPARADO do nível da conta. */
 .it-sub-titulo{margin:0;flex-basis:100%;text-align:center;font-family:var(--disp);font-weight:800;letter-spacing:.08em;text-transform:uppercase;
   font-size:clamp(.58rem,1.5vh,.72rem);color:var(--muted);}

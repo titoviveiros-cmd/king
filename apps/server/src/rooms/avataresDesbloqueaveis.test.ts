@@ -11,7 +11,7 @@ import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { configurarCosmeticos, restaurarCosmeticos, SEM_COSMETICOS } from "../progresso/cosmeticos.js";
 import { CODIGO, PROTOCOL_VERSION, type BoasVindas } from "../protocol/index.js";
 import { servidor } from "../app.js";
-import { AVATARES, AVATARES_ESPECIAIS, AVATARES_LIVRES, NIVEL_DO_AVATAR, avatarDeBot } from "./identidade.js";
+import { AVATARES, AVATARES_ESPECIAIS, AVATARES_LIVRES, HUMANOS, NIVEL_DO_AVATAR, avatarDeBot } from "./identidade.js";
 import type { KingRoom } from "./KingRoom.js";
 import { ate, criarEmissor, type ClienteSdk, type Emissor, type SalaSdk } from "../torneio/apoioDeTeste.js";
 
@@ -202,7 +202,69 @@ describe("os bots nunca recebem um especial", () => {
         expect(AVATARES_ESPECIAIS, `assento ${seat}, ${k} ocupados`).not.toContain(avatarDeBot(seat, ocupados));
       }
     }
-    expect(AVATARES_LIVRES).toEqual(["leao", "coruja", "panda", "sapo"]);
+    // desde a coleção Royal (14/12/2026), os livres são os quatro bichos de sempre E os doze personagens
+    expect(AVATARES_LIVRES).toEqual(["leao", "coruja", "panda", "sapo", ...HUMANOS]);
+  });
+});
+
+describe("a coleção Royal (14/12/2026): personagens humanos LIVRES, mas validados pelo servidor", () => {
+  it("entra com um personagem SEM perguntar ao banco, mesmo sem a resposta dele; os bots nunca recebem personagem", async () => {
+    const c = await conta(null); // o banco não diria nada
+    const p = ligar(await sdk().create("king", opcoes(c, "rainha")) as SalaSdk);
+    await ate(() => p.voce !== null, 5_000, "boas-vindas");
+    const room = sala(p.sala.roomId);
+    expect(room.state.seats[0].avatar).toBe("rainha");
+    expect(perguntas).toEqual([]);
+    expect(p.recusas).toEqual([]);
+    for (const s of [1, 2, 3]) p.sala.send("CLIENT_ADD_BOT", { seat: s });
+    await ate(() => room.state.seats.every((x) => x.playerId !== ""), 3_000, "mesa completa");
+    for (const b of room.state.seats.filter((x) => x.bot)) expect(HUMANOS as readonly string[]).not.toContain(b.avatar);
+  });
+
+  it("no lobby: troca para personagem sem banco; o bicho bloqueado CONTINUA bloqueado; id inexistente é recusado", async () => {
+    const c = await conta(1);
+    const p = ligar(await sdk().create("king", opcoes(c, "panda")) as SalaSdk);
+    await ate(() => p.voce !== null, 5_000, "boas-vindas");
+    const room = sala(p.sala.roomId);
+    perguntas = [];
+    p.sala.send("CLIENT_SET_AVATAR", { avatar: "valete" });
+    await ate(() => room.state.seats[0].avatar === "valete", 3_000, "personagem");
+    expect(perguntas, "personagem não pergunta ao banco").toEqual([]);
+    p.sala.send("CLIENT_SET_AVATAR", { avatar: "dragao" }); // nível 26, a conta é nível 1
+    await ate(() => p.recusas.length > 0, 3_000, "recusa do bloqueado");
+    expect(p.recusas[0]).toMatchObject({ code: "AVATAR_LOCKED", message: "Esse avatar libera no nível 26. Escolha outro." });
+    for (const lixo of ["rei-de-ouros", "Rainha", "rainha ", "humano", "<img src=x onerror=alert(1)>", 7]) {
+      p.sala.send("CLIENT_SET_AVATAR", { avatar: lixo as string });
+    }
+    await ate(() => p.recusas.length >= 7, 3_000, "recusas dos inexistentes");
+    expect(p.recusas.slice(1).map((r) => r.code)).toEqual(Array(6).fill("INVALID_PAYLOAD"));
+    expect(room.state.seats[0].avatar, "nada mudou").toBe("valete");
+  });
+
+  it("dois na mesma mesa não usam o MESMO personagem (a regra do ocupado vale igual)", async () => {
+    const a = await conta(1);
+    const b = await conta(1);
+    const p = ligar(await sdk().create("king", opcoes(a, "princesa")) as SalaSdk);
+    await ate(() => p.voce !== null, 5_000, "boas-vindas");
+    const q = ligar(await sdk().joinById(p.sala.roomId, opcoes(b, "coruja", "Beto")) as SalaSdk);
+    await ate(() => q.voce !== null, 5_000, "segunda");
+    q.sala.send("CLIENT_SET_AVATAR", { avatar: "princesa" });
+    await ate(() => q.recusas.length > 0, 3_000, "recusa");
+    expect(q.recusas[0].code).toBe("AVATAR_TAKEN");
+    expect(sala(p.sala.roomId).state.seats[1].avatar).toBe("coruja");
+  });
+
+  it("torneio online: inscrição com personagem entra sem banco; com o bicho bloqueado, continua recusada (4016)", async () => {
+    const torneio = (c: { token: string }, avatar: string, nick = "Ana") =>
+      ({ protocolVersion: PROTOCOL_VERSION, accessToken: c.token, nick, avatar, formato: "mini16" });
+    const baixo = await conta(null);
+    perguntas = [];
+    const s = await sdk().create("torneio", torneio(baixo, "duquesa")) as SalaSdk;
+    expect(perguntas).toEqual([]);
+    const outro = await conta(1);
+    await expect(sdk().joinById(s.roomId, torneio(outro, "fenix", "Beto"))).rejects.toMatchObject({ code: CODIGO.AVATAR_BLOQUEADO });
+    const t = await sdk().joinById(s.roomId, torneio(outro, "mestre", "Beto")) as SalaSdk;
+    expect(t.roomId).toBe(s.roomId);
   });
 });
 

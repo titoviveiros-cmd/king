@@ -1,0 +1,292 @@
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════
+   KING 0.3.0 · ROYAL EDITION — O TEMA ÚNICO (Frente 5, fundação visual)
+   ═══════════════════════════════════════════════════════════════════════════════════════════════
+   Carregado logo DEPOIS de theme.css (main.tsx). theme.css continua sendo o dono da GEOMETRIA (tamanhos,
+   posições, folgas medidas pelos testes de layout); este arquivo é o dono da APARÊNCIA premium:
+   cor, metal, sombra, raio, tipografia decorativa e movimento. Regra da casa para quem editar aqui:
+   NÃO mexer em width/height/padding/margin/top/left de tela existente — só pintura. Animação nova só
+   em `transform` e `opacity`, e toda ela some com `prefers-reduced-motion`.
+
+   ── §1 TOKENS (todos com prefixo --rl-) ─────────────────────────────────────────────────────────
+   Cor ........ --rl-noite --rl-roxo-fundo --rl-roxo-real --rl-roxo-medio --rl-violeta --rl-violeta-claro
+                --rl-gema --rl-ouro-claro --rl-ouro --rl-ouro-ambar --rl-ouro-escuro --rl-ouro-sombra
+                --rl-tinta-ouro (texto sobre ouro) --rl-naipe-vermelho --rl-naipe-preto
+   Metal ...... --rl-ouro-metal (preenchimento de botão/selo) · --rl-ouro-texto (título em ouro)
+                --rl-medalha-ouro · --rl-medalha-prata · --rl-medalha-bronze
+   Superfície . --rl-painel (cartão roxo) · --rl-painel-mesa (cards da mesa) · --rl-fundo (tela cheia)
+                --rl-borda-violeta · --rl-borda-ouro · --rl-borda-ouro-fina · --rl-carta-face
+   Sombra ..... --rl-sombra-1 (pouso) · --rl-sombra-2 (cartão) · --rl-sombra-3 (diálogo)
+                --rl-luz-topo (filete de luz interno) · --rl-brilho-ouro (halo) · --rl-relevo-ouro
+   Raio ....... --rl-raio-xs 6 · --rl-raio-sm 10 · --rl-raio-md 16 · --rl-raio-lg 22 · --rl-raio-pilula
+   Tipografia . --rl-fonte-titulo (Gabarito) · --rl-fonte-corpo (Nunito) · --rl-titulo-espaco
+                --rl-contorno-titulo (o "contorno" dourado-escuro dos títulos, via drop-shadow)
+   Movimento .. --rl-dur-rapida .14s · --rl-dur-media .32s · --rl-dur-lenta .6s · --rl-dur-festa 1.2s
+                --rl-curva-sai · --rl-curva-mola. Com movimento reduzido as durações viram 0s.
+
+   ── §2 CLASSES BASE (para as frentes F1, F2, F3/F4 e telas novas) ──────────────────────────────
+   .rl-fundo ............... fundo de tela cheia: roxo profundo, foco violeta, vinheta.
+   .rl-painel .............. cartão roxo-escuro com borda violeta fina e luz no topo.
+     .rl-painel--ouro ...... a mesma caixa com borda dourada (destaque: campeão, "você", próxima partida).
+   .rl-btn ................. botão base (Gabarito, caixa alta, relevo). Combine com uma variante:
+     .rl-btn--ouro ......... dourado com relevo (= .btn.gold, mesma regra).
+     .rl-btn--roxo ......... roxo com relevo (= .btn.violet, mesma regra).
+     .rl-btn--contorno ..... secundário: contorno dourado, fundo translúcido.
+   .rl-aro ................. aro dourado de avatar redondo. Tamanho por --rl-aro-tam (padrão 48px).
+     .rl-aro--vez .......... halo que respira (vez do jogador / destaque). Só opacity.
+   .rl-titulo .............. título real: caixa alta, peso 800, ouro metálico com contorno.
+     .rl-titulo--g / --p ... grande / pequeno (o padrão é médio).
+   .rl-sobretitulo ......... a "sobrancelha" acima do título: violeta-claro, espaçada.
+   .rl-divisor ............. filetes dourados com o losango violeta (componente <DivisorReal/>).
+   .rl-selo ................ pílula dourada de contorno (rótulos: "Valendo XP na conta", "Final").
+   .rl-medalha ............. medalha em CSS (disco com número). Variantes --ouro --prata --bronze.
+                             Para o desenho cunhado com fita, use o SVG <Medalha metal posicao/>.
+   .rl-gema ................ losango violeta pequeno, em linha com o texto.
+   .rl-emblema ............. moldura de luz para a <CoroaReal/> (halo dourado).
+     .rl-emblema--flutua ... a coroa flutua devagar (transform; parado com movimento reduzido).
+   .rl-brilho .............. um brilho que passa UMA vez sobre a caixa (::after; precisa de overflow
+                             hidden no próprio elemento — não use em caixa que ancora balão).
+   .rl-entra ............... entrada curta (sobe + aparece).
+   Componentes SVG (ui/Royal.tsx): <CoroaReal size rotulo?/> · <Medalha metal posicao? size/> · <DivisorReal/>.
+
+   ── §3 APLICAÇÃO (o que a F5 já vestiu) ────────────────────────────────────────────────────────
+   Home · Mesa (pano imperial, HUD, trunfo, cards dos jogadores, vaza) · cartas · botões globais ·
+   diálogos e painéis (.ov/.ovcard, escolha de trunfo, consulta/saída, placar entre-mãos) ·
+   celebrações base (placar entre-mãos e encerramento). As telas de chave do torneio, Itens/Progresso,
+   Ranking e seleção de avatar NÃO foram redesenhadas: só herdam os botões e painéis globais.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ══════════════════════════════════ §1 TOKENS ══════════════════════════════════ */
+:root{
+  /* cor */
+  --rl-noite:#120822;--rl-roxo-fundo:#1a0c36;--rl-roxo-real:#2a1259;--rl-roxo-medio:#3d1a80;
+  --rl-violeta:#9b6cff;--rl-violeta-claro:#cdb2ff;--rl-gema:#8a46ff;
+  --rl-ouro-claro:#fff3c4;--rl-ouro:#f4c542;--rl-ouro-ambar:#dc9e22;--rl-ouro-escuro:#8a5a0e;--rl-ouro-sombra:#5a3706;
+  --rl-tinta-ouro:#2a1606;
+  --rl-naipe-vermelho:#d31b35;--rl-naipe-preto:#17122a;
+  /* metal */
+  --rl-ouro-metal:linear-gradient(180deg,#fff6cf 0%,#ffe27a 24%,#f4c542 50%,#dc9e22 78%,#f2c14e 100%);
+  --rl-ouro-texto:linear-gradient(180deg,#fffbea 0%,#ffeaa3 28%,#f6c945 52%,#d4961a 80%,#f0bd48 100%);
+  --rl-medalha-ouro:radial-gradient(circle at 35% 30%,#fff3c4,#f4c542 50%,#a86c0c);
+  --rl-medalha-prata:radial-gradient(circle at 35% 30%,#ffffff,#c9cfdc 50%,#7d8597);
+  --rl-medalha-bronze:radial-gradient(circle at 35% 30%,#ffd9b0,#d08a4a 50%,#7f4a1e);
+  /* superfície */
+  --rl-painel:linear-gradient(180deg,#2c155c 0%,#1c0d3c 55%,#130828 100%);
+  --rl-painel-mesa:linear-gradient(180deg,rgba(50,24,102,.84),rgba(20,9,42,.88));
+  --rl-fundo:radial-gradient(90% 70% at 50% 0%,rgba(140,72,226,.38),transparent 62%),
+    radial-gradient(60% 40% at 50% 40%,rgba(244,197,66,.06),transparent 70%),
+    radial-gradient(140% 110% at 50% 50%,transparent 52%,rgba(4,1,10,.72) 100%),
+    var(--rl-noite);
+  --rl-borda-violeta:rgba(176,138,255,.38);--rl-borda-ouro:rgba(244,197,66,.6);--rl-borda-ouro-fina:rgba(244,197,66,.3);
+  --rl-carta-face:linear-gradient(180deg,#ffffff 0%,#fbfaf6 60%,#f3f0e7 100%);
+  /* sombra e luz */
+  --rl-sombra-1:0 3px 8px rgba(0,0,0,.42);
+  --rl-sombra-2:0 10px 26px -10px rgba(0,0,0,.85);
+  --rl-sombra-3:0 26px 64px -14px #000;
+  --rl-luz-topo:inset 0 1px 0 rgba(255,236,170,.16);
+  --rl-brilho-ouro:0 0 26px rgba(244,197,66,.38);
+  --rl-relevo-ouro:0 7px 0 0 #7a5510;
+  /* raio */
+  --rl-raio-xs:6px;--rl-raio-sm:10px;--rl-raio-md:16px;--rl-raio-lg:22px;--rl-raio-pilula:999px;
+  /* tipografia */
+  --rl-fonte-titulo:var(--disp);--rl-fonte-corpo:var(--body);--rl-titulo-espaco:.06em;
+  --rl-contorno-titulo:drop-shadow(0 2px 0 #5a3706) drop-shadow(0 0 1px #5a3706) drop-shadow(0 6px 18px rgba(244,197,66,.28));
+  /* movimento */
+  --rl-dur-rapida:.14s;--rl-dur-media:.32s;--rl-dur-lenta:.6s;--rl-dur-festa:1.2s;
+  --rl-curva-sai:cubic-bezier(.2,.8,.3,1);--rl-curva-mola:cubic-bezier(.34,1.4,.64,1);
+}
+@media (prefers-reduced-motion:reduce){
+  :root{--rl-dur-rapida:0s;--rl-dur-media:0s;--rl-dur-lenta:0s;--rl-dur-festa:0s;}
+}
+
+/* ══════════════════════════════════ §2 CLASSES BASE ══════════════════════════════════ */
+.rl-fundo{background:var(--rl-fundo);}
+
+.rl-painel{background:var(--rl-painel);border:1px solid var(--rl-borda-violeta);border-radius:var(--rl-raio-lg);
+  box-shadow:var(--rl-sombra-2),var(--rl-luz-topo);color:var(--ink);}
+.rl-painel--ouro{border-color:var(--rl-borda-ouro);box-shadow:var(--rl-sombra-2),var(--rl-luz-topo),0 0 22px -6px rgba(244,197,66,.45);}
+
+.rl-btn{font-family:var(--rl-fonte-titulo);font-weight:800;text-transform:uppercase;letter-spacing:.02em;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:var(--rl-raio-md);
+  padding:clamp(9px,1.6vh,14px) clamp(14px,2.6vw,24px);font-size:clamp(.8rem,2vh,1.05rem);line-height:1.1;
+  transition:transform var(--rl-dur-rapida),filter var(--rl-dur-rapida);touch-action:manipulation;}
+.rl-btn:active{transform:translateY(2px);}
+@media (hover:hover){ .rl-btn:hover{transform:translateY(-2px);filter:brightness(1.06);} }
+.rl-btn:disabled{opacity:.6;cursor:default;transform:none;}
+/* O DOURADO É UMA REGRA SÓ para os dois nomes: o .btn.gold da casa e o .rl-btn--ouro das telas novas. */
+.btn.gold,.rl-btn--ouro{color:var(--rl-tinta-ouro);background:var(--rl-ouro-metal);border:2px solid #fff3c4;
+  text-shadow:0 1px 0 rgba(255,250,225,.55);
+  box-shadow:var(--rl-relevo-ouro),0 14px 24px -8px var(--shadow),0 0 28px rgba(244,197,66,.3),
+    inset 0 2px 0 rgba(255,255,255,.6),inset 0 -3px 0 rgba(150,92,10,.35);}
+.btn.gold:active,.rl-btn--ouro:active{box-shadow:0 2px 0 0 #7a5510,inset 0 2px 0 rgba(255,255,255,.5);}
+.btn.violet,.rl-btn--roxo{color:#fff;background:linear-gradient(180deg,#a67dff 0%,#7c3aed 55%,#5b21b6 100%);
+  border:2px solid rgba(214,192,255,.5);text-shadow:0 1px 0 rgba(40,8,90,.5);
+  box-shadow:0 5px 0 0 #2e1065,0 12px 22px -10px rgba(0,0,0,.7),inset 0 2px 0 rgba(255,255,255,.28);}
+.btn.violet:active,.rl-btn--roxo:active{box-shadow:0 1px 0 0 #2e1065,inset 0 2px 0 rgba(255,255,255,.2);}
+.rl-btn--contorno{color:var(--rl-ouro);background:rgba(244,197,66,.08);border:1.5px solid var(--rl-borda-ouro);}
+@media (hover:hover){ .rl-btn--contorno:hover{background:rgba(244,197,66,.16);filter:none;} }
+
+.rl-aro{--rl-aro-tam:48px;position:relative;display:grid;place-items:center;flex:none;
+  width:var(--rl-aro-tam);height:var(--rl-aro-tam);border-radius:50%;overflow:hidden;
+  border:max(2px,calc(var(--rl-aro-tam)*.06)) solid #f4c542;
+  box-shadow:0 0 0 1px var(--rl-ouro-sombra),inset 0 0 0 1px rgba(255,243,196,.55),0 4px 12px -4px rgba(0,0,0,.7);
+  background:var(--rl-roxo-real);}
+.rl-aro--vez{overflow:visible;}
+.rl-aro--vez::after{content:"";position:absolute;inset:-18%;border-radius:50%;pointer-events:none;
+  box-shadow:0 0 18px 4px rgba(244,197,66,.6);animation:rlRespira 1.8s ease-in-out infinite;}
+@keyframes rlRespira{0%,100%{opacity:.35;}50%{opacity:1;}}
+
+.rl-titulo{font-family:var(--rl-fonte-titulo);font-weight:800;text-transform:uppercase;letter-spacing:var(--rl-titulo-espaco);
+  line-height:1;margin:0;font-size:clamp(1.1rem,3.6vh,1.7rem);
+  background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:var(--rl-contorno-titulo);}
+.rl-titulo--g{font-size:clamp(1.6rem,6vh,2.8rem);}
+.rl-titulo--p{font-size:clamp(.86rem,2.4vh,1.1rem);letter-spacing:.08em;}
+.rl-sobretitulo{font-family:var(--rl-fonte-titulo);font-weight:800;text-transform:uppercase;letter-spacing:.16em;
+  font-size:clamp(.6rem,1.7vh,.78rem);color:var(--rl-violeta-claro);}
+
+.rl-divisor{display:flex;align-items:center;gap:8px;width:clamp(120px,28vw,280px);height:10px;margin:0 auto;}
+.rl-divisor::before,.rl-divisor::after{content:"";flex:1;height:1.5px;border-radius:2px;
+  background:linear-gradient(90deg,transparent,var(--rl-ouro) 70%,var(--rl-ouro-claro));}
+.rl-divisor::after{background:linear-gradient(270deg,transparent,var(--rl-ouro) 70%,var(--rl-ouro-claro));}
+.rl-divisor i,.rl-gema{display:inline-block;flex:none;width:8px;height:8px;transform:rotate(45deg);
+  background:linear-gradient(135deg,#e6d4ff,var(--rl-gema) 55%,#4b14a3);
+  box-shadow:0 0 0 1px var(--rl-ouro),0 0 8px rgba(155,108,255,.8);}
+.rl-gema{width:.5em;height:.5em;vertical-align:.08em;margin:0 .3em;}
+
+.rl-selo{display:inline-flex;align-items:center;gap:.35em;font-family:var(--rl-fonte-titulo);font-weight:800;
+  font-size:clamp(.6rem,1.7vh,.78rem);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;
+  color:#ffe9a8;background:rgba(244,197,66,.1);border:1px solid var(--rl-borda-ouro);border-radius:var(--rl-raio-pilula);
+  padding:2px 10px;}
+
+.rl-medalha{--rl-medalha-tam:26px;display:inline-grid;place-items:center;flex:none;
+  width:var(--rl-medalha-tam);height:var(--rl-medalha-tam);border-radius:50%;
+  font-family:var(--rl-fonte-titulo);font-weight:800;font-size:calc(var(--rl-medalha-tam)*.5);line-height:1;
+  font-variant-numeric:tabular-nums;color:var(--rl-tinta-ouro);
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.35),0 0 0 1.5px rgba(0,0,0,.45),0 3px 8px -2px rgba(0,0,0,.6);}
+.rl-medalha--ouro{background:var(--rl-medalha-ouro);}
+.rl-medalha--prata{background:var(--rl-medalha-prata);color:#252a36;}
+.rl-medalha--bronze{background:var(--rl-medalha-bronze);color:#2e1607;}
+
+.rl-emblema{position:relative;display:inline-grid;place-items:center;}
+.rl-emblema::before{content:"";position:absolute;inset:-30% -20%;border-radius:50%;pointer-events:none;
+  background:radial-gradient(closest-side,rgba(244,197,66,.32),rgba(155,108,255,.14) 55%,transparent);}
+.rl-emblema .rl-coroa{position:relative;filter:drop-shadow(0 6px 14px rgba(0,0,0,.55));}
+.rl-emblema--flutua .rl-coroa{animation:rlFlutua 4.8s ease-in-out infinite;}
+@keyframes rlFlutua{0%,100%{transform:translateY(0);}50%{transform:translateY(-4px);}}
+
+.rl-brilho{position:relative;overflow:hidden;}
+.rl-brilho::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(105deg,transparent 38%,rgba(255,244,200,.38) 50%,transparent 62%);
+  transform:translateX(-120%);animation:rlVarre var(--rl-dur-festa) var(--rl-curva-sai) .2s 1 both;}
+@keyframes rlVarre{to{transform:translateX(120%);}}
+
+.rl-entra{animation:rlEntra var(--rl-dur-media) var(--rl-curva-mola) both;}
+@keyframes rlEntra{from{opacity:0;transform:translateY(12px) scale(.98);}to{opacity:1;transform:none;}}
+
+/* ══════════════════════════════════ §3 APLICAÇÃO ══════════════════════════════════ */
+
+/* ── HOME ── o fundo real, o emblema e o wordmark em ouro com contorno. */
+.home{background:var(--rl-fundo);}
+.home .rl-marca{display:flex;flex-direction:column;align-items:center;gap:clamp(2px,.8vh,8px);flex:none;}
+.home .rl-marca .rl-coroa{width:clamp(46px,12vh,96px);height:auto;}
+.home .kw{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 0 #5a3706) drop-shadow(0 0 1px #5a3706) drop-shadow(0 8px 22px rgba(244,197,66,.32));}
+.home .rl-marca .rl-divisor{margin-top:clamp(2px,.6vh,6px);}
+/* CELULAR DEITADO (até 400 px de altura): a decoração cede antes de tudo. A coroa vai para o LADO do
+   wordmark e o divisor sai — a marca passa a ter exatamente a altura do wordmark de antes. */
+@media (max-height:400px){
+  .home .rl-marca{flex-direction:row;gap:.5em;}
+  .home .rl-marca .rl-coroa{width:auto;height:clamp(26px,10vh,40px);}
+  .home .rl-marca .rl-divisor{display:none;}
+}
+/* Os atalhos redondos da Home e da Mesa (tela cheia, som, recordes, conta): painel roxo, fio violeta. */
+.audiobtn{background:linear-gradient(180deg,rgba(54,27,104,.72),rgba(22,10,44,.82));border-color:var(--rl-borda-violeta);
+  box-shadow:0 4px 12px -6px #000,var(--rl-luz-topo);}
+
+/* ── MESA ── o pano "Noite Imperial" ganha mais profundidade: foco violeta e vinheta escura nas bordas.
+   Só os quatro tokens do padrão mudam; os temas conquistados (verde, vinho, azul…) ficam como estão. */
+:root,
+.mesa[data-tema="imperial"],.tema-amostra[data-tema="imperial"]{
+  --mesa-halo:rgba(244,197,66,.10);
+  --mesa-foco:rgba(140,84,232,.30);
+  --mesa-base:linear-gradient(165deg,#221047,#0c041a);
+  --mesa-brilho:rgba(6,2,16,.62);
+  --mesa-inlay:rgba(244,197,66,.16);
+}
+.mesa .inlay{box-shadow:0 0 0 7px rgba(155,108,255,.04),inset 0 0 70px rgba(155,108,255,.07);}
+
+/* HUD do contrato e slot de trunfo: o painel roxo da casa. A cor da FASE (magenta/turquesa) continua
+   sendo a borda e o halo do HUD — é informação, não enfeite. */
+.hud{background:linear-gradient(180deg,rgba(36,17,72,.95),rgba(13,6,27,.95));}
+.trumpslot{background:linear-gradient(180deg,rgba(40,18,80,.92),rgba(13,6,27,.92));
+  box-shadow:0 6px 20px -6px #000,0 0 26px rgba(244,197,66,.22),var(--rl-luz-topo);}
+.trumpslot.red .sym{color:#ff4d6a;}
+
+/* Cards dos jogadores: painel roxo com fio violeta e luz no topo. A vez (.active) e os estados
+   (ausente, castigo) continuam vencendo: têm especificidade maior e não foram tocados. */
+.opp,.youtag{background:var(--rl-painel-mesa);border-color:var(--rl-borda-violeta);
+  box-shadow:0 8px 22px -10px #000,var(--rl-luz-topo);}
+/* O ARO DOURADO do avatar: o mesmo traço de 2px de antes (geometria intacta), agora em ouro. As
+   MOLDURAS conquistadas (.mold) ficam de fora — o aro largo e o selo delas continuam sendo a
+   diferença de quem as desbloqueou. A cor do assento (--ident) segue no preenchimento. */
+.opp .av:not(.mold),.youtag .av:not(.mold),.pl-av:not(.mold),.fimlinha .av:not(.mold){border-color:#e9b93a;
+  box-shadow:0 0 0 1px rgba(90,55,6,.85),0 2px 8px -2px rgba(0,0,0,.7);}
+.opp .n,.youtag .n{text-shadow:0 1px 0 rgba(0,0,0,.45);}
+
+/* A vaza vencedora: o mesmo contorno dourado, com o halo do metal. */
+.trick .slot.win{outline-color:#ffd75e;box-shadow:0 0 24px rgba(244,197,66,.6),0 0 0 4px rgba(244,197,66,.14);}
+
+/* ── CARTAS ── brancas e limpas, papel com leve degradê, borda fina e sombra de pouso. Os naipes
+   ganham vermelho e preto de verdade (o vermelho antigo puxava para o magenta da casa). Os baralhos
+   conquistados têm seletores mais fortes e continuam pintando a própria face e o verso. */
+.card{background:var(--rl-carta-face);border-color:#d8d2c2;
+  box-shadow:0 1px 1px rgba(0,0,0,.18),0 4px 10px rgba(0,0,0,.38);}
+.card.red{color:var(--rl-naipe-vermelho);}
+.card.black{color:var(--rl-naipe-preto);}
+.card .idx b{letter-spacing:-.02em;}
+.trumpbtn.red{color:#ff4d6a;}
+
+/* ── DIÁLOGOS E PAINÉIS GLOBAIS ── a mesma caixa roxa com fio dourado em todo lugar que abre por cima. */
+.ovcard,.trumppanel,.placar{background:var(--rl-painel);border-color:var(--rl-borda-ouro-fina);
+  box-shadow:var(--rl-sombra-3),var(--rl-luz-topo),0 0 0 1px rgba(155,108,255,.12);}
+.ov{background:radial-gradient(80% 70% at 50% 45%,rgba(40,14,80,.55),rgba(8,3,16,.8));}
+.ovcard h2,.trumppanel h2{text-shadow:0 2px 0 rgba(0,0,0,.35);}
+.tn-consulta{background:var(--rl-painel);border-color:var(--rl-borda-violeta);box-shadow:var(--rl-sombra-3),var(--rl-luz-topo);}
+.pickmsg{background:var(--rl-ouro-metal);color:var(--rl-tinta-ouro);border-color:#fff3c4;}
+
+/* ── CELEBRAÇÕES BASE ──
+   Fim da mão (placar entre-mãos): o título em ouro com contorno e um filete de ouro no topo da caixa.
+   Fim da partida: o encerramento ganha o fundo real e raios lentos atrás da coroa. Nada pulsa para sempre. */
+.pl-title{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 0 #5a3706) drop-shadow(0 0 1px #5a3706);}
+/* O filete é uma CAMADA DE FUNDO, e não um pseudo-elemento posicionado: o placar não ganha
+   `position` nova (o painel de frases do social ancora por dentro dele). */
+.placar{background:linear-gradient(90deg,transparent,var(--rl-ouro) 30%,var(--rl-ouro-claro) 50%,var(--rl-ouro) 70%,transparent)
+    top center / 76% 2px no-repeat,var(--rl-painel);}
+.pl-row.lead{background:linear-gradient(90deg,rgba(244,197,66,.2),rgba(244,197,66,.05));}
+
+.fim{background:radial-gradient(120% 90% at 50% 8%,rgba(244,197,66,.16),transparent 58%),
+    radial-gradient(90% 70% at 50% 110%,rgba(140,72,226,.42),transparent 62%),
+    radial-gradient(140% 110% at 50% 50%,transparent 50%,rgba(2,0,6,.6) 100%),
+    rgba(10,4,22,.95);}
+.fimtitulo{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 0 #5a3706) drop-shadow(0 0 1px #5a3706) drop-shadow(0 6px 18px rgba(244,197,66,.35));}
+/* Raios atrás da coroa: nascem com a coroa (.on), giram devagar e ficam em opacidade baixa. */
+.coroawrap::after{content:"";position:absolute;left:50%;top:55%;width:clamp(150px,36vh,300px);aspect-ratio:1;
+  margin:calc(clamp(150px,36vh,300px) / -2) 0 0 calc(clamp(150px,36vh,300px) / -2);border-radius:50%;
+  pointer-events:none;z-index:-1;opacity:0;
+  background:repeating-conic-gradient(from 0deg,rgba(255,226,122,.22) 0deg 7deg,transparent 7deg 22deg);
+  -webkit-mask:radial-gradient(closest-side,#000 30%,transparent 100%);mask:radial-gradient(closest-side,#000 30%,transparent 100%);
+  transition:opacity .6s ease .2s;}
+.coroawrap.on::after{opacity:.7;animation:rlGira 28s linear infinite;}
+@keyframes rlGira{to{transform:rotate(360deg);}}
+.coroawrap .crown{position:relative;}
+
+/* ══════════════════════════════════ §4 MOVIMENTO REDUZIDO ══════════════════════════════════
+   Toda animação NOVA deste arquivo para. A informação nunca morou nela: o brilho, o halo e os raios
+   continuam visíveis, parados. As animações antigas de theme.css têm os próprios blocos. */
+@media (prefers-reduced-motion:reduce){
+  .rl-aro--vez::after,.rl-emblema--flutua .rl-coroa,.rl-entra,.coroawrap.on::after{animation:none;}
+  .rl-brilho::after{animation:none;opacity:0;}
+  .rl-btn,.rl-btn:hover,.rl-btn:active{transition:none;}
+}

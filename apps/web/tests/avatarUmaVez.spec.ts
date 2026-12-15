@@ -26,7 +26,7 @@ test("código errado, sair e criar de novo: uma escolha só; a troca no lobby va
     await amigos(p);
     await p.locator(".hm-online input").last().fill("0000");
     await p.getByRole("button", { name: "Entrar na sala" }).click();
-    await expect(seletor(p).locator(".hm-av"), "os onze avatares (quatro livres sem conta)").toHaveCount(11);
+    await expect(seletor(p).locator(".hm-av"), "os 23 avatares: onze bichos (quatro livres sem conta) e doze personagens livres (14/12/2026)").toHaveCount(23);
     await escolher(p, "Coruja");
     // a entrada falhou: volta ao painel com o motivo, e a escolha continua valendo
     await expect(p.locator(".hm-aviso-convite")).toBeVisible({ timeout: 20_000 });
@@ -60,7 +60,7 @@ test("avatar EM USO: só a sala pede outro, com o motivo; nada é trocado em sil
     await entrarNaSala(b, codigo, "Raiza", "Sapo");
     await expect(meuNoLobby(b, 1)).toHaveText("?");
     await expect(b.locator(".sl-pendente")).toContainText("já está em uso");
-    await expect(b.locator(".sl-avop")).toHaveCount(11);
+    await expect(b.locator(".sl-avop")).toHaveCount(23); // onze bichos + doze personagens (14/12/2026)
     await expect(seletor(b)).toHaveCount(0);
     await b.locator('.sl-avop[aria-label="Panda"]').click();
     await expect(meuNoLobby(b, 1)).toHaveAttribute("aria-label", "Panda", { timeout: 10_000 });

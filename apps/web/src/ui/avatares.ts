@@ -29,22 +29,45 @@
 // vitrine. Os três especiais têm ILUSTRAÇÃO PRÓPRIA (`arteDosAvatares.ts`); os outros oito seguem com o marcador
 // provisório descrito acima.
 import { SVG_DRAGAO, SVG_FENIX, SVG_LEAO_IMPERIAL, src } from "./arteDosAvatares.js";
+import { svgDoPersonagem } from "./arteDosPersonagens.js";
 
-/** As etiquetas. Espelha `AVATARES` de `apps/server/src/rooms/identidade.ts`. */
-export const AVATARES = [
+/** Os ONZE BICHOS (01/12/2026), na ordem da vitrine. Espelha `BICHOS` de `apps/server/src/rooms/identidade.ts`. */
+export const BICHOS = [
   "leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio", "leao-imperial", "fenix", "dragao",
 ] as const;
+/**
+ * A COLEÇÃO ROYAL (KING 0.3.0, 14/12/2026): doze personagens HUMANOS estilizados, LIVRES para todos (nível 1),
+ * como coleção base. Entram DEPOIS dos bichos, sem mexer em nenhum id, nível ou posição deles. Arte própria em
+ * `arteDosPersonagens.ts`. Espelha `HUMANOS` do servidor (teste de contrato).
+ */
+export const HUMANOS = [
+  "rainha", "rei", "valete", "princesa", "principe", "duquesa", "bobo", "escudeira", "vovo", "mestre", "conselheira", "aprendiz",
+] as const;
+/** As etiquetas: os bichos, depois os personagens. Espelha `AVATARES` do servidor. */
+export const AVATARES = [...BICHOS, ...HUMANOS] as const;
 export type Avatar = (typeof AVATARES)[number];
+export type Humano = (typeof HUMANOS)[number];
 
 /** O nível em que cada avatar libera. Espelho de `king_private.nivel_do_avatar` e do servidor (teste de contrato). */
 export const NIVEL_DO_AVATAR: Readonly<Record<Avatar, number>> = {
   leao: 1, coruja: 1, panda: 1, sapo: 1, raposa: 3, macaco: 6, tucano: 9, unicornio: 12, "leao-imperial": 20, fenix: 23, dragao: 26,
+  // a coleção Royal: de todo mundo, sem nível (a curva de XP e os níveis acima não mudam)
+  rainha: 1, rei: 1, valete: 1, princesa: 1, principe: 1, duquesa: 1, bobo: 1, escudeira: 1, vovo: 1, mestre: 1, conselheira: 1, aprendiz: 1,
 };
-/** De todo mundo, com ou sem conta: é o que vale quando o progresso não pode ser verificado. */
+/** De todo mundo, com ou sem conta: é o que vale quando o progresso não pode ser verificado. Os 4 bichos livres e os 12 personagens. */
 export const AVATARES_LIVRES: readonly Avatar[] = AVATARES.filter((a) => NIVEL_DO_AVATAR[a] === 1);
 /** Os três especiais: conquista de quem joga, e nunca de um bot. */
 export const AVATARES_ESPECIAIS: readonly Avatar[] = ["leao-imperial", "fenix", "dragao"];
-export const AVATARES_DE_BOT: readonly Avatar[] = AVATARES.filter((a) => !AVATARES_ESPECIAIS.includes(a));
+/** Os oito bichos comuns. Os bots continuam SÓ com eles: os personagens são de quem joga. */
+export const AVATARES_DE_BOT: readonly Avatar[] = BICHOS.filter((a) => !AVATARES_ESPECIAIS.includes(a));
+/** É um personagem humano da coleção Royal? */
+export const ehHumano = (a: string): a is Humano => (HUMANOS as readonly string[]).includes(a);
+
+/** Os grupos dos seletores, na ordem da tela: os bichos (como sempre foram) e os personagens Royal. */
+export const GRUPOS_DE_AVATARES: readonly { id: "bichos" | "personagens"; titulo: string; ids: readonly Avatar[] }[] = [
+  { id: "bichos", titulo: "Bichos", ids: BICHOS },
+  { id: "personagens", titulo: "Personagens", ids: HUMANOS },
+];
 
 /**
  * Pode ser escolhido AGORA, com este nível? Sem nível verificável (`null`: sem conta, sem progresso lido), só os
@@ -67,7 +90,12 @@ export interface Desenho {
   arte?: string;
   /** Só os especiais. */
   raridade?: "epico" | "lendario" | "supremo";
+  /** Os personagens humanos: a arte é um RETRATO que preenche o círculo do avatar (e não um ícone do tamanho do texto). */
+  retrato?: true;
 }
+
+const personagem = (id: Humano, rotulo: string, persona: string): Desenho =>
+  ({ glifo: "", rotulo, persona, arte: src(svgDoPersonagem(id)), retrato: true });
 
 const DESENHOS: Record<Avatar, Desenho> = {
   leao:     { glifo: "🦁", rotulo: "Leão",     persona: "O Soberano" },
@@ -81,6 +109,19 @@ const DESENHOS: Record<Avatar, Desenho> = {
   "leao-imperial": { glifo: "", rotulo: "Leão Imperial", persona: "O Monarca", arte: src(SVG_LEAO_IMPERIAL), raridade: "epico" },
   fenix:    { glifo: "", rotulo: "Fênix Dourada", persona: "A Renascida", arte: src(SVG_FENIX), raridade: "lendario" },
   dragao:   { glifo: "", rotulo: "Dragão Real", persona: "O Guardião da Coroa", arte: src(SVG_DRAGAO), raridade: "supremo" },
+  // A COLEÇÃO ROYAL — tipos de baralho, de corte e de mesa de família; nenhum é retrato de pessoa real.
+  rainha:      personagem("rainha", "Rainha de Copas", "A Estrategista"),
+  rei:         personagem("rei", "Rei de Ouros", "O Veterano"),
+  valete:      personagem("valete", "Valete de Espadas", "O Ousado"),
+  princesa:    personagem("princesa", "Princesa", "A Prodígio"),
+  principe:    personagem("principe", "Príncipe", "O Charmoso"),
+  duquesa:     personagem("duquesa", "Duquesa", "A Elegante"),
+  bobo:        personagem("bobo", "Bobo da Corte", "O Brincalhão"),
+  escudeira:   personagem("escudeira", "Escudeira", "A Destemida"),
+  vovo:        personagem("vovo", "Vovó", "A Matriarca da Mesa"),
+  mestre:      personagem("mestre", "Mestre do Baralho", "O Contador de Histórias"),
+  conselheira: personagem("conselheira", "Conselheira", "A Serena"),
+  aprendiz:    personagem("aprendiz", "Aprendiz", "O Curioso"),
 };
 
 /** Nunca falha: etiqueta desconhecida cai no padrão, do mesmo jeito que o servidor faz. */

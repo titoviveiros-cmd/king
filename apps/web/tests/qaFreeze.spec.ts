@@ -242,7 +242,7 @@ test("no lobby, o avatar de outro humano aparece como Em uso", async ({ browser 
     if (PASTA) await convidado.screenshot({ path: `${PASTA}/lobby-lapis-editar.png` });
 
     await convidado.locator(".sl-lugar.voce .sl-av-troca").click();
-    await expect(convidado.locator(".sl-avop")).toHaveCount(11, { timeout: 20_000 });
+    await expect(convidado.locator(".sl-avop")).toHaveCount(23, { timeout: 20_000 }); // onze bichos + doze personagens (14/12/2026)
 
     // O Sapo é do Tito: para a Raiza ele é "em uso".
     const sapo = convidado.locator('.sl-avop[aria-label*="Sapo"]');
