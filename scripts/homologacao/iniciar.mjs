@@ -346,6 +346,24 @@ httpSupa = criarHttp(async (q, res) => {
       const r = await admin.query(b.sql, b.params ?? []);
       return json(res, 200, r.rows);
     }
+    if ((url.pathname === "/homolog/rollback-avatares" || url.pathname === "/homolog/reaplicar-avatares") && q.method === "POST") {
+      // ROLLBACK / REAPLICAÇÃO da migração dos avatares Royal (rodada C), como o `postgres` do SQL Editor: só neste banco descartável
+      const arquivo = url.pathname.endsWith("rollback-avatares")
+        ? "supabase/rollback/20261214200000_avatares_humanos_rollback.sql" : "supabase/migrations/20261214200000_avatares_humanos.sql";
+      const ed = await conectar("king", "supa_postgres", SENHA.editor);
+      try { await ed.query(ler(arquivo)); } finally { await ed.end(); }
+      log(`aplicado: ${arquivo}`);
+      return json(res, 200, { ok: true, arquivo });
+    }
+    if (url.pathname === "/homolog/banco-do-jogo" && q.method === "POST") {
+      // BANCO INDISPONÍVEL para o servidor de jogo (rodada C): o papel king_server perde as conexões e não abre outras
+      const b = await lerCorpo(q);
+      const disponivel = b.disponivel !== false;
+      await admin.query(`alter role king_server connection limit ${disponivel ? -1 : 0}`);
+      if (!disponivel) await admin.query("select pg_terminate_backend(pid) from pg_stat_activity where usename = 'king_server'");
+      log(`banco do jogo: ${disponivel ? "disponível" : "INDISPONÍVEL"}`);
+      return json(res, 200, { ok: true, disponivel });
+    }
     if (url.pathname === "/homolog/reiniciar-servidor" && q.method === "POST") {
       await pararJogo(); await subirJogo();
       return json(res, 200, { ok: true });

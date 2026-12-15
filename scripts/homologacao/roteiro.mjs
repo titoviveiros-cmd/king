@@ -118,8 +118,9 @@ try {
   await post("/homolog/xp", { id: idB, xp: Number(xpMenor) });
   const pB = await progresso(B);
   R("R4a nível da conta B subiu com o XP sintético", Number(pB.nivel) === nMenor, `xp=${pB.xp_total} → nível ${pB.nivel} (alvo ${nMenor})`);
-  const lib = await sql("select king_private.avatares_do_jogador($1::uuid) as a", [idB]);
-  R("R4b banco libera o avatar do nível", (lib[0].a ?? []).includes(menor), `avatares_do_jogador(B) = ${JSON.stringify(lib[0].a)}`);
+  // a porta do servidor NOVO (avatares_da_conta): a antiga (avatares_do_jogador) só conhece bichos e nunca libera um Royal
+  const lib = await sql("select king_private.avatares_da_conta($1::uuid) as a", [idB]);
+  R("R4b banco libera o avatar do nível", (lib[0].a ?? []).includes(menor), `avatares_da_conta(B) = ${JSON.stringify(lib[0].a)}`);
   const rOk = await escolher(B, menor);
   R("R4c servidor aceita o avatar de nível liberado (sala nova)", rOk.avatar === menor, `pedido ${menor} → assento ${rOk.avatar}`);
   if (nMaior > nMenor) {
@@ -153,6 +154,114 @@ try {
   const ev2 = await sql("select count(*)::int as n from public.xp_eventos where player_id = $1", [idA]);
   R("R6c servidor reiniciado continua creditando XP (2ª partida)", ev2[0].n === 2, `eventos=${ev2[0].n}, xp ${xpA}→${pA2.xp_total}, nível ${pA2.nivel}`);
   solo2.s.leave().catch(() => {});
+
+  // ══ RODADA C (15/12/2026): os OITO bichos regulares livres; 14 bloqueados (3 especiais + 11 Royal) ══════════════
+  const OITO = ["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio"];
+  const BLOQ = Object.entries(NIVEL_DO_AVATAR).filter(([, n]) => n > 1).sort((a, b) => a[1] - b[1]);
+  R("C0 catálogo do servidor: 22 avatares, 8 livres = os 8 bichos regulares, 14 bloqueados",
+    Object.keys(NIVEL_DO_AVATAR).length === 22 && JSON.stringify(livres) === JSON.stringify(OITO) && BLOQ.length === 14,
+    `livres=${JSON.stringify(livres)}; bloqueados=${BLOQ.map(([a, n]) => `${a}:${n}`).join(",")}`);
+  const varrer = async (sessao, lista) => { const r = {}; for (const a of lista) r[a] = (await escolher(sessao, a)).avatar === a; return r; };
+  const aceitos = (r) => Object.entries(r).filter(([, ok]) => ok).map(([a]) => a);
+
+  // C1 — conta NOVA (XP 0): os 8, pelo servidor e pelo banco
+  const N = await novaConta(false);
+  const doBancoN = (await sql("select king_private.avatares_da_conta($1::uuid) as a", [N.user.id]))[0].a;
+  const vN = await varrer(N, OITO);
+  R("C1 conta nova (XP 0): os 8 bichos aceitos pelo servidor; o banco devolve exatamente os 8", aceitos(vN).length === 8 && JSON.stringify(doBancoN) === JSON.stringify(OITO),
+    `aceitos=${JSON.stringify(aceitos(vN))}; avatares_da_conta=${JSON.stringify(doBancoN)}`);
+  // C2 — CONVIDADO (sessão anônima): os 8
+  const G = await novaConta(true);
+  const vG = await varrer(G, OITO);
+  R("C2 convidado (sessão anônima, XP 0): os 8 bichos aceitos", aceitos(vG).length === 8, `aceitos=${JSON.stringify(aceitos(vG))}`);
+  // C3 — os 14 bloqueados recusados (conta nova e convidado), com AVATAR_LOCKED
+  const recusas = async (sessao) => { const out = []; for (const [a] of BLOQ) { const r = await escolher(sessao, a); if (r.avatar !== a && r.codigos.includes("AVATAR_LOCKED")) out.push(a); } return out; };
+  const rN = await recusas(N), rG = await recusas(G);
+  R("C3 os 14 bloqueados recusados com AVATAR_LOCKED (conta nova e convidado)", rN.length === 14 && rG.length === 14, `conta: ${rN.length}/14; convidado: ${rG.length}/14`);
+  // C4 — RECUSA PELO SERVIDOR também na ENTRADA (cliente adulterado manda o Imperador nas opções da sala) e no torneio
+  const adult = await entrar(false, sala(N, { avatar: "imperador" }));
+  await ate(() => adult.j.boasVindas, 8000, "boas-vindas (adulterado)");
+  await ate(() => adult.msgs.some((x) => x.m?.code === "AVATAR_LOCKED"), 5000, "recusa na entrada");
+  const assentoAdult = adult.s.state.seats[adult.j.seat].avatar;
+  await adult.s.leave().catch(() => {});
+  let torneioRecusado = null;
+  try { const t = await sdk.create("torneio", { ...sala(N, { avatar: "rainha" }), formato: "mini16" }); await t.leave().catch(() => {}); torneioRecusado = false; }
+  catch (e) { torneioRecusado = e?.code ?? true; }
+  R("C4 recusa pelo servidor na ENTRADA (Imperador nas opções → assento vazio + AVATAR_LOCKED) e na inscrição do torneio (Rainha)",
+    assentoAdult === "" && torneioRecusado !== false, `assento=«${assentoAdult}»; torneio recusado=${JSON.stringify(torneioRecusado)}`);
+
+  // C5 — LIMITES: cada bloqueado com 1 XP a menos (recusado) e exatamente no limite (aceito), numa conta que sobe
+  const L = await novaConta(false);
+  const falhasL = [];
+  for (const [a, n] of BLOQ) {
+    const xpN = Number(await xpDoNivel(n));
+    await post("/homolog/xp", { id: L.user.id, xp: xpN - 1 });
+    const antes = await escolher(L, a);
+    await post("/homolog/xp", { id: L.user.id, xp: xpN });
+    const no = await escolher(L, a);
+    if (antes.avatar === a || !antes.codigos.includes("AVATAR_LOCKED") || no.avatar !== a) falhasL.push(`${a}:${n} antes=${antes.avatar} no=${no.avatar}`);
+  }
+  R("C5 limites de nível: os 14, com 1 XP a menos recusados e no XP exato aceitos", falhasL.length === 0, falhasL.length ? falhasL.join("; ") : `14/14 (de ${BLOQ[0][0]}:${BLOQ[0][1]} a ${BLOQ.at(-1)[0]}:${BLOQ.at(-1)[1]})`);
+
+  // C6 — RANKING com e sem autorização de exibição (nome público = opt-in)
+  const P = await novaConta(false), S = await novaConta(false);
+  await post("/homolog/xp", { id: P.user.id, xp: Number(await xpDoNivel(12)) });
+  await post("/homolog/xp", { id: S.user.id, xp: Number(await xpDoNivel(12)) - 1 });
+  await post("/homolog/perfil", { id: P.user.id, nome: "Valente", avatar: "valete" });
+  // S não optou: nunca gravou perfil público (o app grava nome e avatar juntos, só no opt-in) — nome e avatar nulos
+  const rkC = await post("/rest/v1/rpc/ranking_xp_v2", { periodo: "historico", limite: 50 }, S.access_token);
+  const lP = (rkC.corpo?.topo ?? []).find((t) => t.nome === "Valente");
+  const euC = rkC.corpo?.eu;
+  R("C6 ranking: com opt-in aparece nome e avatar (Valete no nível 12); sem opt-in, nome e avatar nulos",
+    rkC.status === 200 && lP?.avatar === "valete" && euC?.nome == null && euC?.avatar == null,
+    `optou=${JSON.stringify(lP && { nome: lP.nome, avatar: lP.avatar, nivel: lP.nivel })}; não optou(eu)=${JSON.stringify(euC && { nome: euC.nome, avatar: euC.avatar })}`);
+
+  // C7 — PERFIL ANTIGO preservado: gravado com o banco ANTIGO (rollback), sobrevive à reaplicação; e a sala do servidor
+  //      novo com o banco antigo: recuo 42883 → os 8 seguem livres, especiais pelo nível publicado, NENHUM Royal
+  await post("/homolog/rollback-avatares");
+  const fnNova = (await sql("select to_regprocedure('king_private.avatares_da_conta(uuid)')::text as f"))[0].f;
+  const V = await novaConta(false);
+  await post("/homolog/xp", { id: V.user.id, xp: Number(await xpDoNivel(20)) });
+  await post("/homolog/perfil", { id: V.user.id, nome: "Veterano", avatar: "tucano" }); // válido nas duas regras (nível 20 ≥ 9)
+  const Z = await novaConta(false);
+  await post("/homolog/perfil", { id: Z.user.id, nome: "Novata", avatar: "raposa" }); // regra antiga: raposa é 3 → NULL
+  const perfisAntigos = await sql("select id::text, display_name, avatar_id from public.players where id = any($1::uuid[]) order by display_name", [[V.user.id, Z.user.id]]);
+  const salaAntiga = { oito: aceitos(await varrer(Z, OITO)).length, li: (await escolher(V, "leao-imperial")).avatar, rainha: (await escolher(V, "rainha")).avatar, escudeira: (await escolher(V, "escudeira")).avatar };
+  R("C7a banco ANTIGO (rollback aplicado): porta nova some; servidor novo recua (42883) — 8 bichos livres, Leão Imperial no 20, NENHUM Royal",
+    fnNova === null && salaAntiga.oito === 8 && salaAntiga.li === "leao-imperial" && salaAntiga.rainha !== "rainha" && salaAntiga.escudeira !== "escudeira",
+    `avatares_da_conta=${fnNova}; ${JSON.stringify(salaAntiga)}`);
+  await post("/homolog/reaplicar-avatares");
+  const perfisDepois = await sql("select id::text, display_name, avatar_id from public.players where id = any($1::uuid[]) order by display_name", [[V.user.id, Z.user.id]]);
+  R("C7b perfil gravado no banco ANTIGO preservado depois de reaplicar a migração (nada reescrito)",
+    JSON.stringify(perfisAntigos) === JSON.stringify(perfisDepois) && perfisDepois.find((p) => p.display_name === "Veterano")?.avatar_id === "tucano",
+    `antes=${JSON.stringify(perfisAntigos.map((p) => [p.display_name, p.avatar_id]))}; depois=${JSON.stringify(perfisDepois.map((p) => [p.display_name, p.avatar_id]))}`);
+  const reap = { rei: (await escolher(V, "rainha")).avatar, raposaZ: (await post("/homolog/perfil", { id: Z.user.id, nome: "Novata", avatar: "raposa" }), (await sql("select avatar_id from public.players where id = $1", [Z.user.id]))[0].avatar_id) };
+  R("C7c migração REAPLICADA: Royal volta a valer pelo nível (Rainha no 20) e a raposa grava com XP 0", reap.rei === "rainha" && reap.raposaZ === "raposa", JSON.stringify(reap));
+
+  // C8 — PERSISTÊNCIA: nova sessão (recarregar = token renovado) e reinício do servidor
+  const ren = await fetch(`${SUPA}/auth/v1/token?grant_type=refresh_token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refresh_token: V.refresh_token }) }).then((r) => r.json());
+  const recarregado = { access_token: ren.access_token };
+  const p1c = { rainha: (await escolher(recarregado, "rainha")).avatar, macaco: (await escolher(recarregado, "macaco")).avatar };
+  await reiniciarServidor();
+  const p2c = { rainha: (await escolher(recarregado, "rainha")).avatar, imperador: (await escolher(recarregado, "imperador")).avatar, unicornioG: (await escolher(G, "unicornio")).avatar };
+  R("C8 persistência: depois de recarregar (token renovado) e de reiniciar o servidor, Rainha (20) e os livres seguem; Imperador (25) segue recusado",
+    p1c.rainha === "rainha" && p1c.macaco === "macaco" && p2c.rainha === "rainha" && p2c.imperador !== "imperador" && p2c.unicornioG === "unicornio",
+    `recarregado=${JSON.stringify(p1c)}; reiniciado=${JSON.stringify(p2c)}`);
+
+  // C9 — BANCO INDISPONÍVEL: nada indevido é liberado (Dragão de quem tem nível 26 fica recusado), os 8 continuam livres
+  const D = await novaConta(false);
+  await post("/homolog/xp", { id: D.user.id, xp: Number(await xpDoNivel(26)) });
+  const comBanco = (await escolher(D, "dragao")).avatar;
+  await post("/homolog/banco-do-jogo", { disponivel: false });
+  const D2 = await novaConta(false); // conta que o servidor ainda não consultou
+  await post("/homolog/xp", { id: D2.user.id, xp: Number(await xpDoNivel(26)) });
+  const semBanco = await escolher(D2, "dragao", 12000);
+  const semBancoRoyal = await escolher(D2, "imperador", 12000);
+  const oitoSemBanco = aceitos(await varrer(D2, OITO)).length;
+  await post("/homolog/banco-do-jogo", { disponivel: true });
+  R("C9 banco indisponível: Dragão/Imperador de quem tem nível 26 RECUSADOS (AVATAR_LOCKED), os 8 livres seguem; com o banco, o Dragão passa",
+    comBanco === "dragao" && semBanco.avatar !== "dragao" && semBanco.codigos.includes("AVATAR_LOCKED") && semBancoRoyal.avatar !== "imperador" && oitoSemBanco === 8,
+    `com banco=${comBanco}; sem banco: dragao→${semBanco.avatar} ${JSON.stringify(semBanco.codigos)}, imperador→${semBancoRoyal.avatar}; oito=${oitoSemBanco}`);
 } catch (e) {
   R("EXCEÇÃO", false, e?.stack ?? String(e));
 } finally {
