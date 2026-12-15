@@ -25,7 +25,7 @@ import {
 import { MAO_DO_E2E, ROTULO_DO_AVATAR_DO_E2E, SEMENTES_DO_E2E } from "./fixtures/torneioDeterministico.js";
 
 const VIEWPORTS_DO_FLUXO = new Set(["852x393", "844x390", "667x375", "800x360", "1600x900"]);
-const ORIGEM = "http://localhost:4173";
+const ORIGEM = process.env.KING_E2E_ORIGEM ?? "http://localhost:4173"; // a origem do preview; a rodada de integração usa porta própria
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(!VIEWPORTS_DO_FLUXO.has(info.project.name), "fluxo longo: roda só nos viewports do torneio");
