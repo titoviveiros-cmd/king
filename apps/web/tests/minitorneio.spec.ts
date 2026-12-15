@@ -44,7 +44,7 @@ async function abrirMiniTorneio(page: Page): Promise<void> {
   await tocar(page, "Jogar mini-torneio");
   const seletor = page.locator(".hm-avdialogo");
   await expect(seletor).toBeVisible();
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
   await expect(page.getByRole("heading", { name: "Escolha o seu torneio" })).toBeVisible();
 }
 

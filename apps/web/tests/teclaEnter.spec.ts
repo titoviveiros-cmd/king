@@ -32,7 +32,7 @@ async function ateATelaDoTorneio(p: Page): Promise<void> {
   await prepararSessao(p);
   await p.goto("/?seed=7&mao=10");
   await p.getByRole("button", { name: "Jogar mini-torneio" }).click();
-  await p.locator('.hm-avdialogo .hm-av[aria-label="Sapo"]').click();
+  await p.locator('.hm-avdialogo .sa-av[aria-label="Sapo"]').click();
   await p.getByRole("button", { name: /Mini-torneio: 16 participantes/ }).click();
   await expect(p.getByRole("button", { name: "Sortear as mesas" })).toBeVisible();
 }
@@ -120,7 +120,7 @@ test("na Mesa: segurar não joga a carta; com um painel por cima, o Enter só fe
   await prepararSessao(page);
   await page.goto("/?seed=42");
   await page.locator(".home .btn.gold").click();
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Sapo"]').click();
+  await page.locator('.hm-avdialogo .sa-av[aria-label="Sapo"]').click();
   const cartas = page.locator(".hand .card");
   await expect(page.locator('.hand .card.legal[role="button"]').first()).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('.hand .card[class*="distrib"]')).toHaveCount(0);
@@ -162,7 +162,7 @@ test("código da sala: o Enter só entra com os 4 números; no lobby, confirma o
     await expect(b.locator(".sl-lugares")).toHaveCount(0);
     await campos.last().fill(codigo);
     await campos.last().press("Enter");
-    await b.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
+    await b.locator('.hm-avdialogo .sa-av[aria-label="Panda"]').click();
     await expect(b.locator(".sl-lugares")).toBeVisible({ timeout: 20_000 });
 
     // com o painel de áudio por cima (uma tela que não é um diálogo marcado), o botão coberto não responde
@@ -222,7 +222,7 @@ test("Placar da partida individual: um Enter por mão, mesmo com o foco em 'Sair
   await prepararSessao(page);
   await page.goto("/?seed=42");
   await page.locator(".home .btn.gold").click();
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Sapo"]').click();
+  await page.locator('.hm-avdialogo .sa-av[aria-label="Sapo"]').click();
   const placar = page.getByRole("button", { name: /Próxima mão/ });
   // joga a mão 1 até o Placar, pela própria tela
   await expect.poll(async () => {

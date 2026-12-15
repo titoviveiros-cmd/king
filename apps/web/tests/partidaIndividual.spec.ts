@@ -46,7 +46,7 @@ const retrato = (p: Page) => p.evaluate(() => [
 ].join("#"));
 
 async function escolherAvatar(page: Page): Promise<void> {
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Sapo"]').click();
+  await page.locator('.hm-avdialogo .sa-av[aria-label="Sapo"]').click();
   await expect(page.locator(".mesa .hud")).toBeVisible({ timeout: 20_000 });
 }
 async function comecar(page: Page, url = "/?seed=42"): Promise<void> {
@@ -216,7 +216,7 @@ test.describe("regras", () => {
     await botao(page, "Jogar mini-torneio").click();
     const subT = dialogo(page, "Você tem um mini-torneio salvo");
     await subT.getByRole("button", { name: "Começar outro" }).click();
-    await page.locator('.hm-avdialogo .hm-av[aria-label="Sapo"]').click();
+    await page.locator('.hm-avdialogo .sa-av[aria-label="Sapo"]').click();
     await expect(page.locator(".tn-formato").first()).toBeVisible({ timeout: 20_000 });
     expect(await page.evaluate(() => localStorage.getItem("king:torneio"))).toBe(torneio);
     await page.reload();

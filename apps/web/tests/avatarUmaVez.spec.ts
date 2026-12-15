@@ -8,7 +8,7 @@ import { criarSala, entrarNaSala, mesaEmPartida, prepararSessao } from "./helper
 test.beforeEach(({}, ti) => { test.skip(ti.project.name !== "667x375", "comportamento, não geometria"); });
 
 const seletor = (p: Page) => p.locator(".hm-avdialogo");
-const escolher = (p: Page, nome: string) => seletor(p).locator(`.hm-av[aria-label="${nome}"]`).click();
+const escolher = (p: Page, nome: string) => seletor(p).locator(`.sa-av[aria-label="${nome}"]`).click();
 const amigos = async (p: Page) => {
   await expect(p.getByRole("button", { name: "Jogar com amigos" })).toBeVisible({ timeout: 15_000 });
   if (!(await p.locator(".hm-online").count())) await p.getByRole("button", { name: "Jogar com amigos" }).click();
@@ -26,7 +26,7 @@ test("código errado, sair e criar de novo: uma escolha só; a troca no lobby va
     await amigos(p);
     await p.locator(".hm-online input").last().fill("0000");
     await p.getByRole("button", { name: "Entrar na sala" }).click();
-    await expect(seletor(p).locator(".hm-av"), "os 23 avatares: onze bichos (quatro livres sem conta) e doze personagens livres (14/12/2026)").toHaveCount(23);
+    await expect(seletor(p).locator(".sa-av"), "os 22 avatares: onze bichos e onze personagens Royal (só os quatro bichos livres sem conta, 15/12/2026)").toHaveCount(22);
     await escolher(p, "Coruja");
     // a entrada falhou: volta ao painel com o motivo, e a escolha continua valendo
     await expect(p.locator(".hm-aviso-convite")).toBeVisible({ timeout: 20_000 });
@@ -35,7 +35,7 @@ test("código errado, sair e criar de novo: uma escolha só; a troca no lobby va
     await expect(seletor(p)).toHaveCount(0);
     // troca voluntária na sala, sair sem jogar e criar outra: vale a troca
     await p.getByRole("button", { name: "Trocar o seu avatar" }).click();
-    await p.locator('.sl-avop[aria-label="Sapo"]').click();
+    await p.locator('.sa-av[aria-label="Sapo"]').click();
     await expect(meuNoLobby(p, 0)).toHaveAttribute("aria-label", "Sapo", { timeout: 10_000 });
     await p.getByRole("button", { name: "Sair", exact: true }).click();
     await amigos(p);
@@ -60,9 +60,9 @@ test("avatar EM USO: só a sala pede outro, com o motivo; nada é trocado em sil
     await entrarNaSala(b, codigo, "Raiza", "Sapo");
     await expect(meuNoLobby(b, 1)).toHaveText("?");
     await expect(b.locator(".sl-pendente")).toContainText("já está em uso");
-    await expect(b.locator(".sl-avop")).toHaveCount(23); // onze bichos + doze personagens (14/12/2026)
+    await expect(b.locator(".sa-av")).toHaveCount(22); // onze bichos + onze personagens Royal, por nível (15/12/2026)
     await expect(seletor(b)).toHaveCount(0);
-    await b.locator('.sl-avop[aria-label="Panda"]').click();
+    await b.locator('.sa-av[aria-label="Panda"]').click();
     await expect(meuNoLobby(b, 1)).toHaveAttribute("aria-label", "Panda", { timeout: 10_000 });
     await expect(meuNoLobby(a, 0)).toHaveAttribute("aria-label", "Sapo");
     await b.getByRole("button", { name: "Sair", exact: true }).click();

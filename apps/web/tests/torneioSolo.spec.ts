@@ -65,7 +65,7 @@ async function semear(page: Page, valor: unknown): Promise<void> {
 async function ateAPartida(page: Page, semente: number, formato: RegExp): Promise<void> {
   await page.goto(`/?seed=${semente}&mao=${MAO_DO_E2E}`);
   await tocar(page, "Jogar mini-torneio");
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
   await tocar(page, formato);
   await tocar(page, "Sortear as mesas");
   await tocar(page, "Jogar as outras mesas");
@@ -239,7 +239,7 @@ test("ENCERRAR no meio da mão (16): confirma, apaga o torneio, e só ele; um to
   // a partida individual pausada neste aparelho tem de sobreviver (o torneio online: modalidades.spec.ts)
   await page.goto("/");
   await page.getByRole("button", { name: /Jogar agora/ }).click();
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
   await expect(page.locator(".mesa .hud")).toBeVisible({ timeout: 20_000 });
   await page.locator(".topbtn").getByRole("button", { name: "Sair" }).click();
   await page.getByRole("button", { name: "Pausar e continuar depois" }).click();
@@ -278,7 +278,7 @@ test("ENCERRAR no meio da mão (16): confirma, apaga o torneio, e só ele; um to
 async function comAsMesasNoMeio(page: Page): Promise<() => Promise<void>> {
   await page.goto(`/?seed=${SEMENTES_DO_E2E.copa32.vitoria}&mao=${MAO_DO_E2E}`);
   await tocar(page, "Jogar mini-torneio");
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
   await tocar(page, /Copa Completa: 32 participantes/);
   await tocar(page, "Sortear as mesas");
   await page.evaluate(() => {
@@ -453,7 +453,7 @@ test("ELIMINADO: o '← Início' volta direto, sem perguntar; nada de 'Continuar
   await homeSemContinuar(page);
   // um torneio NOVO depois da eliminação funciona normalmente
   await page.getByRole("button", { name: "Jogar mini-torneio" }).click();
-  const bicho = page.locator(".hm-avdialogo .hm-av").first();
+  const bicho = page.locator(".hm-avdialogo .sa-av").first();
   if (await bicho.isVisible().catch(() => false)) await bicho.click();
   await expect(page.locator(".tn-formato")).toHaveCount(2);
 });
@@ -589,7 +589,7 @@ test("CONQUISTA com um BOT campeão (a pessoa eliminada): o campeão verdadeiro,
 test("partida individual (Jogar agora): o Sair pergunta (29/11/2026), e pausar não cria nem toca em torneio", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Jogar agora/ }).click();
-  const bicho = page.locator(".hm-avdialogo .hm-av").first();
+  const bicho = page.locator(".hm-avdialogo .sa-av").first();
   if (await bicho.isVisible().catch(() => false)) await bicho.click();
   await expect(page.locator(".mesa .hud")).toBeVisible({ timeout: 20_000 });
   await page.locator(".topbtn").getByRole("button", { name: "Sair" }).click();

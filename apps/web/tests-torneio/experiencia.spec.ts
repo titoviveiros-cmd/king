@@ -22,7 +22,7 @@ async function abrirTorneio(p: Page, nome: string, avatar: string) {
   await p.getByRole("button", { name: "Jogar com amigos" }).click();
   await p.locator(".hm-online input").first().fill(nome);
   await p.getByRole("button", { name: /🏆 Mini-torneio online/ }).click();
-  await p.locator(`.hm-avdialogo .hm-av[aria-label="${avatar}"]`).click();
+  await p.locator(`.hm-avdialogo .sa-av[aria-label="${avatar}"]`).click();
   await expect(p.getByRole("heading", { name: "Mini-torneio online" })).toBeVisible({ timeout: 20_000 });
 }
 async function voltarParaAMesa(p: Page) {

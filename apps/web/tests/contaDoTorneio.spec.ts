@@ -49,7 +49,7 @@ const valor = (p: Page, k: string) => p.evaluate((x) => localStorage.getItem(x),
 async function abrirTorneio(page: Page): Promise<void> {
   await page.goto(`/?seed=${SEMENTES_DO_E2E.mini16.vitoria}&mao=${MAO_DO_E2E}`);
   await tocar(page, "Jogar mini-torneio");
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
 }
 
 async function ateAMesa(page: Page): Promise<void> {
@@ -117,7 +117,7 @@ test("conta ainda desconhecida e cofre sem sessão: espera, avisa ANTES de jogar
 
   // jogar sem salvar: o torneio abre, e NADA é gravado do começo ao fim
   await tocar(page, "Jogar mini-torneio");
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
   await expect(page.getByRole("heading", { name: /Não deu para identificar/ })).toBeVisible({ timeout: 15_000 });
   await tocar(page, "Jogar sem salvar");
   await ateAMesa(page);
@@ -161,7 +161,7 @@ test("a conta aparece depois e JÁ havia um torneio salvo: nada é substituído 
   await page.evaluate((k) => localStorage.removeItem(k), MARCA_DA_CONTA);
   await page.reload(); // a Home é redesenhada com a conta ainda desconhecida
   await tocar(page, "Jogar mini-torneio");
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
   await expect(page.getByRole("heading", { name: /Identificando a sua conta/ })).toBeVisible();
   await page.evaluate(([k, id]) => localStorage.setItem(k, id), [MARCA_DA_CONTA, A]);
   await expect(page.getByRole("heading", { name: /Você tem um mini-torneio salvo/ })).toBeVisible({ timeout: 10_000 });

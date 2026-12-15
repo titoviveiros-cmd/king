@@ -301,7 +301,7 @@ const preparoDoSolo = (page: Page) => page.addInitScript(() => {
 async function comecarSolo(page: Page): Promise<void> {
   await page.getByRole("button", { name: /jogar agora/i }).click();
   const seletor = page.locator(".hm-avdialogo");
-  if (await seletor.count()) { await seletor.locator(".hm-av").first().click(); await expect(seletor).toHaveCount(0, { timeout: 10_000 }); }
+  if (await seletor.count()) { await seletor.locator(".sa-av").first().click(); await expect(seletor).toHaveCount(0, { timeout: 10_000 }); }
 }
 
 test("partida de DEPURAÇÃO (?mao=10) chega ao placar final e NÃO vira recorde nem celebra", async ({ page }, ti) => {

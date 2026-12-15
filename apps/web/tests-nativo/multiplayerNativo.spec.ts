@@ -121,7 +121,7 @@ async function abrirPainel(page: Page) {
 async function escolherAvatar(page: Page, avatar: string) {
   const dialogo = page.locator(".hm-avdialogo");
   await expect(dialogo).toBeVisible({ timeout: 10_000 });
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${avatar}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${avatar}"]`).click();
   await expect(dialogo).toHaveCount(0, { timeout: 10_000 });
 }
 
@@ -274,7 +274,7 @@ test("Android: anfitrião sozinho — a regra dos 2 humanos à vista (mesmo em t
     // bicho já usado por um bot deixa a 2ª pessoa pendente: escolhe outro, como faria no aparelho
     await b.page.waitForTimeout(500);
     if (await b.page.locator(".sl-pendente").count()) {
-      await b.page.locator(".sl-avop:not([disabled])").first().click();
+      await b.page.locator(".sa-av:not([disabled])").first().click();
       await expect(b.page.locator(".sl-pendente")).toHaveCount(0, { timeout: 10_000 });
     }
     await b.page.getByRole("button", { name: /Estou pronto/ }).click();

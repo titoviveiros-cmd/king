@@ -27,7 +27,7 @@ test("torneio online de 16 pelo teclado: entrar, confirmar, iniciar e abrir a me
     await p.getByRole("button", { name: "Jogar com amigos" }).click();
     await p.locator(".hm-online input").first().fill(nome);
     await p.getByRole("button", { name: /🏆 Mini-torneio online/ }).click();
-    await p.locator(`.hm-avdialogo .hm-av[aria-label="${bicho}"]`).click();
+    await p.locator(`.hm-avdialogo .sa-av[aria-label="${bicho}"]`).click();
     await expect(p.getByRole("heading", { name: "Mini-torneio online" })).toBeVisible({ timeout: 20_000 });
   };
   const [a, b] = [await pessoa(), await pessoa()];

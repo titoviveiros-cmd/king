@@ -49,7 +49,7 @@ test("DUAS ABAS na Home com o MESMO crédito pendente: o painel do XP aparece em
     await inicial.getByRole("button", { name: "Jogar com amigos" }).click();
     await inicial.locator(".hm-online input").first().fill("Ana");
     await inicial.getByRole("button", { name: /Mini-torneio online/ }).click();
-    await inicial.locator('.hm-avdialogo .hm-av[aria-label="Coruja"]').click();
+    await inicial.locator('.hm-avdialogo .sa-av[aria-label="Coruja"]').click();
     await expect(inicial.getByRole("heading", { name: "Mini-torneio online" })).toBeVisible({ timeout: 20_000 });
     await inicial.getByRole("button", { name: /Criar Mini-torneio online/ }).click(); // é aqui que o app cria a sessão
     await expect(inicial.locator(".tno-codigo-num")).toHaveText(/^[0-9]{6}$/, { timeout: 20_000 });

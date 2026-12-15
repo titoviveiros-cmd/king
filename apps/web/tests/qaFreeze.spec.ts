@@ -228,7 +228,7 @@ test("no lobby, o avatar de outro humano aparece como Em uso", async ({ browser 
 
     // O SELETOR NÃO OCUPA ALTURA ENQUANTO FECHADO — foi a primeira tentativa, e ela derrubou o
     // quarto lugar para fora da tela. O caminho é o próprio círculo do assento.
-    await expect(convidado.locator(".sl-avop")).toHaveCount(0, { timeout: 20_000 });
+    await expect(convidado.locator(".sa-av")).toHaveCount(0, { timeout: 20_000 });
 
     // O GATILHO PRECISA PARECER UM GATILHO. Ele era um glifo de 9px num badge de 13px e no
     // aparelho lia-se como sujeira na borda do círculo. Agora é um botão: badge de 24px, alvo de
@@ -242,33 +242,33 @@ test("no lobby, o avatar de outro humano aparece como Em uso", async ({ browser 
     if (PASTA) await convidado.screenshot({ path: `${PASTA}/lobby-lapis-editar.png` });
 
     await convidado.locator(".sl-lugar.voce .sl-av-troca").click();
-    await expect(convidado.locator(".sl-avop")).toHaveCount(23, { timeout: 20_000 }); // onze bichos + doze personagens (14/12/2026)
+    await expect(convidado.locator(".sa-av")).toHaveCount(22, { timeout: 20_000 }); // onze bichos + onze personagens Royal, por nível (15/12/2026)
 
     // O Sapo é do Tito: para a Raiza ele é "em uso".
-    const sapo = convidado.locator('.sl-avop[aria-label*="Sapo"]');
+    const sapo = convidado.locator('.sa-av[aria-label*="Sapo"]');
     await expect(sapo, "o Sapo do outro não apareceu como em uso").toHaveClass(/emuso/, { timeout: 20_000 });
     await expect(sapo).toBeDisabled();
     await expect(sapo).toContainText("Em uso");
 
     // O Panda é dela: continua escolhível e marcado.
-    const panda = convidado.locator('.sl-avop[aria-label*="Panda"]');
+    const panda = convidado.locator('.sa-av[aria-label*="Panda"]');
     await expect(panda).toHaveClass(/on/);
     await expect(panda).toBeEnabled();
 
     if (PASTA) await convidado.screenshot({ path: `${PASTA}/lobby-avatar-em-uso.png` });
 
     // E TROCAR PARA UM LIVRE VALE, nos dois aparelhos — a sala é estado compartilhado.
-    await convidado.locator('.sl-avop[aria-label="Coruja"]').click();
+    await convidado.locator('.sa-av[aria-label="Coruja"]').click();
     // escolher fecha o seletor: ele cumpriu a função
-    await expect(convidado.locator(".sl-avop")).toHaveCount(0, { timeout: 15_000 });
+    await expect(convidado.locator(".sa-av")).toHaveCount(0, { timeout: 15_000 });
     await expect(convidado.locator(".sl-lugar.voce .sl-av"),
       "o círculo do assento não passou a mostrar a Coruja").toHaveText("🦉", { timeout: 15_000 });
 
     await anfitriao.locator(".sl-lugar.voce .sl-av-troca").click();
-    await expect(anfitriao.locator('.sl-avop[aria-label*="Coruja"]'),
+    await expect(anfitriao.locator('.sa-av[aria-label*="Coruja"]'),
       "a troca não chegou ao outro aparelho").toHaveClass(/emuso/, { timeout: 15_000 });
     // e o Panda voltou a ficar livre para os dois
-    await expect(anfitriao.locator('.sl-avop[aria-label="Panda"]')).not.toHaveClass(/emuso/);
+    await expect(anfitriao.locator('.sa-av[aria-label="Panda"]')).not.toHaveClass(/emuso/);
   } finally {
     await ctxA.close();
     await ctxB.close();

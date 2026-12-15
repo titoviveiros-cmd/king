@@ -112,7 +112,7 @@ test("ausência, volta, queda e abandono: cada um pelo nome, sem cobrir a jogada
     await expect(raiza.getByRole("button", { name: "Voltar à sala" })).toHaveCount(0);
     await raiza.locator(".hm-online input").last().fill(codigo);
     await raiza.getByRole("button", { name: "Entrar na sala" }).click();
-    if (await raiza.locator(".hm-avdialogo").count()) await raiza.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
+    if (await raiza.locator(".hm-avdialogo").count()) await raiza.locator('.hm-avdialogo .sa-av[aria-label="Panda"]').click();
     await expect(raiza.getByText("Essa sala já tem quatro jogadores.")).toBeVisible({ timeout: 15_000 });
     await expect(raiza.locator(".mesa")).toHaveCount(0);
 

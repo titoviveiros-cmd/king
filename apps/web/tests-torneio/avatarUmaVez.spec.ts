@@ -17,7 +17,7 @@ async function pessoa(browser: Browser) {
   return { ctx, page: await ctx.newPage() };
 }
 const seletor = (p: Page) => p.locator(".hm-avdialogo");
-const grade = (p: Page) => p.getByRole("radiogroup", { name: "Seu avatar no torneio" });
+const grade = (p: Page) => p.getByRole("group", { name: "Seu avatar no torneio" });
 const meuNoLobby = (p: Page) => p.locator(".tno-inscrito.tn-eu .tn-av");
 async function abrirTorneio(p: Page, avatar: string | null) {
   if (p.url() === "about:blank") await p.goto("/");
@@ -27,7 +27,7 @@ async function abrirTorneio(p: Page, avatar: string | null) {
   await p.getByRole("button", { name: /🏆 Mini-torneio online/ }).click();
   if (avatar) {
     await expect(seletor(p)).toHaveCount(1);
-    await seletor(p).locator(`.hm-av[aria-label="${avatar}"]`).click();
+    await seletor(p).locator(`.sa-av[aria-label="${avatar}"]`).click();
   }
   await expect(p.getByRole("heading", { name: "Mini-torneio online" })).toBeVisible({ timeout: 20_000 });
   await expect(seletor(p)).toHaveCount(0);
@@ -44,9 +44,9 @@ test("escolheu uma vez: voltar ao início, criar 16, trocar por vontade própria
     await expect(meuNoLobby(p)).toHaveAttribute("aria-label", "Coruja", { timeout: 20_000 });
     await expect(grade(p), "a grade repetia a pergunta já respondida").toHaveCount(0);
     if (process.env.KING_SHOTS) await p.screenshot({ path: `${process.env.KING_SHOTS}/avatar-lobby-800x360.png` });
-    // trocar continua possível antes de começar: os mesmos onze, e a grade fecha depois
+    // trocar continua possível antes de começar: os mesmos 22 (11 bichos + 11 Royal por nível), e a grade fecha depois
     await p.getByRole("button", { name: "Trocar avatar" }).click();
-    await expect(grade(p).getByRole("radio")).toHaveCount(11);
+    await expect(grade(p).getByRole("radio")).toHaveCount(22);
     await grade(p).getByRole("radio", { name: "Sapo" }).click();
     await expect(meuNoLobby(p)).toHaveAttribute("aria-label", "Sapo", { timeout: 10_000 });
     await expect(grade(p)).toHaveCount(0);
@@ -59,7 +59,7 @@ test("escolheu uma vez: voltar ao início, criar 16, trocar por vontade própria
     await p.getByRole("button", { name: /← Sair/ }).click();
     await p.getByRole("button", { name: "Jogar mini-torneio" }).click();
     await expect(seletor(p)).toHaveCount(1);
-    await seletor(p).locator('.hm-av[aria-label="Panda"]').click();
+    await seletor(p).locator('.sa-av[aria-label="Panda"]').click();
     await expect(seletor(p)).toHaveCount(0);
   } finally { await ctx.close(); }
 });

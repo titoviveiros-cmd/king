@@ -116,7 +116,7 @@ test("ABANDONAR (convidado e anfitrião): confirma, tira a volta e um bot fica c
         await campos.last().fill(codigo);
         await p.getByRole("button", { name: "Entrar na sala" }).click();
         const seletor = p.locator(".hm-avdialogo");
-        if (await seletor.count()) await p.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
+        if (await seletor.count()) await p.locator('.hm-avdialogo .sa-av[aria-label="Panda"]').click();
         await expect(p.getByText("Essa sala já tem quatro jogadores.")).toBeVisible({ timeout: 20_000 });
         await expect(p.locator(".mesa, .sl-lugares")).toHaveCount(0);
         await expect(outro.locator(".opp .robo")).toHaveCount(3);

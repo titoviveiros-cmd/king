@@ -21,7 +21,7 @@ import { exportJWK, generateKeyPair, importJWK, jwtVerify, SignJWT } from "jose"
 import { spawn, spawnSync } from "node:child_process";
 import { createServer as criarHttp } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, resolve as resolvePath } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { BASE, RAIZ, caminhoDoEstado, dormir, portasDaExecucao } from "./lib.mjs";
 
@@ -334,6 +334,12 @@ httpSupa = criarHttp(async (q, res) => {
         on conflict (player_id) do update set xp_total = excluded.xp_total`, [b.id, b.xp]);
       return json(res, 200, { ok: true });
     }
+    if (url.pathname === "/homolog/perfil" && q.method === "POST") { // PERFIL SINTÉTICO (opt-in do ranking): só neste banco descartável
+      const b = await lerCorpo(q);
+      if (!/^[0-9a-f-]{36}$/i.test(b.id ?? "")) return json(res, 400, { erro: "id" });
+      await admin.query("update public.players set display_name = $2, avatar_id = $3 where id = $1", [b.id, b.nome ?? null, b.avatar ?? null]); // os gatilhos do banco validam nome e nível do avatar
+      return json(res, 200, { ok: true });
+    }
     if (url.pathname === "/homolog/sql" && q.method === "POST") { // só leitura, como superusuário do banco descartável
       const b = await lerCorpo(q);
       if (!/^\s*select\b/i.test(b.sql ?? "")) return json(res, 400, { erro: "só select" });
@@ -350,7 +356,7 @@ httpSupa = criarHttp(async (q, res) => {
 });
 await new Promise((ok) => httpSupa.listen(portas.supabase, "127.0.0.1", ok));
 
-const webDir = argv("--web");
+const webDir = argv("--web") ? resolvePath(argv("--web")) : undefined; // normaliza barras (C:/... e C:\\... valem igual)
 if (webDir) {
   const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".mp3": "audio/mpeg", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
   httpWeb = criarHttp((q, res) => {

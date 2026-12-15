@@ -59,7 +59,7 @@ async function abrirTorneioOnline(page: Page, apelido: string, avatar: string): 
   await page.getByRole("button", { name: "Jogar com amigos" }).click();
   await page.locator(".hm-online input").first().fill(apelido);
   await page.getByRole("button", { name: /Mini-torneio online/ }).click();
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${avatar}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${avatar}"]`).click();
   await expect(page.getByRole("heading", { name: "Mini-torneio online" })).toBeVisible({ timeout: 20_000 });
 }
 
@@ -313,7 +313,7 @@ test("fora do torneio online não há 🏆: a partida solo continua como sempre"
   });
   await page.goto("/");
   await page.getByRole("button", { name: /Jogar agora/ }).click();
-  const bicho = page.locator(".hm-avdialogo .hm-av").first();
+  const bicho = page.locator(".hm-avdialogo .sa-av").first();
   if (await bicho.isVisible().catch(() => false)) await bicho.click();
   await expect(page.locator(".mesa")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".topbtn")).toBeVisible();

@@ -57,7 +57,7 @@ async function foto(page: Page, nome: string): Promise<void> {
 async function ateAPartida(page: Page, semente: number, formato: RegExp): Promise<void> {
   await page.goto(`/?seed=${semente}&mao=${MAO_DO_E2E}`);
   await tocar(page, "Jogar mini-torneio");
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
   await tocar(page, formato);
   await tocar(page, "Sortear as mesas");
   await tocar(page, "Jogar as outras mesas");
@@ -349,7 +349,7 @@ test("partida tradicional (Jogar agora): sem 🏆", async ({ page }, info) => {
   test.skip(info.project.name !== "667x375", "um projeto basta");
   await page.goto("/");
   await page.getByRole("button", { name: /Jogar agora/ }).click();
-  const bicho = page.locator(".hm-avdialogo .hm-av").first();
+  const bicho = page.locator(".hm-avdialogo .sa-av").first();
   if (await bicho.isVisible().catch(() => false)) await bicho.click();
   await expect(page.locator(".mesa")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".topbtn")).toBeVisible();

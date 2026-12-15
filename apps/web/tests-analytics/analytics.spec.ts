@@ -450,7 +450,7 @@ async function guardadoPeloAnalytics(page: Page): Promise<Array<[string, unknown
 const entrarComAvatar = async (page: Page, apelido: string) => {
   await page.locator(".hm-online input").first().fill(apelido);
   await page.getByRole("button", { name: "Entrar na sala" }).click();
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
+  await page.locator('.hm-avdialogo .sa-av[aria-label="Panda"]').click();
 };
 
 test("convite por link: o convidado abre o link, NADA entra sozinho, e o código não vai para o PostHog", async ({ browser }) => {
@@ -576,7 +576,7 @@ test("convite por link: link malformado, sala que enche no caminho e sala encerr
   await expect(a.getByRole("button", { name: "Jogar com amigos" })).toBeVisible({ timeout: 15_000 });
   await a.waitForTimeout(1000);
   await b.getByRole("button", { name: "Entrar na sala" }).click();
-  await b.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
+  await b.locator('.hm-avdialogo .sa-av[aria-label="Panda"]').click();
   await expect(b.locator(".hm-aviso-convite")).toHaveText("Sala não encontrada. Confira o código.", { timeout: 20_000 });
   await expect(b.locator(".hm-online input").first()).toHaveValue("Raiza");
   await ctxA.close();
@@ -616,14 +616,14 @@ test("regra dos 2 humanos: 1 humano + 3 bots não se monta, 2 + 2 começa, a 5ª
   await expect(b.locator(".hm-online input").last()).toHaveValue(codigo);
   await b.locator(".hm-online input").first().fill("Raiza");
   await b.getByRole("button", { name: "Entrar na sala" }).click();
-  await b.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
+  await b.locator('.hm-avdialogo .sa-av[aria-label="Panda"]').click();
   await expect(b.locator(".sl-lugares")).toBeVisible({ timeout: 20_000 });
   await expect(a.locator(".sl-lugar:not(.vago)"), "4 assentos ocupados: 2 humanos + 2 bots").toHaveCount(4, { timeout: 20_000 });
   await expect(a.locator(".sl-regra")).toHaveCount(0, { timeout: 15_000 });
   // bicho já usado por um bot deixa a pessoa pendente: escolhe outro, como faria no aparelho
   await b.waitForTimeout(500);
   if (await b.locator(".sl-pendente").count()) {
-    await b.locator(".sl-avop:not([disabled])").first().click();
+    await b.locator(".sa-av:not([disabled])").first().click();
     await expect(b.locator(".sl-pendente")).toHaveCount(0, { timeout: 10_000 });
   }
 
@@ -633,7 +633,7 @@ test("regra dos 2 humanos: 1 humano + 3 bots não se monta, 2 + 2 começa, a 5ª
   await c.locator(".hm-online input").first().fill("Bia");
   await c.locator(".hm-online input").last().fill(codigo);
   await c.getByRole("button", { name: "Entrar na sala" }).click();
-  await c.locator('.hm-avdialogo .hm-av[aria-label="Coruja"]').click();
+  await c.locator('.hm-avdialogo .sa-av[aria-label="Coruja"]').click();
   await expect(c.locator(".hm-aviso-convite")).toHaveText("Essa sala já tem quatro jogadores.", { timeout: 20_000 });
   await expect(c.locator(".hm-online input").first()).toHaveValue("Bia");
   await expect(c.getByRole("button", { name: "Entrar na sala" })).toBeEnabled();

@@ -39,7 +39,7 @@ async function abrirEntrada(page: Page) {
   await page.getByRole("button", { name: "Jogar com amigos" }).click();
   await page.locator(".hm-online input").first().fill("Ana");
   await page.getByRole("button", { name: /Mini-torneio online/ }).click();
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Coruja"]').click();
+  await page.locator('.hm-avdialogo .sa-av[aria-label="Coruja"]').click();
   await expect(page.getByRole("heading", { name: "Mini-torneio online" })).toBeVisible({ timeout: 20_000 });
 }
 

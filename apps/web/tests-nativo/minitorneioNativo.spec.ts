@@ -89,7 +89,7 @@ test("Android: mini-torneio de 16 até o título, por toque, sem nenhuma requisi
 
     gravando.v = true;
     await tocar(page, "Jogar mini-torneio");
-    await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).tap();
+    await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).tap();
     await tocar(page, /Mini-torneio: 16 participantes/);
     await tocar(page, "Sortear as mesas");
     await tocar(page, "Jogar as outras mesas");

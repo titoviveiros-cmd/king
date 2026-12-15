@@ -52,7 +52,7 @@ export async function iniciarPartidaLocal(page: Page, avatar = "Sapo"): Promise<
   if (await trocar.count()) await trocar.click();
   const seletor = page.locator(".hm-avdialogo");
   if (await seletor.count()) {
-    await page.locator(`.hm-avdialogo .hm-av[aria-label="${avatar}"]`).click();
+    await page.locator(`.hm-avdialogo .sa-av[aria-label="${avatar}"]`).click();
     await expect(seletor).toHaveCount(0, { timeout: 10_000 });
   }
 }

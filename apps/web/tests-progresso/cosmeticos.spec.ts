@@ -33,8 +33,14 @@ const NIVEIS: Record<string, number> = {
 const AVATARES: Record<string, [string, number]> = {
   "avatar-raposa": ["Raposa", 3], "avatar-macaco": ["Macaco", 6], "avatar-tucano": ["Tucano", 9], "avatar-unicornio": ["Unicórnio", 12],
   "avatar-leao-imperial": ["Leão Imperial", 20], "avatar-fenix": ["Fênix Dourada", 23], "avatar-dragao": ["Dragão Real", 26],
+  // A coleção Royal (migração 20261214200000, 15/12/2026): onze personagens, todos por nível
+  "avatar-escudeira": ["Escudeira", 2], "avatar-aprendiz": ["Aprendiz", 4], "avatar-princesa": ["Princesa", 5], "avatar-bobo": ["Bobo da Corte", 7],
+  "avatar-principe": ["Príncipe", 8], "avatar-duquesa": ["Duquesa", 10], "avatar-valete": ["Valete de Espadas", 11], "avatar-mestre": ["Mestre do Baralho", 14],
+  "avatar-rainha": ["Rainha de Copas", 18], "avatar-rei": ["Rei de Ouros", 21], "avatar-imperador": ["Imperador Royal", 25],
 };
-const TOTAL = 25; // os itens de nível: 18 de antes e os 7 avatares
+const TOTAL = 36; // os itens de nível: 18 de antes, os 7 avatares de bicho e os 11 da coleção Royal
+/** Desde 15/12/2026 os avatares aparecem na vitrine pelo SELETOR (duas coleções), não como cartões `.it-item`. */
+const avatar = (page: Page, id: string) => vitrine(page).locator(`.sa-av[data-avatar="${id.replace(/^avatar-/, "")}"]`);
 const ORDEM_DAS_REACOES = ["fogo", "coroa", "caveira", "aplauso"];
 const BARALHOS = ["imperial", "safira", "ouro-negro", "rubi", "marfim"] as const;
 
@@ -108,7 +114,7 @@ async function jogarContraOsBots(page: Page) {
   if (await trocar.count()) await trocar.click();
   const seletor = page.locator(".hm-avdialogo");
   if (await seletor.count()) {
-    await seletor.locator(".hm-av").first().click();
+    await seletor.locator(".sa-av").first().click();
     await expect(seletor).toHaveCount(0, { timeout: 10_000 });
   }
 }
@@ -146,7 +152,7 @@ async function maoParada(page: Page): Promise<void> {
   }, undefined, { timeout: 10_000 });
 }
 
-test("nível 1: a vitrine mostra os 25 desbloqueios BLOQUEADOS (18 + 7 avatares), com o nível de cada um; as livres sem botão", async ({ page }) => {
+test("nível 1: a vitrine mostra os 36 desbloqueios BLOQUEADOS (18 + 18 avatares, estes no seletor), com o nível de cada um; as livres sem botão", async ({ page }) => {
   const banco = novoBanco(1);
   await abrirHome(page, banco);
   await expect(itensBtn(page)).toHaveText(`👑 0/${TOTAL}`);
@@ -158,29 +164,32 @@ test("nível 1: a vitrine mostra os 25 desbloqueios BLOQUEADOS (18 + 7 avatares)
     await expect(item(page, id).locator(".it-botao")).toHaveCount(0);
   }
   for (const [id, [, n]] of Object.entries(AVATARES)) {
-    await expect(item(page, id).locator(".it-estado")).toHaveText(`🔒 Nível ${n}`);
-    await expect(item(page, id).locator(".it-botao")).toHaveCount(0);
+    await expect(avatar(page, id), id).toHaveClass(/bloqueado/);
+    await expect(avatar(page, id), id).toHaveAttribute("aria-disabled", "true"); // bloqueado só consulta, nunca se escolhe
+    await expect(avatar(page, id).locator(".sa-selo"), id).toHaveText(`🔒 Nível ${n}`);
   }
+  for (const id of ["leao", "coruja", "panda", "sapo"]) await expect(vitrine(page).locator(`.sa-av[data-avatar="${id}"]`), id).not.toHaveClass(/bloqueado/);
   for (const id of ["reacao-risada", "reacao-choro"]) {
     await expect(item(page, id).locator(".it-estado")).toHaveText("Livre");
     await expect(item(page, id).locator(".it-botao")).toHaveCount(0);
   }
-  await expect(vitrine(page)).toContainText("partidas contra os bots não contam");
+  await expect(vitrine(page)).toContainText("O XP da conta vem das partidas online com outras pessoas e das partidas contra os bots jogadas em “Valendo XP na conta”");
   expect(banco.chamadas.filter((c) => c.startsWith("POST"))).toEqual([]);
 });
 
-test("subiu para o nível 4: NOVO ITEM DESBLOQUEADO! com os quatro da curva (a Raposa entre eles) aparece UMA vez — recarregar não repete", async ({ page }) => {
+test("subiu para o nível 4: NOVO ITEM DESBLOQUEADO! com os quatro da curva (a Raposa e a Escudeira entre eles) aparece UMA vez — recarregar não repete", async ({ page }) => {
   const banco = novoBanco(4);
   await abrirHome(page, banco);
   await expect(celebracao(page)).toBeVisible();
   await expect(celebracao(page).locator(".ni-titulo")).toHaveText("NOVO ITEM DESBLOQUEADO!");
-  await expect(celebracao(page).locator(".ni-itens li > span:last-child")).toHaveText(["Moldura Real", "Vinho Imperial", "Raposa", "Baralho Imperial"]);
+  await expect(celebracao(page).locator(".ni-itens li > span:last-child")).toHaveText(["Vinho Imperial", "Raposa", "Baralho Imperial", "Aprendiz"]); // os quatro mais novos dos seis (Moldura Real e Escudeira ficam em "e mais 2")
+  await expect(celebracao(page).locator(".ni-mais")).toHaveText("e mais 2 itens");
   await page.mouse.click(5, 5);
   await expect(celebracao(page)).toHaveCount(0, { timeout: 2_000 });
   await expect(page.getByRole("button", { name: /jogar agora/i })).toBeEnabled();
   await page.reload();
   await expect(page.locator(".hm-progresso")).toBeVisible();
-  await expect(itensBtn(page)).toHaveText(`👑 4/${TOTAL}`);
+  await expect(itensBtn(page)).toHaveText(`👑 6/${TOTAL}`); // Moldura Real, Escudeira, Vinho, Raposa, Baralho Imperial, Aprendiz
   await page.waitForTimeout(800);
   await expect(celebracao(page)).toHaveCount(0);
 });
@@ -188,7 +197,7 @@ test("subiu para o nível 4: NOVO ITEM DESBLOQUEADO! com os quatro da curva (a R
 test("subiu do 1 ao 18 de uma vez: a celebração mostra os QUATRO mais novos e 'e mais 18 itens', inteira na tela", async ({ page }, ti) => {
   await abrirHome(page, novoBanco(18));
   await expect(celebracao(page)).toBeVisible();
-  await expect(celebracao(page).locator(".ni-itens li > span:last-child")).toHaveText(["Moldura Diamante do Rei", "Moldura Esmeralda Suprema", "Baralho Imperial Rubi", "Baralho Marfim Real"]);
+  await expect(celebracao(page).locator(".ni-itens li > span:last-child")).toHaveText(["Moldura Esmeralda Suprema", "Baralho Imperial Rubi", "Baralho Marfim Real", "Rainha de Copas"]); // a Rainha de Copas (18) entra na curva: os quatro mais novos
   await expect(celebracao(page).locator(".ni-mais")).toHaveText(`e mais ${celebradosAte(18).length - 4} itens`);
   const vp = page.viewportSize()!;
   const c = (await celebracao(page).locator(".ni-cartao").boundingBox())!;
@@ -322,11 +331,12 @@ test("SEM SESSÃO e SEM PROGRESSO a vitrine abre com o catálogo inteiro, o moti
   await page.goto("/");
   await page.getByRole("button", { name: /Itens e níveis/ }).click();
   await expect(vitrine(page).locator(".it-explica")).toContainText("primeira partida online");
-  await expect(vitrine(page).locator(".it-item")).toHaveCount(Object.keys(NIVEIS).length + 2 + Object.keys(AVATARES).length); // + as reações livres e os avatares
+  await expect(vitrine(page).locator(".it-item")).toHaveCount(Object.keys(NIVEIS).length + 2); // + as reações livres (os avatares são do seletor)
+  await expect(vitrine(page).locator(".sa-av")).toHaveCount(22);
   for (const [id, nivel] of Object.entries(NIVEIS)) {
     await expect(item(page, id).locator(".it-estado"), id).toHaveText(nivel > 1 ? `🔒 Nível ${nivel}` : "Livre");
   }
-  for (const [id, [, nivel]] of Object.entries(AVATARES)) await expect(item(page, id).locator(".it-estado"), id).toHaveText(`🔒 Nível ${nivel}`);
+  for (const [id, [, nivel]] of Object.entries(AVATARES)) await expect(avatar(page, id).locator(".sa-selo"), id).toHaveText(`🔒 Nível ${nivel}`);
   await expect(vitrine(page).locator(".it-resumo, .it-botao")).toHaveCount(0);
   expect(banco.chamadas).toEqual([]);
   if (process.env.KING_SHOTS) await page.screenshot({ path: `${process.env.KING_SHOTS}/vitrine-sem-sessao-${ti.project.name}.png` });
@@ -338,7 +348,8 @@ test("SEM SESSÃO e SEM PROGRESSO a vitrine abre com o catálogo inteiro, o moti
   await p.goto("/");
   await p.getByRole("button", { name: /Itens e níveis/ }).click();
   await expect(vitrine(p).locator(".it-explica")).toContainText("Não foi possível ler seu nível");
-  await expect(vitrine(p).locator(".it-cadeado")).toHaveCount(TOTAL);
+  await expect(vitrine(p).locator(".it-cadeado")).toHaveCount(Object.keys(NIVEIS).filter((id) => NIVEIS[id] > 1).length);
+  await expect(vitrine(p).locator(".sa-av.bloqueado")).toHaveCount(18);
   await expect(vitrine(p).locator(".it-resumo")).toHaveCount(0);
 });
 
@@ -404,14 +415,14 @@ test("com MOVIMENTO REDUZIDO, a celebração diz tudo sem animar — e a moldura
 
 // ═══════════════════ AS MESAS e a vitrine por categoria ═══════════════════
 
-test("nível 3: a Vinho Imperial e a Raposa são desbloqueadas, celebradas UMA vez, e o contador da Home diz 3/25", async ({ page }) => {
+test("nível 3: a Vinho Imperial e a Raposa são desbloqueadas, celebradas UMA vez, e o contador da Home diz 4/36", async ({ page }) => {
   const banco = novoBanco(3);
-  await abrirHome(page, banco, { celebrados: ["moldura-real"] });
+  await abrirHome(page, banco, { celebrados: ["moldura-real", "avatar-escudeira"] });
   await expect(celebracao(page)).toBeVisible();
   await expect(celebracao(page).locator(".ni-itens li > span:last-child")).toHaveText(["Vinho Imperial", "Raposa"]);
   await page.mouse.click(5, 5);
   await expect(celebracao(page)).toHaveCount(0, { timeout: 2_000 });
-  await expect(itensBtn(page)).toHaveText(`👑 3/${TOTAL}`);
+  await expect(itensBtn(page)).toHaveText(`👑 4/${TOTAL}`); // Moldura Real, Escudeira, Vinho e Raposa
 });
 
 test("MESA equipável: a Azul Royal e a Preta Premium vão ao BANCO e valem na partida contra os bots; voltar à Noite Imperial também", async ({ page }, ti) => {
@@ -454,16 +465,19 @@ test("a vitrine é organizada por CATEGORIA, aponta o PRÓXIMO desbloqueio e cab
   await itensBtn(page).click();
   await expect(vitrine(page).locator(".it-cat-titulo")).toHaveText(["Avatares", "Molduras", "Baralhos", "Mesas", "Reações"]);
   await expect(vitrine(page).locator(".it-proximo")).toHaveText("Próxima recompensa: Moldura Rubi Real no nível 7");
-  await expect(vitrine(page).locator(".it-contagem")).toHaveText(`✓ 7 desbloqueados · 🔒 ${TOTAL - 7} bloqueados`); // 5 itens e Raposa e Macaco
-  await expect(vitrine(page).locator(".pg-nivel b")).toHaveText("6");
-  await expect(vitrine(page).locator(".it-total")).toHaveText(`${progressoNo(6).xp_total} XP total`);
-  await expect(vitrine(page).locator(".it-falta")).toHaveText("Faltam 350 XP para o nível 7");
-  await expect(vitrine(page).locator(".it-cadeado")).toHaveCount(TOTAL - 7);
+  await expect(vitrine(page).locator(".it-contagem")).toHaveText(`✓ 10 desbloqueados · 🔒 ${TOTAL - 10} bloqueados`); // 5 itens, Raposa e Macaco, Escudeira, Aprendiz e Princesa
+  // o bloco da CONTA (o "Neste aparelho" tem os mesmos seletores, por isso o escopo `.it-nivel`)
+  await expect(vitrine(page).locator(".it-nivel .pg-nivel b")).toHaveText("6");
+  await expect(vitrine(page).locator(".it-nivel .it-total")).toHaveText(`${progressoNo(6).xp_total} XP total`);
+  await expect(vitrine(page).locator(".it-nivel .it-falta")).toHaveText("Faltam 350 XP para o nível 7");
+  // cadeado nos cartões (os avatares bloqueados têm o seletor, com seu próprio selo)
+  await expect(vitrine(page).locator(".it-cadeado")).toHaveCount(Object.values(NIVEIS).filter((n) => n > 6).length);
+  await expect(vitrine(page).locator(".sa-av.bloqueado")).toHaveCount(Object.values(AVATARES).filter(([, n]) => n > 6).length);
   // Pelo menos DOIS itens inteiros à vista, até no celular deitado mais baixo; e nada do resumo por cima da lista
   const lista = (await vitrine(page).locator(".it-lista").boundingBox())!;
-  const inteiros = (await vitrine(page).locator(".it-item").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON())))
+  const inteiros = (await vitrine(page).locator(".it-item, .sa-av").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON())))
     .filter((r) => r.top >= lista.y - 0.5 && r.bottom <= lista.y + lista.height + 0.5);
-  expect(inteiros.length, "itens inteiros à vista").toBeGreaterThanOrEqual(2);
+  expect(inteiros.length, "itens (cartões ou avatares do seletor) inteiros à vista").toBeGreaterThanOrEqual(2);
   for (const sel of [".it-resumo", ".it-fechar", "#it-titulo", ".it-origem"]) {
     const r = (await vitrine(page).locator(sel).boundingBox())!;
     const cruza = r.x < lista.x + lista.width - 1 && lista.x < r.x + r.width - 1 && r.y < lista.y + lista.height - 1 && lista.y < r.y + r.height - 1;

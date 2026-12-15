@@ -108,7 +108,7 @@ test("entrada e lobby do mini-torneio online: a regra grande; com 1 humano, 'Ini
   await page.getByRole("button", { name: "Jogar com amigos" }).click();
   await page.locator(".hm-online input").first().fill("Ana");
   await page.getByRole("button", { name: /🏆 Mini-torneio online/ }).click();
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Coruja"]').click();
+  await page.locator('.hm-avdialogo .sa-av[aria-label="Coruja"]').click();
   await expect(page.getByRole("heading", { name: "Mini-torneio online" })).toBeVisible({ timeout: 20_000 });
   const entrada = await medirRegra(page, ".regra-humanos", ".tn-formato, .tno-entrar, .tn-sub, .tn-h1");
   expect(entrada).toMatchObject({ texto: "Mínimo de 2 jogadores humanos", dentro: true, colisoes: [], lateral: false });
@@ -158,7 +158,7 @@ test("as duas sessões convivem: 'Continuar mini-torneio' é do individual, 'Vol
   await expect(page.getByRole("button", { name: "Voltar à sala" })).toHaveCount(0);
   await page.locator(".hm-online input").first().fill("Ana");
   await page.getByRole("button", { name: /🏆 Mini-torneio online/ }).click();
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Coruja"]').click();
+  await page.locator('.hm-avdialogo .sa-av[aria-label="Coruja"]').click();
   await expect(page.getByRole("button", { name: /Voltar ao torneio 123456/ })).toBeVisible({ timeout: 20_000 });
   expect(JSON.parse((await page.evaluate(() => localStorage.getItem("king:torneio")))!)).toMatchObject({ v: 3, semente: 5 });
   // entrar num código inexistente NÃO apaga o save do individual

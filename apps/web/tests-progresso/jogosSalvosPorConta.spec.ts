@@ -96,7 +96,7 @@ test("recuperar: só a modalidade escolhida, só para uma conta; a outra conta n
 test("jogar com conta não toca no jogo sem conta, e ele não é oferecido enquanto a vaga estiver ocupada", async ({ page }) => {
   await comConta(page, A);
   await botao(page, /Jogar agora/).click(); // o salvo não é desta conta: nada a substituir
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Sapo"]').click();
+  await page.locator('.hm-avdialogo .sa-av[aria-label="Sapo"]').click();
   await expect(page.locator(".mesa .hud")).toBeVisible({ timeout: 20_000 });
   await page.locator(".topbtn").getByRole("button", { name: "Sair" }).click();
   await botao(page, "Pausar e continuar depois").click();
