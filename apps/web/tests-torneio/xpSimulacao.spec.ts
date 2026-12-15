@@ -24,6 +24,9 @@ async function abrir(page: Page) {
   });
   await page.goto("/?demo-xp");
   await expect(page.getByRole("note")).toContainText("SIMULAÇÃO — dados fictícios");
+  // Desde 07/12/2026 (regra 3, commits 914d720/2036393, em produção na 0.2.7) a simulação abre na SEQUÊNCIA DE RECOMPENSA nova;
+  // a celebração de 28/11 que estes testes cobrem (contagem, painel de subida) ficou atrás de "Ver experiência anterior".
+  await page.getByRole("button", { name: /Ver experiência anterior/ }).click();
 }
 
 test("o ganho animado: contagem até o valor, nível, barra e quanto falta — sem rolar de lado", async ({ page }, info) => {

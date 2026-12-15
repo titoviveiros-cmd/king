@@ -340,6 +340,12 @@ test("partida SOLO INTEIRA (10 mãos): entra no Top 3, celebra UMA vez depois da
   await cel.click();
   await expect(cel).toHaveCount(0, { timeout: 2_000 });
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("king:recordes:celebrados") ?? "[]").length)).toBe(1);
+  // A SEQUÊNCIA DE RECOMPENSA DO XP (regra 3, 08/12/2026; 0.2.7) cobre o Placar Final depois da celebração do recorde,
+  // como um diálogo modal: o teste a deixa terminar e a FECHA antes de ir à Home (o botão Home fica por baixo dela).
+  const recompensa = page.locator(".rc-scrim");
+  await expect(recompensa).toHaveClass(/acabou/, { timeout: 30_000 });
+  await recompensa.locator(".rc-fechar").click();
+  await expect(recompensa).toHaveCount(0);
   // voltar à Home e abrir os recordes: o mesmo número, uma linha só
   await page.getByRole("button", { name: /^home$/i }).click();
   await page.locator(".recordesbtn").click();
