@@ -9,9 +9,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { sfxTap } from "../../audio/sounds.js";
-import { AVATARES, GRUPOS_DE_AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
-import { PreviaDoAvatar, RostoDoAvatar, SeloDeBloqueio, usePreviaDoAvatar } from "../../ui/RostoDoAvatar.js";
-import { nivelLembrado } from "../../auth/cosmeticos.js";
+import { AVATARES, desenhoDoAvatar, type Avatar } from "../../ui/avatares.js";
+import { RostoDoAvatar } from "../../ui/RostoDoAvatar.js";
+import { SeletorDeAvatares } from "../../ui/SeletorDeAvatares.js";
 import { CopiarCodigo } from "../../ui/CopiarCodigo.js";
 import { EscolhaDaMesa, nomeDaToalha } from "../../ui/EscolhaDaMesa.js";
 import { ORIGEM_DO_CONVITE } from "../../net/convite.js";
@@ -406,7 +406,6 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
   const [aviso, setAviso] = useState<string | null>(null);
   // O avatar já foi escolhido na entrada: a grade só abre se a pessoa quiser trocar.
   const [trocando, setTrocando] = useState(false);
-  const previaDoAvatar = usePreviaDoAvatar();
   const [escolhendoToalha, setEscolhendoToalha] = useState(false);
   // Sem o campo, o servidor é anterior e não oferece a escolha.
   const comToalha = e.toalha !== "";
@@ -466,29 +465,13 @@ function TelaLobby({ t, e, eu }: { t: TorneioOnline; e: EstadoDoTorneio; eu: num
         </div>
       ) : (
       <>
-      {GRUPOS_DE_AVATARES.map((g) => (
-      <div key={g.id} className={g.id === "bichos" ? "tno-bichos" : "tno-bichos tno-personagens"} role="radiogroup"
-        aria-label={g.id === "bichos" ? "Seu avatar no torneio" : "Personagens da coleção Royal"}>
-        {g.ids.map((id) => {
-          const d = desenhoDoAvatar(id);
-          const marcado = eu_?.avatar === id;
-          // o da inscrição nunca aparece bloqueado: o torneio em que ele foi escolhido continua com ele
-          const bloqueado = !marcado && !avatarLiberado(id, nivelLembrado());
-          return (
-            <button key={id} type="button" role="radio" aria-checked={marcado} aria-disabled={bloqueado || undefined}
-              aria-label={bloqueado ? `${d.rotulo} — bloqueado, nível ${NIVEL_DO_AVATAR[id]}` : d.rotulo}
-              className={`hm-av ${marcado ? "tno-av-marcado" : ""}${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}${d.retrato ? " av-humano" : ""}`}
-              onClick={toque(() => { if (bloqueado) { previaDoAvatar.abrir(id); return; } t.escolherAvatar(id); setTrocando(false); })}>
-              <RostoDoAvatar d={d} />
-              {bloqueado && <SeloDeBloqueio id={id} />}
-            </button>
-          );
-        })}
+      {/* as duas coleções (Animais e Royal); o da inscrição nunca aparece bloqueado; bloqueado só consulta */}
+      <div className="tno-seletor">
+        <SeletorDeAvatares rotulo="Seu avatar no torneio" atual={eu_?.avatar ?? null}
+          onEscolher={(id) => { sfxTap(); t.escolherAvatar(id); setTrocando(false); }} />
       </div>
-      ))}
       </>
       )}
-      {trocando && previaDoAvatar.previa && <PreviaDoAvatar id={previaDoAvatar.previa} onFechar={previaDoAvatar.fechar} />}
       <div className="tn-acoes">
         <button data-enter={eu_?.confirmado ? undefined : ""} className={`btn ${eu_?.confirmado ? "violet" : "gold"}`} onClick={toque(() => t.confirmar(!eu_?.confirmado))}>
           {eu_?.confirmado ? "Cancelar confirmação" : "✓ Confirmar participação"}

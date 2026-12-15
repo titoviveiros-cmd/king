@@ -78,18 +78,21 @@ function contaComPainelEVitrine() {
   mundo.creditar({ conta: A, torneio: T, xp: 380 });
   torneiosPendentes.lembrar(T);
 }
-// Desde 01/12/2026 a Raposa também libera no nível 3: são QUATRO itens novos no nível 4.
-const TRES: ItemId[] = ["avatar-raposa", "baralho-imperial", "mesa-vinho", "moldura-real"];
-const DO_PAINEL: ItemId[] = ["avatar-raposa", "baralho-imperial", "mesa-vinho"];
+// Desde 01/12/2026 a Raposa também libera no nível 3; desde 15/12/2026 (progressão Royal) a Escudeira no 2 e o Aprendiz
+// no 4: são SEIS itens novos no nível 4 — a vitrine fica com os do nível 2 (Moldura Real e Escudeira) e o painel da subida
+// 2 → 4 com os outros quatro. O que se protege (nenhum item repetido, marcação só quando a tela abre) é o mesmo.
+const TRES: ItemId[] = ["avatar-aprendiz", "avatar-escudeira", "avatar-raposa", "baralho-imperial", "mesa-vinho", "moldura-real"];
+const DO_PAINEL: ItemId[] = ["avatar-aprendiz", "avatar-raposa", "baralho-imperial", "mesa-vinho"];
+const DA_VITRINE: ItemId[] = ["moldura-real", "avatar-escudeira"];
 
 describe("4. A VITRINE DE ITENS JUNTO COM O PAINEL DO NÍVEL", () => {
-  it("a base do cenário: 4 itens novos no nível 4; o painel mostra 3 deles e a vitrine, só o outro", async () => {
+  it("a base do cenário: 6 itens novos no nível 4; o painel mostra 4 deles e a vitrine, os 2 do nível 2", async () => {
     contaComPainelEVitrine();
     expect(naoVistos()).toEqual(TRES);
     const h = await abrirHome();
-    expect(ids(h.atual.vitrinePainel.itensDaVitrine)).toEqual(["moldura-real"]);
+    expect(ids(h.atual.vitrinePainel.itensDaVitrine)).toEqual(DA_VITRINE);
     expect(h.atual.vitrinePainel.painel).toBeNull();     // um por vez: a vitrine vai antes
-    expect(h.atual.cosmeticos.celebrar).toHaveLength(4);  // o hook de itens enxerga os três
+    expect(h.atual.cosmeticos.celebrar).toHaveLength(6);  // o hook de itens enxerga os três
   });
 
   it("NUNCA repetem o mesmo item: o que o painel mostra não aparece na vitrine, nem depois", async () => {
@@ -139,12 +142,12 @@ describe("4. A VITRINE DE ITENS JUNTO COM O PAINEL DO NÍVEL", () => {
     );
     montados.push(h as never);
     await passar(10);
-    expect(h.atual.cosmeticos.celebrar).toHaveLength(4);                // os itens já estão lidos…
+    expect(h.atual.cosmeticos.celebrar).toHaveLength(6);                // os itens já estão lidos…
     expect(h.atual.vitrinePainel.itensDaVitrine).toEqual([]);          // …mas a vitrine espera a busca
     expect(naoVistos()).toEqual(TRES);                                  // e nada foi marcado
     soltar();
     await passar(10);
-    expect(ids(h.atual.vitrinePainel.itensDaVitrine)).toEqual(["moldura-real"]);
+    expect(ids(h.atual.vitrinePainel.itensDaVitrine)).toEqual(DA_VITRINE);
     expect(h.atual.vitrinePainel.painel).toBeNull();
   });
 

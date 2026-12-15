@@ -22,8 +22,9 @@ import { analytics } from "../analytics/analytics.js";
 import { enviarConvite, linkDoConvite } from "../net/convite.js";
 import type { AssentoLido, EstadoDaSalaLido } from "../net/clienteKing.js";
 import type { EstadoDaConexao } from "../game/useKingOnline.js";
-import { GRUPOS_DE_AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar } from "./avatares.js";
-import { PreviaDoAvatar, RostoDoAvatar, SeloDeBloqueio, usePreviaDoAvatar } from "./RostoDoAvatar.js";
+import { desenhoDoAvatar } from "./avatares.js";
+import { RostoDoAvatar } from "./RostoDoAvatar.js";
+import { SeletorDeAvatares } from "./SeletorDeAvatares.js";
 import { nivelLembrado } from "../auth/cosmeticos.js";
 import { classeDaMoldura } from "./Insignia.js";
 import { CopiarCodigo } from "./CopiarCodigo.js";
@@ -295,7 +296,7 @@ export function Sala({
 }
 
 /**
- * OS OITO BICHOS, com o que já está em uso apagado.
+ * OS 22 AVATARES (Animais e Royal), com o que já está em uso apagado.
  *
  * Componente próprio porque ele é o objeto do contrato desta rodada — "avatar ocupado continua
  * visível, indisponível e não clicável" — e um contrato que só existe atrás de um clique não pode
@@ -314,41 +315,11 @@ export function SeletorDeAvatar({ atual, emUso, travado, onEscolher, nivel = niv
   travado?: boolean;
   onEscolher: (avatar: string) => void;
 }) {
-  const previa = usePreviaDoAvatar();
+  // as duas coleções (Animais e Royal), com o que já está em uso apagado; bloqueado só consulta
   return (
-    <div className="sl-avpainel" role="dialog" aria-label="Escolha o seu avatar">
+    <div className="sl-avpainel sa-dialogo" role="dialog" aria-label="Escolha o seu avatar">
       <span className="sl-mesa-lb">Seu avatar</span>
-      {GRUPOS_DE_AVATARES.map((g) => (
-      <div key={g.id} className={g.id === "bichos" ? "sl-avops" : "sl-avops sl-personagens"} role="radiogroup"
-        aria-label={g.id === "bichos" ? "Escolha o seu avatar" : "Personagens da coleção Royal"}>
-        {g.ids.map((id) => {
-          const d = desenhoDoAvatar(id);
-          const ocupado = emUso.has(id);
-          const meuAtual = atual === id;
-          // O DE AGORA nunca aparece bloqueado: a partida em que ele foi escolhido continua com ele.
-          const bloqueado = !meuAtual && !avatarLiberado(id, nivel);
-          return (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={meuAtual}
-              aria-disabled={bloqueado || undefined}
-              aria-label={bloqueado ? `${d.rotulo} — bloqueado, nível ${NIVEL_DO_AVATAR[id]}` : ocupado ? `${d.rotulo} — em uso` : d.rotulo}
-              className={`sl-avop${meuAtual ? " on" : ""}${ocupado ? " emuso" : ""}${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}${d.retrato ? " av-humano" : ""}`}
-              disabled={ocupado || !!travado}
-              title={bloqueado ? `${d.rotulo} — libera no nível ${NIVEL_DO_AVATAR[id]}` : ocupado ? `${d.rotulo} — em uso` : `${d.rotulo} — ${d.persona}`}
-              onClick={() => (bloqueado ? previa.abrir(id) : onEscolher(id))}
-            >
-              <i aria-hidden><RostoDoAvatar d={d} /></i>
-              {ocupado && <b>Em uso</b>}
-              {bloqueado && !ocupado && <SeloDeBloqueio id={id} />}
-            </button>
-          );
-        })}
-      </div>
-      ))}
-      {previa.previa && <PreviaDoAvatar id={previa.previa} onFechar={previa.fechar} />}
+      <SeletorDeAvatares nivel={nivel} atual={atual ?? null} emUso={emUso} travado={travado} onEscolher={onEscolher} />
     </div>
   );
 }

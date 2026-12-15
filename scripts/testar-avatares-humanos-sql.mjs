@@ -5,11 +5,13 @@
 // depende (avatares, rankings, perfil do ranking) e, por cima, a dos personagens — aplicadas pelo papel NÃO
 // superusuário `supa_postgres`, como o `postgres` do SQL Editor do Supabase. Contas e nomes SINTÉTICOS.
 //
-// O que se prova: os doze personagens valem nível 1 e os onze bichos continuam com os MESMOS níveis; a porta do
-// servidor (`avatares_do_jogador`) NÃO muda (só bichos, mesma ordem); o perfil do ranking aceita um personagem numa
-// conta de nível 1 e continua recusando (NULL) o bicho acima do nível e o id desconhecido; o ranking mostra o
-// personagem só de quem optou; ninguém de fora executa o catálogo interno; nada mexe em XP; o rollback devolve o
-// corpo antigo sem apagar escolhas.
+// O que se prova (progressão Royal, 15/12/2026): os onze personagens valem o nível da tabela do titular (nenhum é
+// livre; 'vovo' e 'conselheira' fora do catálogo) e os onze bichos continuam com os MESMOS níveis; a porta ANTIGA do
+// servidor (`avatares_do_jogador`, lida pelo 681bec6) NÃO muda; a porta NOVA (`avatares_da_conta`) devolve bichos e
+// personagens pelo nível, só para o king_server; o perfil do ranking recusa (NULL) o personagem acima do nível e
+// aceita o liberado; um avatar já salvo é PRESERVADO quando só o nome muda — inclusive depois do rollback (ressalva
+// R2); o ranking mostra o personagem só de quem optou; nada mexe em XP; a migração é idempotente; o rollback devolve
+// o corpo antigo, tira a porta nova e não apaga escolhas.
 //
 // Com `--provas`, cada proteção é removida por MUTAÇÃO EM MEMÓRIA do texto da migração (ou do rollback) — o
 // arquivo em disco nunca é tocado — e os testes que dependem dela precisam REPROVAR.
@@ -46,8 +48,15 @@ const BICHOS = [
   ["leao", 1], ["coruja", 1], ["panda", 1], ["sapo", 1], ["raposa", 3], ["macaco", 6], ["tucano", 9], ["unicornio", 12],
   ["leao-imperial", 20], ["fenix", 23], ["dragao", 26],
 ];
-/** Os doze personagens da coleção Royal (espelho de `HUMANOS` no servidor e no cliente). */
-const HUMANOS = ["rainha", "rei", "valete", "princesa", "principe", "duquesa", "bobo", "escudeira", "vovo", "mestre", "conselheira", "aprendiz"];
+/** Os onze personagens da coleção Royal e os níveis (espelho de `HUMANOS`/`NIVEL_DO_AVATAR` no servidor e no cliente). */
+const ROYAL = [
+  ["escudeira", 2], ["aprendiz", 4], ["princesa", 5], ["bobo", 7], ["principe", 8], ["duquesa", 10], ["valete", 11], ["mestre", 14],
+  ["rainha", 18], ["rei", 21], ["imperador", 25],
+];
+const HUMANOS = ROYAL.map(([a]) => a);
+/** O catálogo inteiro, na ordem da porta nova. */
+const CATALOGO = [...BICHOS, ...ROYAL];
+const liberadosNo = (nivel) => CATALOGO.filter(([, n]) => n <= nivel).map(([a]) => a);
 const LIVRES = BICHOS.filter(([, n]) => n === 1).map(([a]) => a);
 const xpDoNivel = (n) => 25 * (n - 1) * (n + 2);
 const afirmar = (cond, msg) => { if (!cond) throw new Error(msg); };
@@ -161,71 +170,115 @@ async function retratoDoXp(admin) {
 }
 
 const TESTES = [
-  { id: "H1", nome: "os 12 personagens valem nível 1; os 11 bichos, os MESMOS níveis de antes; fora do catálogo, nulo", async fn(b) {
-    for (const h of HUMANOS) igual(await b.nivel(h), 1, h);
+  { id: "H1", nome: "os 11 personagens valem o nível da tabela (nenhum livre); os 11 bichos, os MESMOS níveis de antes; fora do catálogo, nulo", async fn(b) {
+    for (const [h, n] of ROYAL) igual(await b.nivel(h), n, h);
     for (const [a, n] of BICHOS) igual(await b.nivel(a), n, a);
-    for (const x of ["", "RAINHA", "rainha ", "capivara", "humano", "rei-de-ouros", null]) igual(await b.nivel(x), null, `«${x}»`);
+    for (const x of ["", "RAINHA", "rainha ", "capivara", "humano", "rei-de-ouros", "vovo", "conselheira", "__proto__", null]) igual(await b.nivel(x), null, `«${x}»`);
   } },
-  { id: "H2", nome: "a porta do servidor NÃO muda: só os bichos, na ordem do catálogo (um servidor antigo continua lendo)", async fn(b) {
+  { id: "H2", nome: "porta ANTIGA intocada (só bichos, para o servidor 681bec6); porta NOVA = bichos e personagens pelo nível, na ordem do catálogo", async fn(b) {
     const s = await b.servidor();
-    const [zero, topo] = [await b.conta(), await b.conta(1_000_000)];
-    const liberados = async (id) => (await s.query("select king_private.avatares_do_jogador($1::uuid) as a", [id])).rows[0].a;
-    igual(await liberados(zero), LIVRES, "conta de nível 1");
-    igual(await liberados(topo), BICHOS.map(([a]) => a), "no topo, os 11 bichos e nenhum personagem");
+    const [zero, cinco, onze, topo] = [await b.conta(), await b.conta(xpDoNivel(5)), await b.conta(xpDoNivel(11) - 1), await b.conta(1_000_000)];
+    const antiga = async (id) => (await s.query("select king_private.avatares_do_jogador($1::uuid) as a", [id])).rows[0].a;
+    const nova = async (id) => (await s.query("select king_private.avatares_da_conta($1::uuid) as a", [id])).rows[0].a;
+    igual(await antiga(zero), LIVRES, "antiga, nível 1");
+    igual(await antiga(topo), BICHOS.map(([a]) => a), "antiga, no topo: os 11 bichos e nenhum personagem");
+    igual(await nova(zero), LIVRES, "nova, nível 1: só os 4 livres (nenhum personagem)");
+    igual(await nova(cinco), liberadosNo(5), "nova, nível 5");
+    igual(await nova(onze), liberadosNo(10), "nova, 1 XP antes do nível 11: valete ainda não");
+    igual(await nova(topo), CATALOGO.map(([a]) => a), "nova, no topo: os 22");
+    await reprova(s.query("select king_private.avatares_da_conta(null)"), "22023", "sem jogador");
   } },
-  { id: "H3", nome: "PERFIL: personagem aceito no nível 1; bicho acima do nível e id desconhecido continuam NULL", async fn(b) {
-    const id = await b.conta(); // nível 1
-    const c = await b.como(id);
-    for (const h of HUMANOS) igual((await b.gravar(c, id, { avatar_id: h })).avatar_id, h, `${h} no nível 1`);
-    igual((await b.gravar(c, id, { avatar_id: "raposa" })).avatar_id, null, "raposa (3) no nível 1 continua bloqueada");
-    igual((await b.gravar(c, id, { avatar_id: "dragao" })).avatar_id, null, "dragão (26) no nível 1 continua bloqueado");
-    igual((await b.gravar(c, id, { avatar_id: "capivara" })).avatar_id, null, "fora do catálogo");
-    igual((await b.gravar(c, id, { avatar_id: "Rainha" })).avatar_id, null, "maiúscula não é o id");
-    igual((await b.gravar(c, id, { avatar_id: "panda" })).avatar_id, "panda", "bicho livre segue livre");
+  { id: "H3", nome: "PERFIL: personagem acima do nível vira NULL; liberado é aceito; bicho acima do nível e id desconhecido continuam NULL", async fn(b) {
+    const um = await b.conta(); // nível 1
+    const c1 = await b.como(um);
+    for (const h of HUMANOS) igual((await b.gravar(c1, um, { avatar_id: h })).avatar_id, null, `${h} no nível 1 é bloqueado`);
+    igual((await b.gravar(c1, um, { avatar_id: "raposa" })).avatar_id, null, "raposa (3) no nível 1 continua bloqueada");
+    igual((await b.gravar(c1, um, { avatar_id: "panda" })).avatar_id, "panda", "bicho livre segue livre");
+    const dez = await b.conta(xpDoNivel(10));
+    const c10 = await b.como(dez);
+    for (const [h, n] of ROYAL) igual((await b.gravar(c10, dez, { avatar_id: h })).avatar_id, n <= 10 ? h : null, `${h} (${n}) no nível 10`);
+    igual((await b.gravar(c10, dez, { avatar_id: "raposa" })).avatar_id, "raposa", "raposa (3) no nível 10");
+    igual((await b.gravar(c10, dez, { avatar_id: "unicornio" })).avatar_id, null, "unicórnio (12) no nível 10 continua bloqueado");
+    for (const x of ["vovo", "conselheira", "capivara", "Rainha", "__proto__"]) igual((await b.gravar(c10, dez, { avatar_id: x })).avatar_id, null, `«${x}» fora do catálogo`);
   } },
-  { id: "H4", nome: "RANKING: quem optou aparece com o personagem; quem não optou, sem avatar (privacidade intacta)", async fn(b) {
-    const [a, c2] = [await b.conta(60), await b.conta(30)]; // os dois no NÍVEL 1 (o nível 2 começa em 100 XP)
-    await b.gravar(await b.como(a), a, { display_name: "Ana", avatar_id: "duquesa" });
+  { id: "H4", nome: "RANKING: quem optou aparece com o personagem liberado; quem não optou, sem avatar (privacidade intacta)", async fn(b) {
+    const [a, c2] = [await b.conta(xpDoNivel(5)), await b.conta(30)];
+    await b.gravar(await b.como(a), a, { display_name: "Ana", avatar_id: "princesa" });
     const r = await b.ranking("historico", c2);
-    igual(r.topo.map((l) => [l.nome, l.avatar]), [["Ana", "duquesa"], [null, null]], "topo");
+    igual(r.topo.map((l) => [l.nome, l.avatar]), [["Ana", "princesa"], [null, null]], "topo");
     igual([r.eu.nome, r.eu.avatar], [null, null], "o próprio bloco de quem não optou");
     const r2 = await b.ranking("historico", a);
-    igual([r2.eu.nome, r2.eu.avatar], ["Ana", "duquesa"], "o próprio bloco de quem optou");
+    igual([r2.eu.nome, r2.eu.avatar], ["Ana", "princesa"], "o próprio bloco de quem optou");
     afirmar(!/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(JSON.stringify(r)), "nenhum UUID na saída");
   } },
-  { id: "H5", nome: "o catálogo interno continua fechado: nem o servidor, nem a API, nem o anônimo executam; dono e search_path mantidos", async fn(b) {
+  { id: "H5", nome: "portas fechadas: catálogo interno só por dentro; porta nova só do king_server; dono e search_path mantidos", async fn(b) {
     const r = await b.admin.query(`select r, has_function_privilege(r, 'king_private.nivel_do_avatar(text)', 'execute') as pode
       from unnest(array['anon', 'authenticated', 'service_role', 'king_server', 'public']) as r`);
-    igual(r.rows.filter((x) => x.pode).map((x) => x.r), [], "quem executa");
-    const p = await b.admin.query(`select pg_get_userbyid(proowner) as dono, provolatile, proconfig from pg_proc where proname = 'nivel_do_avatar'`);
-    igual(p.rows.length, 1, "uma função só");
-    igual(p.rows[0].dono, "king_progress_owner", "dono");
-    igual(p.rows[0].provolatile, "i", "imutável");
-    afirmar((p.rows[0].proconfig ?? []).includes("search_path=\"\""), `search_path: ${JSON.stringify(p.rows[0].proconfig)}`);
+    igual(r.rows.filter((x) => x.pode).map((x) => x.r), [], "quem executa o catálogo");
+    const n = await b.admin.query(`select r, has_function_privilege(r, 'king_private.avatares_da_conta(uuid)', 'execute') as pode
+      from unnest(array['anon', 'authenticated', 'service_role', 'king_server', 'public']) as r`);
+    igual(n.rows.filter((x) => x.pode).map((x) => x.r), ["king_server"], "quem executa a porta nova");
+    const p = await b.admin.query(`select proname, pg_get_userbyid(proowner) as dono, provolatile, prosecdef, proconfig from pg_proc
+      where proname in ('nivel_do_avatar', 'avatares_da_conta', 'perfil_publico_valido') order by proname`);
+    igual(p.rows.map((x) => [x.proname, x.dono, x.provolatile, x.prosecdef]),
+      [["avatares_da_conta", "king_progress_owner", "s", true], ["nivel_do_avatar", "king_progress_owner", "i", false], ["perfil_publico_valido", "king_progress_owner", "v", true]], "funções");
+    for (const x of p.rows) afirmar((x.proconfig ?? []).includes("search_path=\"\""), `${x.proname} search_path: ${JSON.stringify(x.proconfig)}`);
     await reprova((await b.como(randomUUID())).query("select king_private.nivel_do_avatar('rainha')"), "42501", "o aparelho leu o catálogo");
+    await reprova((await b.como(randomUUID())).query("select king_private.avatares_da_conta(gen_random_uuid())"), "42501", "o aparelho chamou a porta do servidor");
   } },
-  { id: "H6", nome: "ROLLBACK: personagens voltam a nulo, bichos iguais, escolha gravada FICA; reaplicar volta a valer; XP intacto", async fn(b) {
-    const id = await b.conta(xpDoNivel(3));
-    await b.gravar(await b.como(id), id, { avatar_id: "bobo" });
+  { id: "H6", nome: "PRESERVAÇÃO: avatar salvo fica quando só o nome muda; trocar por um acima do nível zera; o nome segue validado", async fn(b) {
+    const id = await b.conta(xpDoNivel(7));
+    const c = await b.como(id);
+    igual((await b.gravar(c, id, { display_name: "Bia", avatar_id: "bobo" })).avatar_id, "bobo", "bobo no nível 7");
+    igual(await b.gravar(c, id, { display_name: "Beatriz" }), { display_name: "Beatriz", avatar_id: "bobo" }, "só o nome: o avatar fica");
+    igual(await b.gravar(c, id, { display_name: " Bea ", avatar_id: "bobo" }), { display_name: "Bea", avatar_id: "bobo" }, "o mesmo avatar reenviado (a tela manda os dois)");
+    igual((await b.gravar(c, id, { avatar_id: "rei" })).avatar_id, null, "trocar pelo Rei (21) no nível 7 vira NULL");
+    await reprova(b.gravar(c, id, { display_name: "x" }), "22023", "o nome continua validado");
+  } },
+  { id: "H7", nome: "ROLLBACK: personagens voltam a nulo e a porta nova sai; bichos iguais; escolha gravada FICA mesmo trocando só o nome (R2); XP intacto; reaplicar volta", async fn(b) {
+    const id = await b.conta(xpDoNivel(7));
+    const c = await b.como(id);
+    await b.gravar(c, id, { display_name: "Caio", avatar_id: "bobo" });
     const antes = await retratoDoXp(b.admin);
     const sup = await b.supabase();
     await sup.query(ROLLBACK_DESTA_EXECUCAO);
     for (const h of HUMANOS) igual(await b.nivel(h), null, `${h} depois do rollback`);
     for (const [a, n] of BICHOS) igual(await b.nivel(a), n, `${a} depois do rollback`);
+    igual((await b.admin.query("select to_regprocedure('king_private.avatares_da_conta(uuid)') as f")).rows[0].f, null, "a porta nova saiu");
     igual((await b.perfil(id)).avatar_id, "bobo", "a escolha gravada ficou");
+    igual(await b.gravar(c, id, { display_name: "Caio Lima", avatar_id: "bobo" }), { display_name: "Caio Lima", avatar_id: "bobo" }, "trocar só o nome depois do rollback NÃO apaga o personagem (R2)");
+    igual((await b.gravar(c, id, { avatar_id: "princesa" })).avatar_id, null, "escolher um personagem depois do rollback: fora do catálogo");
+    await b.gravar(c, id, { avatar_id: "bobo" }); // volta a pedir o bobo: fora do catálogo agora
+    igual((await b.perfil(id)).avatar_id, null, "pedido NOVO depois do rollback não passa");
     igual((await b.ranking("historico", id)).eu.avatar, null, "o ranking filtra na leitura");
     igual(await retratoDoXp(b.admin), antes, "XP depois do rollback");
+    await sup.query(ROLLBACK_DESTA_EXECUCAO); // o rollback também é idempotente
     await sup.query(MIGRACAO_DESTA_EXECUCAO);
-    igual((await b.ranking("historico", id)).eu.avatar, "bobo", "reaplicada, o ranking volta a mostrar");
+    await b.gravar(c, id, { avatar_id: "bobo" });
+    igual((await b.ranking("historico", id)).eu.avatar, "bobo", "reaplicada, o personagem volta a valer");
+  } },
+  { id: "H8", nome: "IDEMPOTENTE: aplicar a migração de novo não falha nem muda nada (níveis, portas, grants, escolhas)", async fn(b) {
+    const id = await b.conta(xpDoNivel(14));
+    await b.gravar(await b.como(id), id, { avatar_id: "mestre" });
+    const sup = await b.supabase();
+    await sup.query(MIGRACAO_DESTA_EXECUCAO);
+    await sup.query(MIGRACAO_DESTA_EXECUCAO);
+    for (const [a, n] of CATALOGO) igual(await b.nivel(a), n, a);
+    igual((await b.perfil(id)).avatar_id, "mestre", "escolha intacta");
+    const s = await b.servidor();
+    igual((await s.query("select king_private.avatares_da_conta($1::uuid) as a", [id])).rows[0].a, liberadosNo(14), "porta nova");
   } },
 ];
 
 const MUTACOES = [
-  { id: "M1 um personagem fica de fora", de: "'conselheira', 'aprendiz') then  1", para: "'conselheira') then  1", alvos: ["H1", "H3"] },
-  { id: "M2 personagens no nível 2", de: "'conselheira', 'aprendiz') then  1", para: "'conselheira', 'aprendiz') then  2", alvos: ["H1", "H3", "H4"] },
-  { id: "M3 a raposa vira livre de carona", de: "when p_avatar = 'raposa'                             then  3", para: "when p_avatar = 'raposa'                             then  1", alvos: ["H1", "H3"] },
+  { id: "M1 a escudeira vira livre", de: "when p_avatar = 'escudeira'                          then  2", para: "when p_avatar = 'escudeira'                          then  1", alvos: ["H1", "H2", "H3"] },
+  { id: "M2 a raposa vira livre de carona", de: "when p_avatar = 'raposa'                             then  3", para: "when p_avatar = 'raposa'                             then  1", alvos: ["H1", "H3"] },
+  { id: "M3 o imperador some do catálogo", de: "    when p_avatar = 'imperador'                          then 25\n", para: "", alvos: ["H1", "H2"] },
   { id: "M4 a API passa a executar o catálogo", de: "revoke all on function king_private.nivel_do_avatar(text) from public, anon, authenticated, service_role, king_server;", para: "grant execute on function king_private.nivel_do_avatar(text) to authenticated;", alvos: ["H5"] },
-  { id: "M5 rollback esquece de tirar os personagens", rollback: true, de: "    when p_avatar in ('leao', 'coruja', 'panda', 'sapo') then  1\n", para: "    when p_avatar in ('leao', 'coruja', 'panda', 'sapo') then  1\n    when p_avatar in ('rainha', 'bobo') then 1\n", alvos: ["H6"] },
+  { id: "M5 a porta nova aberta para a API", de: "grant execute on function king_private.avatares_da_conta(uuid) to king_server;", para: "grant execute on function king_private.avatares_da_conta(uuid) to king_server, authenticated;", alvos: ["H5"] },
+  { id: "M6 o gatilho volta a revalidar todo UPDATE (R2)", de: "if new.avatar_id is not null and (tg_op = 'INSERT' or new.avatar_id is distinct from old.avatar_id) then", para: "if new.avatar_id is not null then", alvos: ["H7"] },
+  { id: "M7 rollback esquece de tirar os personagens", rollback: true, de: "    when p_avatar in ('leao', 'coruja', 'panda', 'sapo') then  1\n", para: "    when p_avatar in ('leao', 'coruja', 'panda', 'sapo') then  1\n    when p_avatar in ('rainha', 'bobo') then 1\n", alvos: ["H7"] },
+  { id: "M8 rollback esquece a porta nova", rollback: true, de: "drop function if exists king_private.avatares_da_conta(uuid);", para: "", alvos: ["H7"] },
 ];
 
 async function reprova(promessa, codigo, msg) {
@@ -288,7 +341,7 @@ try {
     }
   }
 
-  console.log("\nAVATARES HUMANOS — migração e rollback originais");
+  console.log("\nAVATARES ROYAL (progressão) — migração e rollback originais");
   const reprovados = await rodar(MIGRACAO, ROLLBACK, TESTES);
   for (const t of TESTES) {
     const r = reprovados.find((x) => x.id === t.id);

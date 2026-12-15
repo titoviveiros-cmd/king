@@ -28,7 +28,7 @@ const lancamento = (l: { player_id: string; posicao: number; xp_delta: number; n
   playerId: l.player_id, posicao: l.posicao, xpDelta: l.xp_delta, novo: l.novo,
 });
 import {
-  CHAMADA_DA_MESA, CHAMADA_DOS_AVATARES, CHAMADA_DOS_COSMETICOS, type LinhaDaMesa, type LinhaDeCosmeticos, type LinhaDosAvatares,
+  CHAMADA_DA_MESA, CHAMADA_DOS_AVATARES, CHAMADA_DOS_AVATARES_ANTIGA, CHAMADA_DOS_COSMETICOS, type LinhaDaMesa, type LinhaDeCosmeticos, type LinhaDosAvatares,
 } from "./cosmeticos.js";
 
 export interface RepositorioDeProgresso {
@@ -277,8 +277,15 @@ export function repositorioPg(origem: { connectionString: string; ca: string } |
       return rows as LinhaDaMesa[];
     },
     async avataresDoJogador(id) {
-      const { rows } = await pool.query(CHAMADA_DOS_AVATARES, [id]);
-      return rows as LinhaDosAvatares[];
+      try {
+        const { rows } = await pool.query(CHAMADA_DOS_AVATARES, [id]);
+        return rows as LinhaDosAvatares[];
+      } catch (e) {
+        // banco ainda sem a migração da coleção Royal: a porta antiga (só bichos). Qualquer outro erro sobe.
+        if ((e as { code?: string })?.code !== "42883") throw e;
+        const { rows } = await pool.query(CHAMADA_DOS_AVATARES_ANTIGA, [id]);
+        return rows as LinhaDosAvatares[];
+      }
     },
     async encerrar() {
       await pool.end();

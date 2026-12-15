@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { AudioButton } from "./AudioPanel.js";
 import { FullscreenButton } from "./FullscreenButton.js";
 import { sfxTap } from "../audio/sounds.js";
-import { AVATARES, GRUPOS_DE_AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar, type Avatar } from "./avatares.js";
-import { PreviaDoAvatar, RostoDoAvatar, SeloDeBloqueio, usePreviaDoAvatar } from "./RostoDoAvatar.js";
+import { AVATARES, type Avatar } from "./avatares.js";
+import { SeletorDeAvatares } from "./SeletorDeAvatares.js";
 import { nivelLembrado } from "../auth/cosmeticos.js";
 import { RegraDosHumanos } from "./RegraDosHumanos.js";
 import { DialogoDeEscolha } from "./DialogoDeEscolha.js";
@@ -288,7 +288,6 @@ export function Home({
   const [pedindoAvatar, setPedindoAvatar] = useState<((a: Avatar) => void) | null>(null);
   // O NÍVEL que destrava avatares: o lido do banco nesta tela, ou o último lido nesta execução. Sem ele, só os livres.
   const nivelParaAvatar = progresso?.nivel ?? nivelLembrado();
-  const previaDoAvatar = usePreviaDoAvatar();
 
   /**
    * Executa `acao` — pedindo o avatar antes, se ainda não houver um.
@@ -656,42 +655,21 @@ export function Home({
       {pedindoAvatar && (
         <>
           <div className="hm-avscrim" onClick={() => setPedindoAvatar(null)} aria-hidden />
-          <div className="hm-avdialogo" role="dialog" aria-label="Escolha o seu avatar">
+          <div className="hm-avdialogo sa-dialogo" role="dialog" aria-label="Escolha o seu avatar">
             <span className="hm-avtitulo">Escolha o seu avatar</span>
-            {GRUPOS_DE_AVATARES.map((g) => (
-            <div key={g.id} className={g.id === "bichos" ? "hm-avatares" : "hm-personagens"} role="radiogroup"
-              aria-label={g.id === "bichos" ? "Escolha o seu avatar" : "Personagens da coleção Royal"}>
-              {g.id === "personagens" && <span className="hm-avlegenda" aria-hidden>Personagens · coleção Royal</span>}
-              {g.ids.map((id) => {
-                const d = desenhoDoAvatar(id);
-                const bloqueado = !avatarLiberado(id, nivelParaAvatar);
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={false}
-                    aria-disabled={bloqueado || undefined}
-                    aria-label={bloqueado ? `${d.rotulo} — bloqueado, nível ${NIVEL_DO_AVATAR[id]}` : d.rotulo}
-                    title={bloqueado ? `${d.rotulo} — libera no nível ${NIVEL_DO_AVATAR[id]}` : `${d.rotulo} — ${d.persona}`}
-                    className={`hm-av${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}${d.retrato ? " av-humano" : ""}`}
-                    onClick={() => {
-                      sfxTap();
-                      if (bloqueado) { previaDoAvatar.abrir(id); return; }
-                      const acao = pedindoAvatar;
-                      setAvatar(id);
-                      setPedindoAvatar(null);
-                      acao(id);
-                    }}
-                  >
-                    <RostoDoAvatar d={d} />
-                    {bloqueado && <SeloDeBloqueio id={id} />}
-                  </button>
-                );
-              })}
-            </div>
-            ))}
-            {previaDoAvatar.previa && <PreviaDoAvatar id={previaDoAvatar.previa} onFechar={previaDoAvatar.fechar} />}
+            {/* As duas coleções (Animais e Royal). O nível é o da CONTA; sem ela, só os quatro bichos livres abrem (o XP
+                deste aparelho não libera avatar). Bloqueado só consulta — escolher, só o liberado. */}
+            <SeletorDeAvatares
+              nivel={nivelParaAvatar}
+              xp={progresso ? { xpTotal: progresso.xpTotal, origem: "conta" } : undefined}
+              onEscolher={(id) => {
+                sfxTap();
+                const acao = pedindoAvatar;
+                setAvatar(id);
+                setPedindoAvatar(null);
+                acao(id);
+              }}
+            />
             <button className="hm-avcancela" onClick={() => { sfxTap(); setPedindoAvatar(null); }}>
               agora não
             </button>

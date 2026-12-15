@@ -1,4 +1,4 @@
-// A ARTE DA COLEÇÃO ROYAL (KING 0.3.0, 14/12/2026): doze PERSONAGENS HUMANOS estilizados, ilustração própria do KING.
+// A ARTE DA COLEÇÃO ROYAL (KING 0.3.0, 14/12/2026): onze PERSONAGENS HUMANOS estilizados, ilustração própria do KING.
 //
 // Mesmo padrão técnico dos três especiais (`arteDosAvatares.ts`): SVG puro, sem texto, sem fonte, sem imagem externa,
 // entregue como `data:` (ver `src`). Vetor: nítido do selo da mesa à prévia, e o MESMO desenho em qualquer aparelho.
@@ -10,8 +10,8 @@
 //   • cabelo, roupa e metal têm o próprio degradê e um brilho especular;
 //   • os olhos são grandes, com dois pontos de luz, e a boca, expressiva — carisma de personagem, não retrato.
 //
-// NENHUM é retrato ou caricatura de pessoa real: são tipos de baralho e de corte (rainha, rei, valete, bobo...) e de
-// mesa de família (a vovó, o mestre do baralho, o aprendiz), com diversidade de tom de pele, idade, gênero e cabelo.
+// NENHUM é retrato ou caricatura de pessoa real: são tipos de baralho e de corte (rainha, rei, valete, bobo, o imperador...)
+// e de mesa de família (o mestre do baralho, o aprendiz), com diversidade de tom de pele, idade, gênero e cabelo.
 //
 // Cada SVG vira uma imagem ISOLADA (`<img src="data:...">`), então os ids internos (`p`, `c`, `o`...) não colidem entre
 // avatares nem com a página.
@@ -211,6 +211,13 @@ const tiara = (gema: string, gemaEscura: string) => `<path d="M21.2 17.4 Q32 11.
 /** Brincos de argola de ouro. */
 const ARGOLAS = `<circle cx="18.4" cy="35.8" r="2.3" fill="none" stroke="url(#o)" stroke-width="1.1"/><circle cx="45.6" cy="35.8" r="2.3" fill="none" stroke="url(#o)" stroke-width="1.1"/>`;
 
+/** O resplendor do Imperador: dezesseis raios finos de ouro em volta da cabeça (atrás de tudo). */
+const RAIOS = Array.from({ length: 16 }, (_, i) => {
+  const a = (i / 16) * Math.PI * 2, b = a + 0.07, c = a - 0.07, r0 = 18, r1 = i % 2 ? 30 : 34;
+  const p = (ang: number, r: number) => `${(32 + Math.cos(ang) * r).toFixed(1)} ${(26 + Math.sin(ang) * r).toFixed(1)}`;
+  return `<path d="M${p(c, r0)} L${p(a, r1)} L${p(b, r0)} Z"/>`;
+}).join("");
+
 // ───────────────────────── a coleção ─────────────────────────
 
 export const PERSONAGENS: Record<string, Personagem> = {
@@ -308,21 +315,6 @@ export const PERSONAGENS: Record<string, Personagem> = {
 <path d="M42 19 C44.6 24 45.2 30 44.4 36.4 C46.4 33 47.4 27 46 21.6 Z" fill="url(#c)"/>
 <path d="M24 15.6 Q30 12.6 37 13.6" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="round" opacity=".35"/>`,
   },
-  // VOVÓ — a matriarca da mesa de família: coque grisalho, óculos redondos de ouro, colar de pérolas, sorriso doce.
-  vovo: {
-    pele: PELE.clara, cabelo: CABELO.grisalho, iris: "#5a7a9a", roupa: ["#c9b8ff", "#7a5fc0", "#3a2470"], naipe: "copas",
-    boca: "sorriso", olhar: "feliz",
-    atras: `<circle cx="32" cy="9.4" r="6.2" fill="url(#c)"/><path d="M27.6 7.6 Q31 5 35 6.4" fill="none" stroke="#fff" stroke-width=".9" opacity=".6"/>
-<path d="M16.6 32 C14.8 20 21 12 32 12 C43 12 49.2 20 47.4 32 Z" fill="url(#c)"/>`,
-    frente: `<path d="M18.2 27.4 C17.6 19 22.4 13.6 29 13.2 C27.4 15.2 27.6 16.8 29.4 17.4 C31.6 15 35.6 14.4 39 15.4 C43.4 17 46.2 21.4 45.8 27.4 C44 22.8 40.4 20.4 35.6 20.6 C31.2 20.8 27.4 19.6 25.4 18.8 C21.8 20.6 19.4 23.4 18.2 27.4 Z" fill="url(#c)"/>
-<path d="M25 15.8 Q29 13.6 33 14.6" fill="none" stroke="#fff" stroke-width=".9" stroke-linecap="round" opacity=".6"/>`,
-    noRosto: `<path d="M23.2 37.6 Q24.6 39.6 26.2 40.2 M40.8 37.6 Q39.4 39.6 37.8 40.2 M21.4 30.6 Q20.8 31.8 21.2 33 M42.6 30.6 Q43.2 31.8 42.8 33" fill="none" stroke="#c98a62" stroke-width=".7" stroke-linecap="round" opacity=".75"/>`,
-    gola: `<g fill="#fffaf0" stroke="#d9cfe0" stroke-width=".35"><circle cx="24" cy="50.6" r="1.25"/><circle cx="26.6" cy="52.6" r="1.25"/><circle cx="29.2" cy="53.9" r="1.25"/><circle cx="32" cy="54.3" r="1.25"/><circle cx="34.8" cy="53.9" r="1.25"/><circle cx="37.4" cy="52.6" r="1.25"/><circle cx="40" cy="50.6" r="1.25"/></g>`,
-    enfeite: `<g fill="#fff" fill-opacity=".14" stroke="url(#o)" stroke-width="1.15"><circle cx="26.6" cy="29.4" r="4.6"/><circle cx="37.4" cy="29.4" r="4.6"/></g>
-<path d="M31.2 29 Q32 28.2 32.8 29 M22 28.6 L19 27.4 M42 28.6 L45 27.4" fill="none" stroke="url(#o)" stroke-width="1" stroke-linecap="round"/>
-<path d="M23.6 26.8 Q25 25.6 26.6 25.6 M34.4 26.8 Q35.8 25.6 37.4 25.6" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round" opacity=".7"/>
-<circle cx="18.4" cy="35.4" r="1.3" fill="#fffaf0" stroke="#d9cfe0" stroke-width=".3"/><circle cx="45.6" cy="35.4" r="1.3" fill="#fffaf0" stroke="#d9cfe0" stroke-width=".3"/>`,
-  },
   // MESTRE DO BARALHO — o contador de histórias: boina, bigode grisalho farto, sobrancelhas grossas, riso largo.
   mestre: {
     pele: PELE.escura, cabelo: CABELO.grisalho, iris: "#3a2210", roupa: ["#9ad0a8", "#3c7a52", "#16361f"], naipe: "paus",
@@ -337,19 +329,6 @@ export const PERSONAGENS: Record<string, Personagem> = {
 <circle cx="32.4" cy="10.6" r="1.4" fill="#3a2e22"/>
 <path d="M22.6 23.8 Q26.2 21.8 29.8 23.4 M34.2 23.4 Q37.8 21.8 41.4 23.8" fill="none" stroke="#f4f1f8" stroke-width="2.1" stroke-linecap="round"/>`,
   },
-  // CONSELHEIRA — a serena: lenço violeta com borda dourada, broche de copas, olhar calmo e sorriso tranquilo.
-  conselheira: {
-    pele: PELE.oliva, cabelo: CABELO.castanho, iris: "#4a2a14", roupa: ["#b98cff", "#6c2bd0", "#2a0d52"], naipe: "ouros",
-    boca: "sorriso", olhar: "sereno", cilios: true, semOrelhas: true, semPescoco: true,
-    atras: `<path d="M32 6.6 C45.6 6.6 52 17 51.4 30 C51 39.6 47.6 45.6 44.4 48.6 C49.6 50.6 56.6 55 59.6 64 L4.4 64 C7.4 55 14.4 50.6 19.6 48.6 C16.4 45.6 13 39.6 12.6 30 C12 17 18.4 6.6 32 6.6 Z" fill="url(#r)"/>
-<path d="M20.6 10.8 C25 8 30 7.2 35 7.6" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" opacity=".3"/>
-<path d="M14.6 40 C17 46 21 49.4 26 51 M49.4 40 C47 46 43 49.4 38 51" fill="none" stroke="#2a0d52" stroke-width=".9" opacity=".5"/>`,
-    frente: `<path fill-rule="evenodd" d="M32 10.6 C42.4 10.6 48 18.4 47.8 28.8 C47.6 38.8 41.6 46.8 32 47 C22.4 46.8 16.4 38.8 16.2 28.8 C16 18.4 21.6 10.6 32 10.6 Z M32 15.8 C25.8 15.8 20.8 20.8 20.6 28.6 C20.4 36.4 25.6 42.8 32 43.4 C38.4 42.8 43.6 36.4 43.4 28.6 C43.2 20.8 38.2 15.8 32 15.8 Z" fill="url(#r)"/>
-<path d="M32 15.8 C25.8 15.8 20.8 20.8 20.6 28.6 C20.4 36.4 25.6 42.8 32 43.4 C38.4 42.8 43.6 36.4 43.4 28.6 C43.2 20.8 38.2 15.8 32 15.8 Z" fill="none" stroke="url(#o)" stroke-width="1.3"/>
-<path d="M20 15.4 C23.6 11.8 28 10.8 32 10.8" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="round" opacity=".3"/>
-<path d="M43.4 34 C42 39.6 38.6 43 34.6 44.6" fill="none" stroke="#2a0d52" stroke-width="1" opacity=".45"/>`,
-    gola: `<path d="M28 46.4 Q32 48.4 36 46.4" fill="none" stroke="url(#o)" stroke-width="1.6" stroke-linecap="round"/>`,
-  },
   // APRENDIZ — o curioso: o mais novo da mesa, cabelo arrepiado, sardas, olhos enormes de quem acabou de entender a regra.
   aprendiz: {
     pele: PELE.dourada, cabelo: CABELO.loiro, iris: "#2f6fd6", roupa: ["#8fd0ff", "#2f6fd6", "#163a7a"], naipe: "espadas",
@@ -357,15 +336,49 @@ export const PERSONAGENS: Record<string, Personagem> = {
     frente: `<path d="M18.2 27.4 C16.6 21 18 16.2 21.4 13.4 L20.6 9.6 L25 11.6 L26.6 6.6 L30 10.4 L33.4 5.2 L35.4 10.2 L40 7 L39.8 11.6 L44.6 10.6 L43.4 14.4 C46 17.4 46.6 22.2 45.8 27.4 C44.4 23 41.8 20.4 38.4 19.4 C37.8 21.2 36.6 22 35.2 21.8 C34.6 20.2 33.4 19.4 31.8 19.4 C31.2 21.2 29.6 22.2 27.8 21.8 C27.8 20.6 27.2 19.8 26.2 19.6 C22.4 21 19.6 23.6 18.2 27.4 Z" fill="url(#c)"/>
 <path d="M24 13.6 Q28.6 10.8 33.6 11.8" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="round" opacity=".55"/>`,
     noRosto: `<g fill="#b8683c" opacity=".5"><circle cx="23.4" cy="33.6" r=".5"/><circle cx="25" cy="34.8" r=".45"/><circle cx="40.6" cy="33.6" r=".5"/><circle cx="39" cy="34.8" r=".45"/></g>`,
+  },  // IMPERADOR ROYAL — o especial máximo: coroa imperial alta (arcos, veludo violeta, orbe) com os QUATRO naipes
+  // cravejados, barba curta aparada, manto de arminho com corrente de ouro e um resplendor dourado atrás da cabeça.
+  imperador: {
+    pele: PELE.morena, cabelo: CABELO.preto, iris: "#4a2410", roupa: ["#c9a2ff", "#5a1ab0", "#1c0640"], naipe: "copas",
+    boca: "bigode", olhar: "sereno", cilios: false,
+    atras: `<defs><radialGradient id="h" cx=".5" cy=".42" r=".55"><stop offset="0" stop-color="#fff3c4" stop-opacity=".95"/><stop offset=".45" stop-color="#f4c542" stop-opacity=".55"/><stop offset="1" stop-color="#8a46ff" stop-opacity="0"/></radialGradient></defs>
+<circle cx="32" cy="26" r="31" fill="url(#h)"/>
+<g fill="url(#o)" opacity=".7">${RAIOS}</g>
+<path d="M17 33 C15.6 25 18 17.6 23.4 14.6 L40.6 14.6 C46 17.6 48.4 25 47 33 Z" fill="url(#c)"/>`,
+    gola: `<path d="M6 64 C7 56 12.6 51.2 20.6 49 C24 52.6 28 54.6 32 54.8 C36 54.6 40 52.6 43.4 49 C51.4 51.2 57 56 58 64 Z" fill="url(#r)"/>
+<path d="M9.6 56.4 C13 52.4 17.4 50.2 21.4 49.2 C24.6 52.8 28.4 55.2 32 55.4 C35.6 55.2 39.4 52.8 42.6 49.2 C46.6 50.2 51 52.4 54.4 56.4 C49 54.8 44.6 55.8 40.6 58 C37.6 59.4 34.8 60 32 60 C29.2 60 26.4 59.4 23.4 58 C19.4 55.8 15 54.8 9.6 56.4 Z" fill="#fbf8ff" stroke="#cfc6e0" stroke-width=".6"/>
+<g fill="#17122a"><path d="M15.4 54.4 l.7 1.8 l-.7 -.4 l-.7 .4 Z"/><path d="M22 54.6 l.7 1.8 l-.7 -.4 l-.7 .4 Z"/><path d="M28.6 57 l.7 1.8 l-.7 -.4 l-.7 .4 Z"/><path d="M35.4 57 l.7 1.8 l-.7 -.4 l-.7 .4 Z"/><path d="M42 54.6 l.7 1.8 l-.7 -.4 l-.7 .4 Z"/><path d="M48.6 54.4 l.7 1.8 l-.7 -.4 l-.7 .4 Z"/></g>
+<path d="M20 55.4 Q32 64.6 44 55.4" fill="none" stroke="url(#o)" stroke-width="1.5" stroke-dasharray="2.2 1"/>`,
+    noRosto: `<path d="M19.6 31.4 C20 39 24.8 45.6 32 46.2 C39.2 45.6 44 39 44.4 31.4 C42.2 35.6 39.6 38 37.2 38.6 C35.6 37.4 28.4 37.4 26.8 38.6 C24.4 38 21.8 35.6 19.6 31.4 Z" fill="url(#c)"/>
+<path d="M25.6 38.6 C27.6 36 30.6 36.2 32 37.6 C33.4 36.2 36.4 36 38.4 38.6 C36 39.8 33.6 39.6 32 38.9 C30.4 39.6 28 39.8 25.6 38.6 Z" fill="url(#c)"/>
+<path d="M27 43.4 Q32 45.4 37 43.4" fill="none" stroke="#fff" stroke-width=".6" stroke-linecap="round" opacity=".25"/>
+<path d="M22.4 23.8 Q26 22 29.6 23.4 M34.4 23.4 Q38 22 41.6 23.8" fill="none" stroke="#16101f" stroke-width="1.9" stroke-linecap="round"/>`,
+    frente: `<path d="M18.4 27 C18.4 22 19.8 18.8 22.4 17 L22 23 Z M45.6 27 C45.6 22 44.2 18.8 41.6 17 L42 23 Z" fill="url(#c)"/>
+<path d="M18.9 24.6 L19.6 21.4 M45.1 24.6 L44.4 21.4" stroke="#c9c4d6" stroke-width=".8" stroke-linecap="round" opacity=".8"/>`,
+    enfeite: `<path d="M20.2 14.2 C19.8 7.4 25.2 3.4 32 3.4 C38.8 3.4 44.2 7.4 43.8 14.2 Z" fill="#5a1aa8"/>
+<path d="M22.6 11 C23.6 7.6 27 5.4 31 5" fill="none" stroke="#c9a2ff" stroke-width="1" stroke-linecap="round" opacity=".55"/>
+<path d="M20.2 14.4 C19.6 7 25.4 3 32 3 C38.6 3 44.4 7 43.8 14.4 M32 3 L32 13.6" fill="none" stroke="url(#o)" stroke-width="2" stroke-linecap="round"/>
+<g fill="#fffaf0"><circle cx="21.2" cy="9.2" r=".7"/><circle cx="24.4" cy="5.6" r=".7"/><circle cx="39.6" cy="5.6" r=".7"/><circle cx="42.8" cy="9.2" r=".7"/><circle cx="32" cy="7.4" r=".7"/><circle cx="32" cy="10.6" r=".7"/></g>
+<circle cx="32" cy="2.4" r="2.3" fill="url(#o)" stroke="#7a5208" stroke-width=".7"/>
+<path d="M32 .6 L32 4.2 M30.4 2.4 L33.6 2.4" stroke="#8a46ff" stroke-width=".9" stroke-linecap="round"/>
+<path d="M17.8 13 L46.2 13 L45.4 19.4 L18.6 19.4 Z" fill="url(#o)" stroke="#7a5208" stroke-width="1" stroke-linejoin="round"/>
+<path d="M18.6 14.8 L45.4 14.8" stroke="#fff9de" stroke-width=".8" opacity=".75"/>
+${["copas", "ouros"].map((n, i) => `<g transform="translate(${22.6 + i * 4.8} 16.3) scale(.3) translate(-32 -56)"><path d="${NAIPE[n as Naipe].d}" fill="${NAIPE[n as Naipe].cor}"/></g>`).join("")}
+${["espadas", "paus"].map((n, i) => `<g transform="translate(${36.6 + i * 4.8} 16.3) scale(.3) translate(-32 -56)"><path d="${NAIPE[n as Naipe].d}" fill="${NAIPE[n as Naipe].cor}"/></g>`).join("")}
+<path d="M32 13.4 L34.6 16.2 L32 19 L29.4 16.2 Z" fill="#8a46ff" stroke="#3e1474" stroke-width=".6"/>
+<circle cx="31.2" cy="15.4" r=".6" fill="#fff" opacity=".9"/>
+<path d="M18.6 19.6 C17.2 20.4 16.6 22 17 23.4 M45.4 19.6 C46.8 20.4 47.4 22 47 23.4" fill="none" stroke="url(#o)" stroke-width="1.1" stroke-linecap="round"/>`,
   },
+
 };
 
-/** Os ids, na ordem da vitrine. Espelha `HUMANOS` em `avatares.ts` (teste de contrato). */
-export const IDS_DOS_PERSONAGENS = Object.keys(PERSONAGENS);
+/** Os ids, na ordem da vitrine (a dos níveis). Espelha `HUMANOS` em `avatares.ts` (teste de contrato). */
+export const IDS_DOS_PERSONAGENS = ["escudeira", "aprendiz", "princesa", "bobo", "principe", "duquesa", "valete", "mestre", "rainha", "rei", "imperador"]
+  .filter((id) => Object.prototype.hasOwnProperty.call(PERSONAGENS, id));
 
 /** O SVG de um personagem (texto). */
 export const svgDoPersonagem = (id: string): string => {
-  const p = PERSONAGENS[id];
+  const p = Object.prototype.hasOwnProperty.call(PERSONAGENS, id) ? PERSONAGENS[id] : undefined;
   if (!p) throw new Error(`personagem desconhecido: ${id}`);
   return figura(p);
 };

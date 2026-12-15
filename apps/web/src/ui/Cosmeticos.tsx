@@ -5,8 +5,9 @@
 // No topo, quanto falta para o PRÓXIMO desbloqueio: a progressão aparece sem virar painel. Nada de loja, preço, moeda, sorteio ou "falta pouco":
 // o único caminho para um item é jogar online e subir de nível, e a vitrine diz isso com todas as
 // letras, para ninguém achar que uma partida contra os bots vai liberar alguma coisa.
-import { HUMANOS, desenhoDoAvatar } from "./avatares.js";
+import { desenhoDoAvatar } from "./avatares.js";
 import { RostoDoAvatar } from "./RostoDoAvatar.js";
+import { SeletorDeAvatares } from "./SeletorDeAvatares.js";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
@@ -114,34 +115,8 @@ function ItemDaVitrine({ item, exclusiva, nivel, equipados, ocupado, podeEquipar
   );
 }
 
-/** O que a vitrine diz dos personagens: livres, sem nível, e onde se escolhe. */
-export const NOTA_DOS_PERSONAGENS = "Livres para todos, sem nível. Escolha na hora de jogar, em todas as modalidades.";
-
-/**
- * OS PERSONAGENS DA COLEÇÃO ROYAL (KING 0.3.0) na vitrine: os doze, todos "Livre". NÃO são itens do catálogo de
- * nível (não contam como desbloqueio, não entram no "próximo" nem na celebração): são a coleção base, como os
- * quatro bichos livres. Aparecem aqui para quem abre os Itens saber que existem e que são de todo mundo.
- */
-export function PersonagensDaColecao() {
-  return (
-    <section className="it-colecao cat-personagens" aria-labelledby="it-cat-personagens">
-      <h3 id="it-cat-personagens" className="it-colecao-titulo">Personagens · coleção Royal</h3>
-      <p className="it-personagens-nota">{NOTA_DOS_PERSONAGENS}</p>
-      <ul className="it-personagens">
-        {HUMANOS.map((id) => {
-          const d = desenhoDoAvatar(id);
-          return (
-            <li key={id} className="it-personagem" data-avatar={id} title={`${d.rotulo} — ${d.persona}`}>
-              <span className="sl-av s0 it-personagem-rosto" aria-hidden><RostoDoAvatar d={d} /></span>
-              <b>{d.rotulo}</b>
-              <span className="it-personagem-estado">Livre</span>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
+/** O que a vitrine diz dos avatares: por nível da conta, nas duas coleções, e onde se escolhe. */
+export const NOTA_DOS_AVATARES = "Animais e Royal: cada avatar libera no nível da conta. Escolha na hora de jogar, em todas as modalidades.";
 
 /** Por que a vitrine não mostra nível nem XP. Nunca um "nível 1" ou "0 XP" inventado. */
 export const SEM_SESSAO = "Seu nível e seu XP aparecem aqui depois da sua primeira partida online com outras pessoas.";
@@ -316,14 +291,22 @@ export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso
             <Fragment key={cat.id}>
             <section className={`it-categoria cat-${cat.id}`} aria-labelledby={`it-cat-${cat.id}`}>
               <h3 id={`it-cat-${cat.id}`} className="it-cat-titulo">{cat.nome}</h3>
+              {cat.id === "avatar" ? (
+                // OS AVATARES: as duas coleções no MESMO desenho do seletor, só para consultar (não se equipam)
+                <>
+                  <p className="it-personagens-nota">{NOTA_DOS_AVATARES}</p>
+                  <SeletorDeAvatares rotulo="Avatares por nível" nivel={progresso ? progresso.nivel : null}
+                    xp={progresso ? { xpTotal: progresso.xpTotal, origem: "conta" } : local ? { xpTotal: local.progresso.xpTotal, origem: "aparelho" } : null} />
+                </>
+              ) : (
               <ul className={`it-itens${cat.exclusiva ? " exclusiva" : ""}`}>
                 {CATALOGO.filter((i) => i.categoria === cat.id).map((item) => (
                   <ItemDaVitrine key={item.id} item={item} exclusiva={cat.exclusiva} nivel={nivel}
                     equipados={equipados ?? NADA_EQUIPADO} ocupado={ocupado} podeEquipar={podeEquipar} onEquipar={onEquipar} />
                 ))}
               </ul>
+              )}
             </section>
-            {cat.id === "avatar" && <PersonagensDaColecao />}
             </Fragment>
           ))}
         </div>

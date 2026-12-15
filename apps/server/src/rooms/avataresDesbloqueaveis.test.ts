@@ -9,6 +9,8 @@ import { matchMaker } from "colyseus";
 import { configurarVerificador, restaurarVerificador } from "../auth/identidade.js";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { configurarCosmeticos, restaurarCosmeticos, SEM_COSMETICOS } from "../progresso/cosmeticos.js";
+import { configurarProgresso, restaurarProgresso } from "../progresso/servico.js";
+import { esquecerSolosParaTeste } from "./solo.js";
 import { CODIGO, PROTOCOL_VERSION, type BoasVindas } from "../protocol/index.js";
 import { servidor } from "../app.js";
 import { AVATARES, AVATARES_ESPECIAIS, AVATARES_LIVRES, HUMANOS, NIVEL_DO_AVATAR, avatarDeBot } from "./identidade.js";
@@ -202,69 +204,131 @@ describe("os bots nunca recebem um especial", () => {
         expect(AVATARES_ESPECIAIS, `assento ${seat}, ${k} ocupados`).not.toContain(avatarDeBot(seat, ocupados));
       }
     }
-    // desde a coleção Royal (14/12/2026), os livres são os quatro bichos de sempre E os doze personagens
-    expect(AVATARES_LIVRES).toEqual(["leao", "coruja", "panda", "sapo", ...HUMANOS]);
+    // desde a progressão Royal (15/12/2026), os livres voltam a ser SÓ os quatro bichos de sempre
+    expect(AVATARES_LIVRES).toEqual(["leao", "coruja", "panda", "sapo"]);
+    for (let seat = 0; seat < 40; seat++) expect(HUMANOS as readonly string[]).not.toContain(avatarDeBot(seat, []));
   });
 });
 
-describe("a coleção Royal (14/12/2026): personagens humanos LIVRES, mas validados pelo servidor", () => {
-  it("entra com um personagem SEM perguntar ao banco, mesmo sem a resposta dele; os bots nunca recebem personagem", async () => {
-    const c = await conta(null); // o banco não diria nada
-    const p = ligar(await sdk().create("king", opcoes(c, "rainha")) as SalaSdk);
+// 15/12/2026 — PROGRESSÃO ROYAL: os onze personagens são por NÍVEL (nenhum livre). A sala pergunta ao banco por eles
+// como pergunta pela raposa, e o cliente adulterado que manda um personagem acima do nível é recusado em TODOS os
+// caminhos: entrada e troca na sala comum, sala solo, inscrição e troca no torneio online (a mesa do torneio recebe
+// o avatar do coordenador e recusa qualquer troca do cliente — ver torneioOnline*.test.ts).
+describe("a coleção Royal por nível: o servidor confere o nível (nunca o cliente)", () => {
+  it("sala comum, ENTRADA: nível 1 pede o Imperador (25) → pendente com AVATAR_LOCKED e o nível; o banco é consultado", async () => {
+    const c = await conta(1);
+    const p = ligar(await sdk().create("king", opcoes(c, "imperador")) as SalaSdk);
+    await ate(() => p.recusas.length > 0, 5_000, "motivo");
+    expect(p.recusas[0]).toMatchObject({ code: "AVATAR_LOCKED", message: "Esse avatar libera no nível 25. Escolha outro." });
+    expect(sala(p.sala.roomId).state.seats[0].avatar).toBe("");
+    expect(perguntas).toContain(c.sub);
+  });
+
+  it("sala comum, LOBBY: nível 4 troca para Escudeira (2) e Aprendiz (4); Princesa (5) e Rei (21) são recusados", async () => {
+    const c = await conta(4);
+    const p = ligar(await sdk().create("king", opcoes(c, "panda")) as SalaSdk);
     await ate(() => p.voce !== null, 5_000, "boas-vindas");
     const room = sala(p.sala.roomId);
-    expect(room.state.seats[0].avatar).toBe("rainha");
-    expect(perguntas).toEqual([]);
-    expect(p.recusas).toEqual([]);
-    for (const s of [1, 2, 3]) p.sala.send("CLIENT_ADD_BOT", { seat: s });
+    p.sala.send("CLIENT_SET_AVATAR", { avatar: "escudeira" });
+    await ate(() => room.state.seats[0].avatar === "escudeira", 3_000, "escudeira liberada");
+    p.sala.send("CLIENT_SET_AVATAR", { avatar: "aprendiz" });
+    await ate(() => room.state.seats[0].avatar === "aprendiz", 3_000, "aprendiz no nível exato");
+    p.sala.send("CLIENT_SET_AVATAR", { avatar: "princesa" });
+    await ate(() => p.recusas.length > 0, 3_000, "princesa bloqueada");
+    p.sala.send("CLIENT_SET_AVATAR", { avatar: "rei" });
+    await ate(() => p.recusas.length > 1, 3_000, "rei bloqueado");
+    expect(p.recusas.map((r) => r.code)).toEqual(["AVATAR_LOCKED", "AVATAR_LOCKED"]);
+    expect(p.recusas[1].message).toBe("Esse avatar libera no nível 21. Escolha outro.");
+    expect(room.state.seats[0].avatar).toBe("aprendiz");
+  });
+
+  it("quem LIBEROU usa: nível 25 entra de Imperador; nível 18 de Rainha; os bots nunca recebem personagem", async () => {
+    const alto = await conta(25);
+    const p = ligar(await sdk().create("king", opcoes(alto, "imperador")) as SalaSdk);
+    await ate(() => p.voce !== null, 5_000, "boas-vindas");
+    const room = sala(p.sala.roomId);
+    await ate(() => room.state.seats[0].avatar === "imperador", 3_000, "imperador");
+    const medio = await conta(18);
+    const q = ligar(await sdk().joinById(p.sala.roomId, opcoes(medio, "rainha", "Beto")) as SalaSdk);
+    await ate(() => q.voce !== null && room.state.seats[1].avatar === "rainha", 5_000, "rainha");
+    expect([...p.recusas, ...q.recusas]).toEqual([]);
+    for (const s of [2, 3]) p.sala.send("CLIENT_ADD_BOT", { seat: s });
     await ate(() => room.state.seats.every((x) => x.playerId !== ""), 3_000, "mesa completa");
     for (const b of room.state.seats.filter((x) => x.bot)) expect(HUMANOS as readonly string[]).not.toContain(b.avatar);
   });
 
-  it("no lobby: troca para personagem sem banco; o bicho bloqueado CONTINUA bloqueado; id inexistente é recusado", async () => {
-    const c = await conta(1);
-    const p = ligar(await sdk().create("king", opcoes(c, "panda")) as SalaSdk);
+  it("sem a resposta do banco, nenhum personagem: o motivo não inventa nível", async () => {
+    const c = await conta(null);
+    const p = ligar(await sdk().create("king", opcoes(c, "escudeira")) as SalaSdk);
+    await ate(() => p.recusas.length > 0, 5_000, "motivo");
+    expect(p.recusas[0]).toMatchObject({ code: "AVATAR_LOCKED", message: "Não deu para conferir seu nível agora. Escolha um avatar livre ou tente de novo." });
+    expect(sala(p.sala.roomId).state.seats[0].avatar).toBe("");
+  });
+
+  it("ids RETIRADOS (vovo, conselheira), inexistentes e chaves do protótipo: INVALID_PAYLOAD no lobby, nada muda", async () => {
+    const c = await conta(30);
+    const p = ligar(await sdk().create("king", opcoes(c, "mestre")) as SalaSdk);
     await ate(() => p.voce !== null, 5_000, "boas-vindas");
     const room = sala(p.sala.roomId);
-    perguntas = [];
-    p.sala.send("CLIENT_SET_AVATAR", { avatar: "valete" });
-    await ate(() => room.state.seats[0].avatar === "valete", 3_000, "personagem");
-    expect(perguntas, "personagem não pergunta ao banco").toEqual([]);
-    p.sala.send("CLIENT_SET_AVATAR", { avatar: "dragao" }); // nível 26, a conta é nível 1
-    await ate(() => p.recusas.length > 0, 3_000, "recusa do bloqueado");
-    expect(p.recusas[0]).toMatchObject({ code: "AVATAR_LOCKED", message: "Esse avatar libera no nível 26. Escolha outro." });
-    for (const lixo of ["rei-de-ouros", "Rainha", "rainha ", "humano", "<img src=x onerror=alert(1)>", 7]) {
-      p.sala.send("CLIENT_SET_AVATAR", { avatar: lixo as string });
+    await ate(() => room.state.seats[0].avatar === "mestre", 3_000, "mestre");
+    const lixos = ["vovo", "conselheira", "__proto__", "constructor", "toString", "imperador ", "Imperador", "rei-de-ouros", 7];
+    for (const lixo of lixos) p.sala.send("CLIENT_SET_AVATAR", { avatar: lixo as string });
+    await ate(() => p.recusas.length >= lixos.length, 3_000, "recusas");
+    expect(p.recusas.map((r) => r.code)).toEqual(Array(lixos.length).fill("INVALID_PAYLOAD"));
+    expect(room.state.seats[0].avatar, "nada mudou").toBe("mestre");
+  });
+
+  it("ids RETIRADOS na ENTRADA não viram avatar: o assento nunca fica com 'vovo'/'conselheira'/'__proto__'", async () => {
+    for (const lixo of ["vovo", "conselheira", "__proto__"]) {
+      const c = await conta(30);
+      const p = ligar(await sdk().create("king", opcoes(c, lixo)) as SalaSdk);
+      await ate(() => p.voce !== null, 5_000, "boas-vindas");
+      expect(["", "leao"], lixo).toContain(sala(p.sala.roomId).state.seats[0].avatar);
+      p.sala.leave();
     }
-    await ate(() => p.recusas.length >= 7, 3_000, "recusas dos inexistentes");
-    expect(p.recusas.slice(1).map((r) => r.code)).toEqual(Array(6).fill("INVALID_PAYLOAD"));
-    expect(room.state.seats[0].avatar, "nada mudou").toBe("valete");
   });
 
-  it("dois na mesma mesa não usam o MESMO personagem (a regra do ocupado vale igual)", async () => {
-    const a = await conta(1);
-    const b = await conta(1);
-    const p = ligar(await sdk().create("king", opcoes(a, "princesa")) as SalaSdk);
-    await ate(() => p.voce !== null, 5_000, "boas-vindas");
-    const q = ligar(await sdk().joinById(p.sala.roomId, opcoes(b, "coruja", "Beto")) as SalaSdk);
-    await ate(() => q.voce !== null, 5_000, "segunda");
-    q.sala.send("CLIENT_SET_AVATAR", { avatar: "princesa" });
-    await ate(() => q.recusas.length > 0, 3_000, "recusa");
-    expect(q.recusas[0].code).toBe("AVATAR_TAKEN");
-    expect(sala(p.sala.roomId).state.seats[1].avatar).toBe("coruja");
-  });
-
-  it("torneio online: inscrição com personagem entra sem banco; com o bicho bloqueado, continua recusada (4016)", async () => {
+  it("torneio online: inscrição com personagem acima do nível é recusada (4016); com o nível, entra; a TROCA também confere", async () => {
     const torneio = (c: { token: string }, avatar: string, nick = "Ana") =>
       ({ protocolVersion: PROTOCOL_VERSION, accessToken: c.token, nick, avatar, formato: "mini16" });
-    const baixo = await conta(null);
-    perguntas = [];
-    const s = await sdk().create("torneio", torneio(baixo, "duquesa")) as SalaSdk;
-    expect(perguntas).toEqual([]);
-    const outro = await conta(1);
-    await expect(sdk().joinById(s.roomId, torneio(outro, "fenix", "Beto"))).rejects.toMatchObject({ code: CODIGO.AVATAR_BLOQUEADO });
+    const baixo = await conta(1);
+    await expect(sdk().create("torneio", torneio(baixo, "escudeira"))).rejects.toMatchObject({ code: CODIGO.AVATAR_BLOQUEADO });
+    await expect(sdk().create("torneio", torneio(await conta(null), "rainha"))).rejects.toMatchObject({ code: CODIGO.AVATAR_BLOQUEADO });
+    const dona = await conta(18);
+    const s = await sdk().create("torneio", torneio(dona, "rainha")) as SalaSdk;
+    const recusas: { code: string }[] = [];
+    s.onMessage("TORNEIO_RECUSA", (m: { code: string }) => { recusas.push(m); });
+    s.onMessage("*", () => {});
+    s.send("TORNEIO_AVATAR", { avatar: "imperador" }); // 25 > 18
+    await ate(() => recusas.length > 0, 3_000, "troca bloqueada");
+    s.send("TORNEIO_AVATAR", { avatar: "vovo" }); // retirado
+    await ate(() => recusas.length > 1, 3_000, "troca inexistente");
+    expect(recusas.map((r) => r.code)).toEqual(["AVATAR_BLOQUEADO", "AVATAR_INVALIDO"]);
+    const outro = await conta(14);
     const t = await sdk().joinById(s.roomId, torneio(outro, "mestre", "Beto")) as SalaSdk;
     expect(t.roomId).toBe(s.roomId);
+  });
+
+  it("SALA SOLO (valendo XP na conta): personagem acima do nível fica pendente com AVATAR_LOCKED; com o nível, senta", async () => {
+    process.env.KING_XP_REGRA = "3";
+    configurarProgresso({ estado: "closed", partidaEncerrada: () => {} });
+    try {
+      const baixa = await conta(3);
+      const p = ligar(await sdk().create("king", { ...opcoes(baixa, "bobo"), solo: true }) as SalaSdk);
+      await ate(() => p.recusas.length > 0, 5_000, "motivo");
+      expect(p.recusas[0]).toMatchObject({ code: "AVATAR_LOCKED", message: "Esse avatar libera no nível 7. Escolha outro." });
+      expect(sala(p.sala.roomId).state.seats[0].avatar).toBe("");
+      p.sala.leave();
+      esquecerSolosParaTeste();
+      const alta = await conta(7);
+      const q = ligar(await sdk().create("king", { ...opcoes(alta, "bobo"), solo: true }) as SalaSdk);
+      await ate(() => sala(q.sala.roomId).state.seats[0].avatar === "bobo", 5_000, "bobo no nível 7");
+      expect(q.recusas).toEqual([]);
+    } finally {
+      delete process.env.KING_XP_REGRA;
+      restaurarProgresso();
+      esquecerSolosParaTeste();
+    }
   });
 });
 

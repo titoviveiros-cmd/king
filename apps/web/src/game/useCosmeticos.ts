@@ -43,7 +43,7 @@ export function useCosmeticos(api: CosmeticosDoJogador | null, progresso: Progre
 
   useEffect(() => {
     if (!api || !progresso) { setEquipados(null); return; }
-    lembrarNivel(progresso.nivel);
+    lembrarNivel(progresso.nivel, progresso.xpTotal);
     let cancelado = false;
     void api.meus().then((e) => {
       if (cancelado) return;

@@ -93,7 +93,14 @@ export interface OpcoesDaFonte {
   log?: (m: string) => void;
 }
 
-export const CHAMADA_DOS_AVATARES = "select king_private.avatares_do_jogador($1::uuid) as avatares";
+/**
+ * A porta dos avatares desde a coleção Royal (15/12/2026): bichos E personagens que a conta liberou
+ * (`king_private.avatares_da_conta`, migração 20261214200000). A antiga (`avatares_do_jogador`, só bichos) fica
+ * como reserva: se a migração ainda não estiver no banco (função inexistente, 42883), o repositório pergunta por
+ * ela — os bichos seguem funcionando e os personagens ficam bloqueados (fail-closed).
+ */
+export const CHAMADA_DOS_AVATARES = "select king_private.avatares_da_conta($1::uuid) as avatares";
+export const CHAMADA_DOS_AVATARES_ANTIGA = "select king_private.avatares_do_jogador($1::uuid) as avatares";
 
 export interface LinhaDosAvatares {
   avatares: unknown;

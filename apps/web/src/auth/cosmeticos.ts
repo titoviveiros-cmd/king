@@ -123,6 +123,18 @@ export const CATALOGO: readonly ItemDoCatalogo[] = [
   item("avatar", "leao-imperial", NIVEL_DO_AVATAR["leao-imperial"], "Leão Imperial", "Épico. Juba de fogo e coroa de ouro cravejada. Os quatro da mesa veem."),
   item("avatar", "fenix", NIVEL_DO_AVATAR.fenix, "Fênix Dourada", "Lendário. Asas em chamas e penacho de ouro. Os quatro da mesa veem."),
   item("avatar", "dragao", NIVEL_DO_AVATAR.dragao, "Dragão Real", "Supremo. Chifres de ouro e a coroa do KING com os naipes. Os quatro da mesa veem."),
+  // A COLEÇÃO ROYAL (15/12/2026): onze personagens, todos por nível (nenhum livre). Também não se equipam.
+  item("avatar", "escudeira", NIVEL_DO_AVATAR.escudeira, "Escudeira", "A Destemida. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "aprendiz", NIVEL_DO_AVATAR.aprendiz, "Aprendiz", "O Curioso. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "princesa", NIVEL_DO_AVATAR.princesa, "Princesa", "A Prodígio. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "bobo", NIVEL_DO_AVATAR.bobo, "Bobo da Corte", "O Brincalhão. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "principe", NIVEL_DO_AVATAR.principe, "Príncipe", "O Charmoso. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "duquesa", NIVEL_DO_AVATAR.duquesa, "Duquesa", "A Elegante. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "valete", NIVEL_DO_AVATAR.valete, "Valete de Espadas", "O Ousado. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "mestre", NIVEL_DO_AVATAR.mestre, "Mestre do Baralho", "O Contador de Histórias. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "rainha", NIVEL_DO_AVATAR.rainha, "Rainha de Copas", "Especial Royal, épico. Tiara de ouro com a gema de copas. Os quatro da mesa veem."),
+  item("avatar", "rei", NIVEL_DO_AVATAR.rei, "Rei de Ouros", "Especial Royal, lendário. A coroa grande e a barba do veterano. Os quatro da mesa veem."),
+  item("avatar", "imperador", NIVEL_DO_AVATAR.imperador, "Imperador Royal", "Especial Royal máximo. Coroa imperial com os quatro naipes, manto de arminho e resplendor de ouro. Os quatro da mesa veem."),
 ];
 
 /** O item de uma toalha. */
@@ -172,8 +184,15 @@ export const proximoDesbloqueio = (nivel: number): ItemDoCatalogo | null => DESB
 // é o último lido de `meu_progresso` nesta sessão do app (memória, nunca disco). Quem decide é o
 // servidor, que pergunta ao banco; isto é apresentação. Sem leitura, só as livres aparecem abertas.
 let nivelConhecido: number | null = null;
-export function lembrarNivel(n: number | null): void { nivelConhecido = n; }
+let xpConhecido: number | null = null;
+/** Guarda o nível (e o XP total, para o seletor dizer "faltam N XP") lidos do banco. Memória, nunca disco. */
+export function lembrarNivel(n: number | null, xpTotal: number | null = null): void {
+  nivelConhecido = n;
+  xpConhecido = n === null ? null : xpTotal;
+}
 export function nivelLembrado(): number | null { return nivelConhecido; }
+/** O XP total da CONTA lido nesta execução, ou `null`. Só apresentação ("faltam N XP"). */
+export function xpLembrado(): number | null { return xpConhecido; }
 
 // ───────────────────────── leitura e escrita no banco ─────────────────────────
 

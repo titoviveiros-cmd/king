@@ -78,9 +78,9 @@ describe("o fluxo de entrada", () => {
 });
 
 describe("a coleção oferecida", () => {
-  // 14/12/2026 (Royal): onze bichos + doze personagens. O tripwire do número continua, com o número novo.
-  it("são vinte e três (onze bichos e doze personagens), e o padrão está entre elas", () => {
-    expect(AVATARES).toHaveLength(23);
+  // 15/12/2026 (Royal por nível): onze bichos + onze personagens. O tripwire do número continua, com o número novo.
+  it("são vinte e dois (onze bichos e onze personagens), e o padrão está entre elas", () => {
+    expect(AVATARES).toHaveLength(22);
     expect(AVATARES as readonly string[]).toContain(AVATAR_PADRAO);
   });
 
