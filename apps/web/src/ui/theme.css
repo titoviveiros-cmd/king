@@ -3025,6 +3025,12 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   letter-spacing:.16em;text-transform:uppercase;color:#ffe27a;opacity:.9;}
 /* O lobby da sala e o do torneio online: os personagens numa fileira própria, logo abaixo dos bichos. */
 .sl-personagens{padding-top:calc(var(--ui)*.3);border-top:1px solid rgba(244,197,66,.28);}
+/* INTEGRAÇÃO 0.3.0 (15/12/2026): com 23 opções o painel do lobby ficou mais alto que a lista de lugares que o
+   contém (`.sl-lugares`, posição relativa e rolagem própria). Centrado com translate(-50%), ele saía PELO TOPO da
+   lista em 667×375: a primeira fileira de bichos ficava fora da tela e o toque não a alcançava (avatarPendente,
+   avatarUmaVez e qaFreeze reprovaram; na base 413929f, com 11, passavam). Agora o painel nunca passa da altura da
+   lista e rola por dentro; com 11 ou em telas altas, nada muda (cabe e o limite não age). */
+.sl-avpainel{max-height:calc(100% - 8px);overflow-y:auto;overscroll-behavior:contain;}
 .tno-personagens{padding-top:4px;margin-top:2px;border-top:1px solid rgba(244,197,66,.28);}
 /* Os Itens: a coleção Royal logo depois dos Avatares por nível — doze rostos, todos "Livre". */
 .it-colecao{flex:none;display:flex;flex-direction:column;gap:clamp(4px,.9vh,8px);}
