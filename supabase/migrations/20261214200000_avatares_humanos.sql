@@ -109,7 +109,7 @@ declare
 begin
   if new.display_name is not null then
     -- Controle (C0, DEL, C1) e invisíveis de formatação: recusados ANTES de aparar (um \t na ponta não some calado).
-    if new.display_name ~ '[\x01-\x1f\x7f-\x9f­​-‏ -‮⁠-⁤﻿]' then
+    if new.display_name ~ '[\x01-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]' then
       raise exception 'nome público com caractere de controle ou invisível' using errcode = '22023';
     end if;
     v_nome := regexp_replace(new.display_name, '^[[:space:]]+|[[:space:]]+$', '', 'g');
