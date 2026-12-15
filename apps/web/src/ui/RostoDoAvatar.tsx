@@ -4,7 +4,8 @@ import { useState } from "react";
 import { desenhoDoAvatar, NIVEL_DO_AVATAR, type Avatar, type Desenho } from "./avatares.js";
 
 export function RostoDoAvatar({ d }: { d: Desenho }) {
-  return d.arte ? <img className="av-arte" src={d.arte} alt="" draggable={false} /> : <>{d.glifo}</>;
+  // os personagens humanos (coleção Royal) são RETRATOS: preenchem o círculo do avatar, em vez do tamanho do texto
+  return d.arte ? <img className={d.retrato ? "av-arte av-retrato" : "av-arte"} src={d.arte} alt="" draggable={false} /> : <>{d.glifo}</>;
 }
 
 /** O selo do avatar bloqueado, dentro do botão: cadeado e nível. */

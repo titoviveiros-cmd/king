@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AudioButton } from "./AudioPanel.js";
 import { FullscreenButton } from "./FullscreenButton.js";
 import { sfxTap } from "../audio/sounds.js";
-import { AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar, type Avatar } from "./avatares.js";
+import { AVATARES, GRUPOS_DE_AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar, type Avatar } from "./avatares.js";
 import { PreviaDoAvatar, RostoDoAvatar, SeloDeBloqueio, usePreviaDoAvatar } from "./RostoDoAvatar.js";
 import { nivelLembrado } from "../auth/cosmeticos.js";
 import { RegraDosHumanos } from "./RegraDosHumanos.js";
@@ -658,8 +658,11 @@ export function Home({
           <div className="hm-avscrim" onClick={() => setPedindoAvatar(null)} aria-hidden />
           <div className="hm-avdialogo" role="dialog" aria-label="Escolha o seu avatar">
             <span className="hm-avtitulo">Escolha o seu avatar</span>
-            <div className="hm-avatares" role="radiogroup" aria-label="Escolha o seu avatar">
-              {AVATARES.map((id) => {
+            {GRUPOS_DE_AVATARES.map((g) => (
+            <div key={g.id} className={g.id === "bichos" ? "hm-avatares" : "hm-personagens"} role="radiogroup"
+              aria-label={g.id === "bichos" ? "Escolha o seu avatar" : "Personagens da coleção Royal"}>
+              {g.id === "personagens" && <span className="hm-avlegenda" aria-hidden>Personagens · coleção Royal</span>}
+              {g.ids.map((id) => {
                 const d = desenhoDoAvatar(id);
                 const bloqueado = !avatarLiberado(id, nivelParaAvatar);
                 return (
@@ -671,7 +674,7 @@ export function Home({
                     aria-disabled={bloqueado || undefined}
                     aria-label={bloqueado ? `${d.rotulo} — bloqueado, nível ${NIVEL_DO_AVATAR[id]}` : d.rotulo}
                     title={bloqueado ? `${d.rotulo} — libera no nível ${NIVEL_DO_AVATAR[id]}` : `${d.rotulo} — ${d.persona}`}
-                    className={`hm-av${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}`}
+                    className={`hm-av${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}${d.retrato ? " av-humano" : ""}`}
                     onClick={() => {
                       sfxTap();
                       if (bloqueado) { previaDoAvatar.abrir(id); return; }
@@ -687,6 +690,7 @@ export function Home({
                 );
               })}
             </div>
+            ))}
             {previaDoAvatar.previa && <PreviaDoAvatar id={previaDoAvatar.previa} onFechar={previaDoAvatar.fechar} />}
             <button className="hm-avcancela" onClick={() => { sfxTap(); setPedindoAvatar(null); }}>
               agora não

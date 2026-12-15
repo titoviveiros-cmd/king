@@ -5,9 +5,9 @@
 // No topo, quanto falta para o PRÓXIMO desbloqueio: a progressão aparece sem virar painel. Nada de loja, preço, moeda, sorteio ou "falta pouco":
 // o único caminho para um item é jogar online e subir de nível, e a vitrine diz isso com todas as
 // letras, para ninguém achar que uma partida contra os bots vai liberar alguma coisa.
-import { desenhoDoAvatar } from "./avatares.js";
+import { HUMANOS, desenhoDoAvatar } from "./avatares.js";
 import { RostoDoAvatar } from "./RostoDoAvatar.js";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
 import type { ResumoLocal } from "../game/xpLocal.js";
@@ -111,6 +111,35 @@ function ItemDaVitrine({ item, exclusiva, nivel, equipados, ocupado, podeEquipar
         )}
       </span>
     </li>
+  );
+}
+
+/** O que a vitrine diz dos personagens: livres, sem nível, e onde se escolhe. */
+export const NOTA_DOS_PERSONAGENS = "Livres para todos, sem nível. Escolha na hora de jogar, em todas as modalidades.";
+
+/**
+ * OS PERSONAGENS DA COLEÇÃO ROYAL (KING 0.3.0) na vitrine: os doze, todos "Livre". NÃO são itens do catálogo de
+ * nível (não contam como desbloqueio, não entram no "próximo" nem na celebração): são a coleção base, como os
+ * quatro bichos livres. Aparecem aqui para quem abre os Itens saber que existem e que são de todo mundo.
+ */
+export function PersonagensDaColecao() {
+  return (
+    <section className="it-colecao cat-personagens" aria-labelledby="it-cat-personagens">
+      <h3 id="it-cat-personagens" className="it-colecao-titulo">Personagens · coleção Royal</h3>
+      <p className="it-personagens-nota">{NOTA_DOS_PERSONAGENS}</p>
+      <ul className="it-personagens">
+        {HUMANOS.map((id) => {
+          const d = desenhoDoAvatar(id);
+          return (
+            <li key={id} className="it-personagem" data-avatar={id} title={`${d.rotulo} — ${d.persona}`}>
+              <span className="sl-av s0 it-personagem-rosto" aria-hidden><RostoDoAvatar d={d} /></span>
+              <b>{d.rotulo}</b>
+              <span className="it-personagem-estado">Livre</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -219,7 +248,8 @@ export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso
         {progresso && !equipados && demorou && <p className="it-explica" role="status">{SEM_ESCOLHAS}</p>}
         <div className="it-lista">
           {CATEGORIAS.map((cat) => (
-            <section key={cat.id} className={`it-categoria cat-${cat.id}`} aria-labelledby={`it-cat-${cat.id}`}>
+            <Fragment key={cat.id}>
+            <section className={`it-categoria cat-${cat.id}`} aria-labelledby={`it-cat-${cat.id}`}>
               <h3 id={`it-cat-${cat.id}`} className="it-cat-titulo">{cat.nome}</h3>
               <ul className={`it-itens${cat.exclusiva ? " exclusiva" : ""}`}>
                 {CATALOGO.filter((i) => i.categoria === cat.id).map((item) => (
@@ -228,6 +258,8 @@ export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso
                 ))}
               </ul>
             </section>
+            {cat.id === "avatar" && <PersonagensDaColecao />}
+            </Fragment>
           ))}
         </div>
         {aviso && <p className="it-aviso" role="status">{aviso}</p>}

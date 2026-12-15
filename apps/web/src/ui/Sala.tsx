@@ -22,7 +22,7 @@ import { analytics } from "../analytics/analytics.js";
 import { enviarConvite, linkDoConvite } from "../net/convite.js";
 import type { AssentoLido, EstadoDaSalaLido } from "../net/clienteKing.js";
 import type { EstadoDaConexao } from "../game/useKingOnline.js";
-import { AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar } from "./avatares.js";
+import { GRUPOS_DE_AVATARES, NIVEL_DO_AVATAR, avatarLiberado, desenhoDoAvatar } from "./avatares.js";
 import { PreviaDoAvatar, RostoDoAvatar, SeloDeBloqueio, usePreviaDoAvatar } from "./RostoDoAvatar.js";
 import { nivelLembrado } from "../auth/cosmeticos.js";
 import { classeDaMoldura } from "./Insignia.js";
@@ -318,8 +318,10 @@ export function SeletorDeAvatar({ atual, emUso, travado, onEscolher, nivel = niv
   return (
     <div className="sl-avpainel" role="dialog" aria-label="Escolha o seu avatar">
       <span className="sl-mesa-lb">Seu avatar</span>
-      <div className="sl-avops" role="radiogroup" aria-label="Escolha o seu avatar">
-        {AVATARES.map((id) => {
+      {GRUPOS_DE_AVATARES.map((g) => (
+      <div key={g.id} className={g.id === "bichos" ? "sl-avops" : "sl-avops sl-personagens"} role="radiogroup"
+        aria-label={g.id === "bichos" ? "Escolha o seu avatar" : "Personagens da coleção Royal"}>
+        {g.ids.map((id) => {
           const d = desenhoDoAvatar(id);
           const ocupado = emUso.has(id);
           const meuAtual = atual === id;
@@ -333,7 +335,7 @@ export function SeletorDeAvatar({ atual, emUso, travado, onEscolher, nivel = niv
               aria-checked={meuAtual}
               aria-disabled={bloqueado || undefined}
               aria-label={bloqueado ? `${d.rotulo} — bloqueado, nível ${NIVEL_DO_AVATAR[id]}` : ocupado ? `${d.rotulo} — em uso` : d.rotulo}
-              className={`sl-avop${meuAtual ? " on" : ""}${ocupado ? " emuso" : ""}${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}`}
+              className={`sl-avop${meuAtual ? " on" : ""}${ocupado ? " emuso" : ""}${bloqueado ? " bloqueado" : ""}${d.raridade ? ` av-raro raridade-${d.raridade}` : ""}${d.retrato ? " av-humano" : ""}`}
               disabled={ocupado || !!travado}
               title={bloqueado ? `${d.rotulo} — libera no nível ${NIVEL_DO_AVATAR[id]}` : ocupado ? `${d.rotulo} — em uso` : `${d.rotulo} — ${d.persona}`}
               onClick={() => (bloqueado ? previa.abrir(id) : onEscolher(id))}
@@ -345,6 +347,7 @@ export function SeletorDeAvatar({ atual, emUso, travado, onEscolher, nivel = niv
           );
         })}
       </div>
+      ))}
       {previa.previa && <PreviaDoAvatar id={previa.previa} onFechar={previa.fechar} />}
     </div>
   );

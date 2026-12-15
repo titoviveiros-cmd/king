@@ -41,7 +41,8 @@ async function abrirSeletor(page: Page, trocandoASalva = false): Promise<void> {
 test("são onze, na ordem oficial, com os três especiais no fim", async ({ page }) => {
   await abrirSeletor(page);
 
-  const opcoes = page.locator(".hm-avdialogo .hm-av");
+  // desde a coleção Royal (14/12/2026), os onze bichos têm a grade própria; os personagens vêm numa fileira abaixo
+  const opcoes = page.locator(".hm-avdialogo .hm-avatares .hm-av");
   await expect(opcoes).toHaveCount(11);
 
   const rotulos = await opcoes.evaluateAll(
@@ -94,7 +95,7 @@ test("o avatar escolhido é o do jogador na partida contra bots", async ({ page 
  */
 test("os sete bloqueados: cadeado e nível, prévia sem escolher, especiais diferenciados; os livres seguem", async ({ page }) => {
   await abrirSeletor(page);
-  const botoes = page.locator(".hm-avdialogo .hm-av");
+  const botoes = page.locator(".hm-avdialogo .hm-avatares .hm-av");
   await expect(botoes).toHaveCount(11);
   for (const [i, nome] of COLECAO.entries()) await expect(botoes.nth(i)).toHaveAttribute("aria-label", rotuloNoSeletor(nome, i));
   await expect(page.locator(".hm-avdialogo .hm-av.bloqueado")).toHaveCount(7);
@@ -128,7 +129,7 @@ test("os sete bloqueados: cadeado e nível, prévia sem escolher, especiais dife
 test("as onze cabem na tela, alcançáveis pelo dedo", async ({ page }, ti) => {
   await abrirSeletor(page);
   const vp = page.viewportSize()!;
-  const opcoes = page.locator(".hm-avdialogo .hm-av");
+  const opcoes = page.locator(".hm-avdialogo .hm-avatares .hm-av");
 
   for (let i = 0; i < 8; i++) {
     const c = await boxOf(opcoes.nth(i), `avatar ${i + 1}`);
@@ -182,7 +183,7 @@ test("avatar guardado por versões antigas é ignorado, não pré-seleciona nada
 test("os três especiais ficam centralizados na segunda linha, do mesmo tamanho e na mesma ordem", async ({ page }) => {
   await abrirSeletor(page);
   const grade = (await page.locator(".hm-avdialogo .hm-avatares").boundingBox())!;
-  const caixas = await page.locator(".hm-avdialogo .hm-av").evaluateAll((bs) => bs.map((b) => {
+  const caixas = await page.locator(".hm-avdialogo .hm-avatares .hm-av").evaluateAll((bs) => bs.map((b) => {
     const r = b.getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height, rotulo: b.getAttribute("aria-label") ?? "" };
   }));
@@ -203,4 +204,31 @@ test("os três especiais ficam centralizados na segunda linha, do mesmo tamanho 
   // o vão entre os especiais é o mesmo da primeira linha
   expect(Math.abs((especiais[1].x - especiais[0].x) - (primeira[1].x - primeira[0].x))).toBeLessThan(1);
   if (process.env.KING_SHOTS) await page.locator(".hm-avdialogo").screenshot({ path: `${process.env.KING_SHOTS}/seletor-especiais-centralizados-${test.info().project.name}.png` });
+});
+
+/**
+ * A COLEÇÃO ROYAL (14/12/2026): doze personagens humanos, LIVRES (sem conta, sem nível), numa fileira própria abaixo
+ * dos bichos. Cabem na tela de cada projeto, com alvo de toque, e escolher um começa a partida com ele na mesa.
+ */
+test("os doze personagens: abaixo dos bichos, livres, dentro da tela, e escolher leva o retrato à mesa", async ({ page }, ti) => {
+  await abrirSeletor(page);
+  const vp = page.viewportSize()!;
+  const personagens = page.locator(".hm-avdialogo .hm-personagens .hm-av");
+  await expect(personagens).toHaveCount(12);
+  await expect(page.locator(".hm-avdialogo .hm-personagens .hm-av.bloqueado")).toHaveCount(0);
+  await expect(page.locator(".hm-avdialogo .hm-personagens img.av-retrato")).toHaveCount(12);
+  const bichos = (await page.locator(".hm-avdialogo .hm-avatares").boundingBox())!;
+  for (let i = 0; i < 12; i++) {
+    const c = await boxOf(personagens.nth(i), `personagem ${i + 1}`);
+    expect(insideViewport(c as Box, vp, SUBPIXEL), `[${ti.project.name}] personagem ${i + 1} fora da tela ${fmt(c)}`).toBe(true);
+    expect(c.y, "o personagem subiu para a grade dos bichos").toBeGreaterThan(bichos.y + bichos.height - 1);
+    expect(Math.round(Math.min(c.width, c.height)), `personagem ${i + 1}: alvo de toque`).toBeGreaterThanOrEqual(30);
+  }
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
+  expect(overflow, "a fileira dos personagens criou rolagem horizontal").toBe(false);
+  if (process.env.KING_SHOTS) await page.locator(".hm-avdialogo").screenshot({ path: `${process.env.KING_SHOTS}/seletor-personagens-${ti.project.name}.png` });
+  await page.locator('.hm-avdialogo .hm-av[aria-label="Duquesa"]').click();
+  await expect(page.locator(".mesa")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".youtag .av")).toHaveAttribute("aria-label", "Duquesa");
+  await expect(page.locator(".youtag .av img.av-retrato")).toHaveCount(1);
 });

@@ -73,7 +73,7 @@ for (const [ocupado, escolhido, glifoEscolhido] of [
       if (PASTA) await b.screenshot({ path: `${PASTA}/avatar-bloqueado-${ocupado}.png` });
 
       // ── 5 · O SELETOR JÁ ESTÁ ABERTO, com o ocupado marcado e inclicável ──
-      await expect(b.locator(".sl-avop"), "o seletor não abriu sozinho").toHaveCount(11);
+      await expect(b.locator(".sl-avop"), "o seletor não abriu sozinho").toHaveCount(23); // onze bichos + doze personagens (14/12/2026)
       const oOcupado = b.locator(`.sl-avop[aria-label^="${ocupado} —"]`);
       await expect(oOcupado).toHaveClass(/emuso/);
       await expect(oOcupado).toBeDisabled();
