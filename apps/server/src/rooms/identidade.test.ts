@@ -5,8 +5,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { NIVEL_DO_AVATAR, AVATARES_LIVRES, AVATARES_DE_BOT, BICHOS, HUMANOS,
-  AVATAR_PADRAO, AVATARES, avatarDeBot, avatarValido, NOMES_DE_BOT, nomeDeBotLivre,
+import { NIVEL_DO_AVATAR, AVATARES_LIVRES, AVATARES_DE_BOT, BICHOS, HUMANOS, ESPECIAIS_ROYAL,
+  AVATAR_PADRAO, AVATARES, avatarDeBot, avatarLivre, avatarValido, NOMES_DE_BOT, nomeDeBotLivre,
 } from "./identidade.js";
 
 describe("avatar: conjunto fechado", () => {
@@ -45,13 +45,26 @@ describe("avatar: conjunto fechado", () => {
     expect(AVATARES as readonly string[]).not.toContain("tigre");
   });
 
-  it("a coleção Royal (14/12/2026): doze personagens humanos DEPOIS dos bichos, todos livres, nenhum id de bicho mudou", () => {
-    expect([...HUMANOS]).toEqual(["rainha", "rei", "valete", "princesa", "principe", "duquesa", "bobo", "escudeira", "vovo", "mestre", "conselheira", "aprendiz"]);
+  // 15/12/2026 (progressão do titular): a coleção Royal passa a ter ONZE personagens (8 regulares + 3 especiais),
+  // TODOS por nível — nenhum livre. 'vovo' e 'conselheira' saíram antes de qualquer publicação; 'imperador' entrou.
+  it("a coleção Royal: onze personagens DEPOIS dos bichos, todos por nível (nenhum livre), nenhum id de bicho mudou", () => {
+    expect([...HUMANOS]).toEqual(["escudeira", "aprendiz", "princesa", "bobo", "principe", "duquesa", "valete", "mestre", "rainha", "rei", "imperador"]);
+    expect(HUMANOS.map((h) => NIVEL_DO_AVATAR[h])).toEqual([2, 4, 5, 7, 8, 10, 11, 14, 18, 21, 25]);
+    expect([...ESPECIAIS_ROYAL]).toEqual(["rainha", "rei", "imperador"]);
     expect([...AVATARES]).toEqual([...BICHOS, ...HUMANOS]);
-    expect(AVATARES).toHaveLength(23);
+    expect(AVATARES).toHaveLength(22);
     for (const h of HUMANOS) {
-      expect(NIVEL_DO_AVATAR[h], h).toBe(1);
+      expect(NIVEL_DO_AVATAR[h], h).toBeGreaterThan(1);
+      expect(avatarLivre(h), h).toBe(false);
       expect(avatarValido(h)).toBe(h);
+    }
+    expect([...AVATARES_LIVRES]).toEqual(["leao", "coruja", "panda", "sapo"]);
+    // os ids retirados (nunca publicados) são desconhecidos: viram o padrão, como qualquer lixo
+    for (const fora of ["vovo", "conselheira"]) { expect(avatarValido(fora)).toBe(AVATAR_PADRAO); expect(avatarLivre(fora)).toBe(false); }
+    // chaves do protótipo nunca são "livres" nem válidas
+    for (const p of ["__proto__", "constructor", "toString", "hasOwnProperty", "valueOf"]) {
+      expect(avatarLivre(p), p).toBe(false);
+      expect(avatarValido(p), p).toBe(AVATAR_PADRAO);
     }
     // os bots continuam SÓ com os oito bichos comuns, na mesma ordem
     expect([...AVATARES_DE_BOT]).toEqual(["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio"]);
@@ -159,23 +172,25 @@ describe("contrato com o cliente", () => {
  */
 describe("a coleção depois da troca", () => {
   // 14/12/2026 (Royal): o tripwire continua — onze BICHOS, com os níveis da migração de 01/12 — e ganha o par dele:
-  // doze HUMANOS, nível 1, na migração nova. AVATARES = 23 (o número também não muda em silêncio).
+  // onze HUMANOS (15/12), cada um no nível da migração nova. AVATARES = 22 (o número também não muda em silêncio).
   it("são exatamente onze, e o número não muda em silêncio; os níveis são os da migração do banco", () => {
     expect(BICHOS).toHaveLength(11);
     expect(new Set(BICHOS).size).toBe(11);
-    expect(AVATARES).toHaveLength(23);
-    expect(new Set(AVATARES).size).toBe(23);
+    expect(AVATARES).toHaveLength(22);
+    expect(new Set(AVATARES).size).toBe(22);
     const ler = (m: string) => readFileSync(fileURLToPath(new URL(`../../../../supabase/migrations/${m}`, import.meta.url)), "utf8");
     const sql = ler("20261202120000_avatares.sql");
     for (const a of BICHOS.filter((x) => NIVEL_DO_AVATAR[x] > 1)) expect(sql).toMatch(new RegExp(`when p_avatar = '${a}'\\s+then\\s+${NIVEL_DO_AVATAR[a]}\\b`));
     expect(sql).toContain(`when p_avatar in (${BICHOS.filter((x) => NIVEL_DO_AVATAR[x] === 1).map((x) => `'${x}'`).join(", ")}) then  1`);
     expect(sql).toContain(`array[${BICHOS.slice(0, 8).map((x) => `'${x}'`).join(", ")},`);
-    // a migração da coleção Royal: os mesmos níveis dos bichos, e os doze personagens no nível 1
+    // a migração da coleção Royal: os mesmos níveis dos bichos, e cada personagem no MESMO nível deste espelho
     const royal = ler("20261214200000_avatares_humanos.sql").replace(/\s+/g, " ");
-    for (const a of BICHOS.filter((x) => NIVEL_DO_AVATAR[x] > 1)) expect(royal).toMatch(new RegExp(`when p_avatar = '${a}' then ${NIVEL_DO_AVATAR[a]}\\b`));
+    for (const a of [...BICHOS, ...HUMANOS].filter((x) => NIVEL_DO_AVATAR[x] > 1)) expect(royal).toMatch(new RegExp(`when p_avatar = '${a}' then ${NIVEL_DO_AVATAR[a]}\\b`));
     expect(royal).toContain(`when p_avatar in (${BICHOS.filter((x) => NIVEL_DO_AVATAR[x] === 1).map((x) => `'${x}'`).join(", ")}) then 1`);
-    expect(royal).toContain(`when p_avatar in (${HUMANOS.map((x) => `'${x}'`).join(", ")}) then 1`);
-    expect(royal, "a porta do servidor não pode mudar nesta migração").not.toContain("avatares_do_jogador(");
+    for (const fora of ["vovo", "conselheira"]) expect(royal.split("$$").filter((_, i) => i % 2 === 1).join(" ")).not.toContain(`'${fora}'`);
+    // a porta NOVA lista os 22 na ordem do catálogo; a antiga (do servidor 681bec6) não é tocada
+    expect(royal).toContain(`array[${AVATARES.map((x) => `'${x}'`).join(", ")}]`);
+    expect(royal, "a porta do servidor antigo não pode mudar nesta migração").not.toContain("avatares_do_jogador(");
   });
 
   it("o macaco está de volta e a capivara saiu", () => {
@@ -185,8 +200,7 @@ describe("a coleção depois da troca", () => {
   });
 
   it("o sapo fecha os livres, e o unicórnio, os desbloqueáveis comuns", () => {
-    // desde a coleção Royal, AVATARES_LIVRES também tem os doze personagens (que vêm depois dos onze bichos)
-    expect(AVATARES.indexOf("sapo")).toBe(AVATARES_LIVRES.filter((a) => (BICHOS as readonly string[]).includes(a)).length - 1);
+    expect(AVATARES.indexOf("sapo")).toBe(AVATARES_LIVRES.length - 1);
     expect(AVATARES[7]).toBe("unicornio");
   });
 

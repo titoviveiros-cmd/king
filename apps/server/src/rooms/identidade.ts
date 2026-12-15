@@ -33,24 +33,25 @@ export const BICHOS = [
   "dragao",   // Dragão Real — supremo                                     (nível 26)
 ] as const;
 
-// A COLEÇÃO ROYAL (KING 0.3.0, 14/12/2026): doze PERSONAGENS HUMANOS estilizados, LIVRES para todos (nível 1),
-// como coleção base. Entram DEPOIS dos bichos: nenhum id, nível ou posição dos onze muda, e nada é revogado. São
-// livres, então a sala nunca pergunta ao banco por eles (`avatarLivre`), e os bots NÃO os recebem (`AVATARES_DE_BOT`
-// continua com os oito bichos comuns). O banco os conhece pela migração 20261214200000_avatares_humanos.sql, que só
-// acrescenta o nível 1 deles a `king_private.nivel_do_avatar` (para o perfil do ranking aceitar a escolha).
+// A COLEÇÃO ROYAL (KING 0.3.0): ONZE PERSONAGENS HUMANOS estilizados — oito regulares e três especiais —,
+// DESBLOQUEÁVEIS POR NÍVEL como os bichos (progressão do titular, 15/12/2026). Nenhum é livre: a sala pergunta ao banco
+// por eles exatamente como pergunta pela raposa (`avatarLivre` é falso), pela porta `king_private.avatares_da_conta`.
+// Entram DEPOIS dos bichos: nenhum id, nível ou posição dos onze bichos muda, e nada é revogado. 'vovo' e
+// 'conselheira' saíram da coleção antes de qualquer publicação (não existem em d7c11b8/681bec6): para o servidor são
+// ids desconhecidos, recusados como qualquer outro. Os bots NÃO os recebem (`AVATARES_DE_BOT` = os oito bichos comuns).
+// Os níveis são os de `king_private.nivel_do_avatar` (migração 20261214200000_avatares_humanos.sql).
 export const HUMANOS = [
-  "rainha",      // Rainha de Copas — a estrategista
-  "rei",         // Rei de Ouros — o veterano
-  "valete",      // Valete de Espadas — o ousado
-  "princesa",    // Princesa — a prodígio
-  "principe",    // Príncipe — o charmoso
-  "duquesa",     // Duquesa — a elegante
-  "bobo",        // Bobo da Corte — o brincalhão
-  "escudeira",   // Escudeira — a destemida
-  "vovo",        // Vovó — a matriarca da mesa
-  "mestre",      // Mestre do Baralho — o contador de histórias
-  "conselheira", // Conselheira — a serena
-  "aprendiz",    // Aprendiz — o curioso
+  "escudeira",   // Escudeira — a destemida                       (nível 2)
+  "aprendiz",    // Aprendiz — o curioso                          (nível 4)
+  "princesa",    // Princesa — a prodígio                         (nível 5)
+  "bobo",        // Bobo da Corte — o brincalhão                  (nível 7)
+  "principe",    // Príncipe — o charmoso                         (nível 8)
+  "duquesa",     // Duquesa — a elegante                          (nível 10)
+  "valete",      // Valete de Espadas — o ousado                  (nível 11)
+  "mestre",      // Mestre do Baralho — o contador de histórias   (nível 14)
+  "rainha",      // Rainha de Copas — a estrategista   · especial (nível 18)
+  "rei",         // Rei de Ouros — o veterano          · especial (nível 21)
+  "imperador",   // Imperador Royal — o soberano       · especial máximo (nível 25)
 ] as const;
 
 /** O conjunto fechado: os bichos, depois os personagens. */
@@ -61,15 +62,19 @@ export type Avatar = (typeof AVATARES)[number];
 /** O nível em que cada avatar libera. Espelho de `king_private.nivel_do_avatar` (teste de contrato). */
 export const NIVEL_DO_AVATAR: Readonly<Record<Avatar, number>> = {
   leao: 1, coruja: 1, panda: 1, sapo: 1, raposa: 3, macaco: 6, tucano: 9, unicornio: 12, "leao-imperial": 20, fenix: 23, dragao: 26,
-  rainha: 1, rei: 1, valete: 1, princesa: 1, principe: 1, duquesa: 1, bobo: 1, escudeira: 1, vovo: 1, mestre: 1, conselheira: 1, aprendiz: 1,
+  escudeira: 2, aprendiz: 4, princesa: 5, bobo: 7, principe: 8, duquesa: 10, valete: 11, mestre: 14, rainha: 18, rei: 21, imperador: 25,
 };
-/** De todo mundo, com ou sem conta: é o que vale quando o progresso não pode ser verificado (4 bichos + 12 personagens). */
+/** De todo mundo, com ou sem conta: é o que vale quando o progresso não pode ser verificado (só os 4 bichos livres). */
 export const AVATARES_LIVRES: readonly Avatar[] = AVATARES.filter((a) => NIVEL_DO_AVATAR[a] === 1);
-/** Os três especiais. Nunca vão para um bot: são conquista de quem joga. */
+/** Os três especiais dos bichos. Nunca vão para um bot: são conquista de quem joga. */
 export const AVATARES_ESPECIAIS: readonly Avatar[] = ["leao-imperial", "fenix", "dragao"];
+/** Os três especiais da coleção Royal (nenhum personagem vai para bot, especial ou não). */
+export const ESPECIAIS_ROYAL: readonly Avatar[] = ["rainha", "rei", "imperador"];
 /** Os que um bot pode receber: os OITO bichos comuns, como sempre (os personagens são de quem joga). */
 export const AVATARES_DE_BOT: readonly Avatar[] = BICHOS.filter((a) => !AVATARES_ESPECIAIS.includes(a));
-export const avatarLivre = (a: string): boolean => (NIVEL_DO_AVATAR as Record<string, number>)[a] === 1;
+/** Livre = nível 1. `Object.hasOwn`: `__proto__`, `constructor` e afins nunca chegam ao protótipo. */
+export const avatarLivre = (a: string): boolean =>
+  typeof a === "string" && Object.hasOwn(NIVEL_DO_AVATAR, a) && NIVEL_DO_AVATAR[a as Avatar] === 1;
 
 // ═══════════════════════════════ TEMA DA MESA ═══════════════════════════════
 //
