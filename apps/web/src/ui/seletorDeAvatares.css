@@ -1,0 +1,72 @@
+/* O SELETOR DE AVATARES (KING 0.3.0, progressão Royal). Tokens rl-* de royal.css.
+   Tamanho pela ALTURA da tela (o app é landscape): em 640×360 cada regular tem ~46px e cada especial ~56px; em 1280×720,
+   76px e 92px. As duas coleções ficam lado a lado quando cabem e uma embaixo da outra quando não; quem rola é o
+   CONTÊINER (diálogo da Home, painel do lobby, vitrine), nunca a página. Animação só em opacity/transform, e nenhuma
+   com prefers-reduced-motion. */
+.sa{--sa-tam:clamp(42px,12.4vh,76px);--sa-gap:clamp(4px,1.1vh,9px);
+  display:flex;flex-direction:column;align-items:stretch;gap:var(--sa-gap);width:100%;min-width:0;}
+.sa-colecoes{display:flex;flex-wrap:wrap;justify-content:center;gap:calc(var(--sa-gap)*1.6);}
+.sa-colecao{flex:1 1 calc(var(--sa-tam)*4 + var(--sa-gap)*5);max-width:calc(var(--sa-tam)*4.8 + var(--sa-gap)*6);
+  display:flex;flex-direction:column;align-items:center;gap:var(--sa-gap);
+  padding:calc(var(--sa-gap)*.8) var(--sa-gap) calc(var(--sa-gap)*1.2);border-radius:var(--rl-raio-md);
+  background:var(--rl-painel);border:1px solid var(--rl-borda-violeta);box-shadow:var(--rl-luz-topo);}
+.sa-royal{border-color:var(--rl-borda-ouro-fina);}
+.sa-titulo{margin:0;display:flex;align-items:baseline;gap:8px;font-family:var(--rl-fonte-titulo);font-weight:800;
+  font-size:clamp(.66rem,1.9vh,.9rem);letter-spacing:.16em;text-transform:uppercase;}
+.sa-titulo span{background:var(--rl-ouro-texto);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.sa-titulo small{font-family:var(--rl-fonte-corpo);font-weight:700;letter-spacing:0;color:var(--rl-violeta-claro);font-size:.82em;}
+.sa-grade{display:grid;grid-template-columns:repeat(4,var(--sa-tam));gap:calc(var(--sa-gap)*1.4) var(--sa-gap);justify-content:center;}
+.sa-especiais{display:flex;justify-content:center;align-items:flex-end;gap:calc(var(--sa-gap)*1.6);
+  padding-top:calc(var(--sa-gap)*.6);border-top:1px solid var(--rl-borda-ouro-fina);width:100%;}
+
+.sa-av{position:relative;width:var(--sa-tam);height:var(--sa-tam);padding:0;border-radius:50%;cursor:pointer;
+  display:grid;place-items:center;background:radial-gradient(circle at 40% 30%,var(--rl-roxo-medio),var(--rl-roxo-fundo));
+  border:2px solid rgba(244,197,66,.55);box-shadow:var(--rl-sombra-1);
+  font-size:calc(var(--sa-tam)*.56);line-height:1;transition:transform var(--rl-dur-rapida) var(--rl-curva-sai);}
+.sa-av .sa-rosto{width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center;}
+.sa-av .av-arte{width:82%;height:82%;object-fit:contain;}
+.sa-av .av-retrato{width:100%;height:100%;}
+.sa-av.sa-esp{--sa-esp:calc(var(--sa-tam)*1.2);width:var(--sa-esp);height:var(--sa-esp);border-width:2.5px;
+  border-color:var(--rl-ouro);box-shadow:var(--rl-sombra-1),0 0 0 2px rgba(138,70,255,.55),var(--rl-brilho-ouro);}
+.sa-av[data-avatar="imperador"],.sa-av[data-avatar="dragao"]{--sa-esp:calc(var(--sa-tam)*1.3);}
+.sa-av:not(.bloqueado):not(:disabled):hover{transform:translateY(-2px);}
+.sa-av:active{transform:translateY(1px);}
+.sa-av:focus-visible{outline:3px solid var(--rl-ouro-claro);outline-offset:3px;}
+.sa-av.on{border-color:var(--rl-ouro-claro);box-shadow:0 0 0 3px var(--rl-ouro),var(--rl-brilho-ouro);}
+
+/* BLOQUEADO: visível, apagado e com o selo "Nível N" (o clique só consulta) */
+.sa-av.bloqueado{cursor:help;border-color:rgba(176,138,255,.35);box-shadow:none;}
+.sa-av.bloqueado .sa-rosto{opacity:.5;filter:grayscale(.85) brightness(.8);}
+.sa-av.emuso{opacity:.45;cursor:default;}
+.sa-av.emuso .sa-rosto{filter:grayscale(1);}
+.sa-av:disabled{cursor:default;}
+.sa-selo{position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);white-space:nowrap;
+  font:800 clamp(8px,1.9vh,10.5px)/1.35 var(--rl-fonte-titulo);color:var(--rl-ouro-claro);
+  padding:0 5px;border-radius:var(--rl-raio-pilula);background:rgba(18,8,34,.92);border:1px solid var(--rl-borda-ouro);}
+.sa-selo.sa-emuso{color:#fff;border-color:rgba(255,255,255,.3);}
+/* os próximos desbloqueios: aro violeta e a fita "Próximo" */
+.sa-av.proximo{border-color:var(--rl-violeta);box-shadow:0 0 0 2px rgba(155,108,255,.45);}
+.sa-av.proximo .sa-rosto{opacity:.72;}
+.sa-marca{position:absolute;left:50%;top:-7px;transform:translateX(-50%);white-space:nowrap;font-style:normal;
+  font:800 clamp(7.5px,1.7vh,9.5px)/1.3 var(--rl-fonte-titulo);letter-spacing:.06em;text-transform:uppercase;
+  padding:0 5px;border-radius:var(--rl-raio-pilula);color:#fff;background:var(--rl-gema);}
+/* recém-conquistado (o do nível atual da conta): fita de ouro e um brilho que respira, discreto */
+.sa-marca.sa-novo{color:var(--rl-tinta-ouro);background:var(--rl-ouro-metal);}
+.sa-av.novo::after{content:"";position:absolute;inset:-4px;border-radius:50%;pointer-events:none;
+  box-shadow:0 0 14px 3px rgba(244,197,66,.6);opacity:.35;animation:saNovo 2.4s ease-in-out infinite;}
+@keyframes saNovo{0%,100%{opacity:.25;}50%{opacity:.9;}}
+
+.sa-info{margin:0;min-height:1.35em;text-align:center;font-family:var(--rl-fonte-corpo);font-weight:700;
+  font-size:clamp(.66rem,1.9vh,.86rem);line-height:1.3;color:var(--rl-violeta-claro);}
+
+/* OS CONTÊINERES: o diálogo da Home e o painel do lobby ficam mais largos e rolam por dentro (nunca saem da tela) */
+.hm-avdialogo.sa-dialogo{width:min(96vw,880px);max-height:calc(100dvh - 10px);overflow-y:auto;overscroll-behavior:contain;
+  gap:calc(var(--sa-gap,6px)*1);}
+.sl-avpainel.sa-dialogo{width:min(100%,880px);max-width:100%;box-sizing:border-box;}
+.tno-seletor{width:100%;}
+
+@media (prefers-reduced-motion:reduce){
+  .sa-av{transition:none;}
+  .sa-av.novo::after{animation:none;opacity:.6;}
+  .sa-av:not(.bloqueado):not(:disabled):hover{transform:none;}
+}

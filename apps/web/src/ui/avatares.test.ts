@@ -95,10 +95,14 @@ describe("a coleção final: onze, com o Macaco, o Unicórnio e os três especia
   it("são exatamente onze: 4 livres e 7 desbloqueáveis, nos níveis da decisão de 01/12/2026", () => {
     expect(BICHOS).toHaveLength(11);
     expect(AVATARES_LIVRES.filter((a) => !ehHumano(a))).toEqual(["leao", "coruja", "panda", "sapo"]);
-    // e, desde a coleção Royal, os doze personagens também são livres
-    expect(AVATARES_LIVRES).toEqual(["leao", "coruja", "panda", "sapo", ...HUMANOS]);
-    expect(AVATARES.filter((a) => NIVEL_DO_AVATAR[a] > 1).map((a) => [a, NIVEL_DO_AVATAR[a]])).toEqual([
+    // a coleção Royal (15/12/2026) é POR NÍVEL: os livres voltam a ser só os quatro bichos
+    expect(AVATARES_LIVRES).toEqual(["leao", "coruja", "panda", "sapo"]);
+    expect(BICHOS.filter((a) => NIVEL_DO_AVATAR[a] > 1).map((a) => [a, NIVEL_DO_AVATAR[a]])).toEqual([
       ["raposa", 3], ["macaco", 6], ["tucano", 9], ["unicornio", 12], ["leao-imperial", 20], ["fenix", 23], ["dragao", 26],
+    ]);
+    expect(HUMANOS.map((a) => [a, NIVEL_DO_AVATAR[a]])).toEqual([
+      ["escudeira", 2], ["aprendiz", 4], ["princesa", 5], ["bobo", 7], ["principe", 8], ["duquesa", 10],
+      ["valete", 11], ["mestre", 14], ["rainha", 18], ["rei", 21], ["imperador", 25],
     ]);
     expect(AVATARES_ESPECIAIS).toEqual(["leao-imperial", "fenix", "dragao"]);
     expect(AVATARES_DE_BOT).toHaveLength(8);
@@ -122,11 +126,14 @@ describe("a coleção final: onze, com o Macaco, o Unicórnio e os três especia
 
   it("sem nível verificável, só os quatro livres; com nível, até ele, e nunca além", () => {
     expect(AVATARES.filter((a) => avatarLiberado(a, null))).toEqual([...AVATARES_LIVRES]);
-    expect(AVATARES.filter((a) => avatarLiberado(a, 2))).toEqual([...AVATARES_LIVRES]);
-    expect(AVATARES.filter((a) => avatarLiberado(a, 3))).toEqual(["leao", "coruja", "panda", "sapo", "raposa", ...HUMANOS]);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 1))).toEqual([...AVATARES_LIVRES]);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 2))).toEqual([...AVATARES_LIVRES, "escudeira"]);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 3))).toEqual(["leao", "coruja", "panda", "sapo", "raposa", "escudeira"]);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 24))).not.toContain("imperador");
+    expect(AVATARES.filter((a) => avatarLiberado(a, 25))).toContain("imperador");
     expect(AVATARES.filter((a) => avatarLiberado(a, 25))).not.toContain("dragao");
-    expect(AVATARES.filter((a) => avatarLiberado(a, 26))).toHaveLength(23);
-    // o bicho bloqueado continua bloqueado no nível 1, mesmo com os personagens livres
+    expect(AVATARES.filter((a) => avatarLiberado(a, 26))).toHaveLength(22);
+    // nada acima do nível 1 abre no nível 1 — bicho ou personagem
     for (const a of ["raposa", "macaco", "tucano", "unicornio", "leao-imperial", "fenix", "dragao"] as const) expect(avatarLiberado(a, 1), a).toBe(false);
   });
 
