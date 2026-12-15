@@ -2855,6 +2855,8 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .ovcard.itens .it-lado{flex-direction:column;align-items:flex-end;gap:2px;}
   .ovcard.itens > *{grid-column:1;min-width:0;}
   .ovcard.itens > .it-lista{grid-column:2;grid-row:1 / -1;}
+  /* "Neste aparelho" sai da coluna do nível (lá o Voltar cobria a origem do XP) e vai para o FIM da área rolável, sem cortar os avatares do topo */
+  .ovcard.itens > .it-lista > .it-local{order:99;margin:6px auto 2px;}
   .ovcard.itens > .it-fechar{grid-row:6;align-self:end;margin:4px auto;}
   .ovcard.itens h2{font-size:1rem;}
   .it-resumo{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;}
@@ -2862,7 +2864,10 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .it-xp{min-width:0;flex:1;}
   .it-xp-linha{flex-wrap:wrap;gap:0 8px;}
   .it-proxima{justify-content:flex-start;}
-  .ovcard.itens .it-contagem{margin:0;text-align:left;}
+  .ovcard.itens .it-contagem{margin:0;text-align:left;font-size:.66rem;line-height:1.25;}
+  .ovcard.itens .it-heroi .it-heroi-av{width:calc(var(--ui)*2.2);height:calc(var(--ui)*2.2);}
+  .ovcard.itens .it-proxima .it-amostra{width:44px;}
+  .ovcard.itens > .it-fechar{min-height:34px;padding-top:4px;padding-bottom:4px;}
   .it-explica{margin:2px 0 6px;}
   .it-origem{margin-top:4px;}
 }

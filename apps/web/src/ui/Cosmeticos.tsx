@@ -283,9 +283,10 @@ export function VitrineDeItens({ progresso, comSessao, equipados, ocupado, aviso
         {progresso
           ? <ResumoDoNivel p={progresso} moldura={podeEquipar ? molduraEquipada(equipados!) : null} />
           : <p className="it-explica" role="status">{!comSessao ? SEM_SESSAO : demorou ? SEM_PROGRESSO : LENDO}</p>}
-        {local && <BlocoNesteAparelho local={local} />}
         {progresso && !equipados && demorou && <p className="it-explica" role="status">{SEM_ESCOLHAS}</p>}
         <div className="it-lista">
+          {/* "Neste aparelho" mora na área rolável: no celular deitado a coluna do nível não o comporta e o Voltar cobria a origem do XP */}
+          {local && <BlocoNesteAparelho local={local} />}
           {progresso && <VitrineDaConta nivel={progresso.nivel} />}
           {CATEGORIAS.map((cat) => (
             <Fragment key={cat.id}>
