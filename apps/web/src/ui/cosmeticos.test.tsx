@@ -60,13 +60,16 @@ const CURVA: [ItemId, number][] = [
   ["moldura-onix", 11], ["mesa-preta", 12], ["baralho-ouro-negro", 13], ["reacao-aplauso", 14], ["moldura-diamante", 15],
   ["moldura-esmeralda", 16], ["baralho-rubi", 17], ["baralho-marfim", 18],
 ];
-/** Os SETE avatares (01/12/2026): os níveis dos 18 itens acima não mudam. */
+/**
+ * Os avatares DE NÍVEL: os três especiais dos bichos (01/12/2026) — raposa, macaco, tucano e unicórnio são LIVRES desde
+ * 15/12/2026 (decisão definitiva do titular) e deixaram de ser recompensa — e os onze personagens Royal. Os níveis dos
+ * 18 itens acima não mudam.
+ */
 const AVATARES_NA_CURVA: readonly (readonly [string, number])[] = [
-  ["avatar-raposa", 3], ["avatar-macaco", 6], ["avatar-tucano", 9], ["avatar-unicornio", 12],
   ["avatar-leao-imperial", 20], ["avatar-fenix", 23], ["avatar-dragao", 26],
-  // a coleção Royal (15/12/2026): os onze personagens, por nível — os níveis dos itens acima continuam os mesmos
-  ["avatar-escudeira", 2], ["avatar-aprendiz", 4], ["avatar-princesa", 5], ["avatar-bobo", 7], ["avatar-principe", 8],
-  ["avatar-duquesa", 10], ["avatar-valete", 11], ["avatar-mestre", 14], ["avatar-rainha", 18], ["avatar-rei", 21], ["avatar-imperador", 25],
+  // a coleção Royal: os onze personagens, por nível — os níveis dos itens acima continuam os mesmos
+  ["avatar-escudeira", 2], ["avatar-aprendiz", 3], ["avatar-princesa", 5], ["avatar-bobo", 6], ["avatar-principe", 8],
+  ["avatar-duquesa", 9], ["avatar-valete", 12], ["avatar-mestre", 15], ["avatar-rainha", 18], ["avatar-rei", 21], ["avatar-imperador", 25],
 ];
 /** A curva inteira, na ordem da celebração: por nível, e no mesmo nível os itens antigos antes do avatar. */
 const CURVA_TODA = [...CURVA, ...AVATARES_NA_CURVA].sort((x, y) => x[1] - y[1]);
@@ -74,12 +77,14 @@ const CURVA_TODA = [...CURVA, ...AVATARES_NA_CURVA].sort((x, y) => x[1] - y[1]);
 describe("o catálogo é FECHADO, por categoria, e é o mesmo do banco", () => {
   // 15/12/2026: + os onze avatares Royal (por nível). O que este teste protege — o catálogo fechado, a curva dos 18 itens
   // intocada, os livres e a ordem da celebração — continua conferido; só a contagem de avatares cresce.
-  it("40 itens em cinco categorias (36 desbloqueáveis); a curva dos 18 não muda; livres: duas mesas e duas reações", () => {
+  it("36 itens em cinco categorias (32 desbloqueáveis); a curva dos 18 não muda; livres: duas mesas e duas reações", () => {
     expect(CATEGORIAS.map((c) => c.id)).toEqual(["avatar", "moldura", "baralho", "mesa", "reacao"]);
-    expect(CATALOGO).toHaveLength(40);
-    expect(DESBLOQUEAVEIS).toHaveLength(36);
+    expect(CATALOGO).toHaveLength(36);
+    expect(DESBLOQUEAVEIS).toHaveLength(32);
+    // os quatro bichos liberados em 15/12/2026 NÃO são recompensa: fora do catálogo de nível (e da celebração)
+    for (const a of ["raposa", "macaco", "tucano", "unicornio"]) expect(CATALOGO.some((i) => i.id === `avatar-${a}`), a).toBe(false);
     expect(CATALOGO.filter((i) => i.categoria === "avatar").map((i) => i.nome))
-      .toEqual(["Raposa", "Macaco", "Tucano", "Unicórnio", "Leão Imperial", "Fênix Dourada", "Dragão Real",
+      .toEqual(["Leão Imperial", "Fênix Dourada", "Dragão Real",
         "Escudeira", "Aprendiz", "Princesa", "Bobo da Corte", "Príncipe", "Duquesa", "Valete de Espadas", "Mestre do Baralho",
         "Rainha de Copas", "Rei de Ouros", "Imperador Royal"]);
     expect(CATALOGO.filter((i) => i.categoria === "moldura").map((i) => i.nome))
@@ -98,7 +103,7 @@ describe("o catálogo é FECHADO, por categoria, e é o mesmo do banco", () => {
     // depois do 18, só os especiais (bichos e Royal), cada um num nível mais alto
     expect(CURVA_TODA.filter(([, x]) => x > 18).map(([i]) => i)).toEqual(["avatar-leao-imperial", "avatar-rei", "avatar-fenix", "avatar-imperador", "avatar-dragao"]);
     expect(CATEGORIAS.filter((c) => c.exclusiva).map((c) => c.id)).toEqual(["mesa"]);
-    expect(CATALOGO.filter((i) => i.categoria === "avatar")).toHaveLength(18);
+    expect(CATALOGO.filter((i) => i.categoria === "avatar")).toHaveLength(14);
   });
 
   it("os níveis daqui são os MESMOS da migração do catálogo (o banco é quem recusa) — e as toalhas e reações, as MESMAS do servidor", () => {
@@ -286,16 +291,18 @@ describe("a celebração: uma vez por item, por conta", () => {
     expect(paraCelebrar(2, "a").map((i) => i.id)).toEqual(["moldura-real", "avatar-escudeira"]);
     marcarCelebrados("a", ["moldura-real", "avatar-escudeira"]);
     expect(paraCelebrar(2, "a")).toEqual([]);
-    expect(paraCelebrar(4, "a").map((i) => i.id)).toEqual(["mesa-vinho", "avatar-raposa", "baralho-imperial", "avatar-aprendiz"]);
-    marcarCelebrados("a", ["mesa-vinho", "avatar-raposa", "baralho-imperial", "avatar-aprendiz"]);
+    // 15/12/2026: raposa, macaco, tucano e unicórnio são livres — não são celebrados em nível nenhum
+    expect(paraCelebrar(4, "a").map((i) => i.id)).toEqual(["mesa-vinho", "avatar-aprendiz", "baralho-imperial"]);
+    marcarCelebrados("a", ["mesa-vinho", "avatar-aprendiz", "baralho-imperial"]);
     expect(paraCelebrar(10, "a").map((i) => i.id))
-      .toEqual(["reacao-fogo", "avatar-princesa", "reacao-coroa", "avatar-macaco", "moldura-rubi", "avatar-bobo", "mesa-azul", "avatar-principe",
-        "baralho-safira", "avatar-tucano", "mesa-esmeralda", "reacao-caveira", "avatar-duquesa"]);
+      .toEqual(["reacao-fogo", "avatar-princesa", "reacao-coroa", "avatar-bobo", "moldura-rubi", "mesa-azul", "avatar-principe",
+        "baralho-safira", "avatar-duquesa", "mesa-esmeralda", "reacao-caveira"]);
+    expect(paraCelebrar(26, "a").map((i) => i.id).filter((id) => /raposa|macaco|tucano|unicornio/.test(id))).toEqual([]);
   });
 
   it("outra conta no mesmo aparelho não herda o que a primeira já viu", () => {
     marcarCelebrados("a", ["moldura-real", "mesa-vinho"]);
-    expect(paraCelebrar(3, "b").map((i) => i.id)).toEqual(["moldura-real", "avatar-escudeira", "mesa-vinho", "avatar-raposa"]);
+    expect(paraCelebrar(3, "b").map((i) => i.id)).toEqual(["moldura-real", "avatar-escudeira", "mesa-vinho", "avatar-aprendiz"]);
   });
 
   it("armazenamento quebrado ou corrompido não derruba nada", () => {
@@ -362,14 +369,14 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
     expect(secoes.map((s) => s.querySelector(".it-cat-titulo")!.text)).toEqual(["Avatares", "Molduras", "Baralhos", "Mesas", "Reações"]);
     expect(secoes.map((s) => s.querySelectorAll(".it-item").map((li) => li.getAttribute("data-item"))))
       .toEqual(CATEGORIAS.map((c) => (c.id === "avatar" ? [] : CATALOGO.filter((i) => i.categoria === c.id).map((i) => i.id))));
-    // os avatares: o seletor, com as duas coleções, todos os do catálogo e os quatro livres
+    // os avatares: o seletor, com as duas coleções, todos os do catálogo e os OITO livres (15/12/2026)
     expect(secoes[0].querySelectorAll(".sa-av").map((b) => b.getAttribute("data-avatar")).sort())
-      .toEqual([...CATALOGO.filter((i) => i.categoria === "avatar").map((i) => i.valor), "leao", "coruja", "panda", "sapo"].sort());
+      .toEqual([...CATALOGO.filter((i) => i.categoria === "avatar").map((i) => i.valor), "leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio"].sort());
     expect(item(r, "mesa-azul").querySelector(".it-estado")!.text).toBe("Desbloqueado");
     expect(item(r, "mesa-preta").querySelector(".it-estado")!.text).toBe("🔒 Nível 12");
-    // no nível 8: os 7 itens de antes, Raposa (3) e Macaco (6) e os Royal Escudeira, Aprendiz, Princesa, Bobo e Príncipe
-    expect(r.querySelector(".it-contagem")!.text).toBe(`✓ 14 desbloqueados · 🔒 ${DESBLOQUEAVEIS.length - 14} bloqueados`);
-    expect(DESBLOQUEAVEIS.length - 14).toBe(22);
+    // no nível 8: os 7 itens de antes e os Royal Escudeira (2), Aprendiz (3), Princesa (5), Bobo (6) e Príncipe (8)
+    expect(r.querySelector(".it-contagem")!.text).toBe(`✓ 12 desbloqueados · 🔒 ${DESBLOQUEAVEIS.length - 12} bloqueados`);
+    expect(DESBLOQUEAVEIS.length - 12).toBe(20);
     expect(r.querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Baralho Safira Noturna no nível 9");
     expect(vitrine(18).querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Leão Imperial no nível 20");
     expect(vitrine(26).querySelector(".it-proximo")!.text).toBe("Todos os itens da Coroa desbloqueados");

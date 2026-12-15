@@ -92,17 +92,19 @@ describe("a coleção final: onze, com o Macaco, o Unicórnio e os três especia
    * TRIPWIRE. A coleção é fechada em OITO, e o número não pode mudar em silêncio: cada avatar a
    * mais é arte a mais no brief, uma linha a mais no seletor e um caso a mais no servidor.
    */
-  it("são exatamente onze: 4 livres e 7 desbloqueáveis, nos níveis da decisão de 01/12/2026", () => {
+  it("são exatamente onze: 8 livres e 3 especiais por nível (decisão definitiva do titular, 15/12/2026)", () => {
     expect(BICHOS).toHaveLength(11);
-    expect(AVATARES_LIVRES.filter((a) => !ehHumano(a))).toEqual(["leao", "coruja", "panda", "sapo"]);
-    // a coleção Royal (15/12/2026) é POR NÍVEL: os livres voltam a ser só os quatro bichos
-    expect(AVATARES_LIVRES).toEqual(["leao", "coruja", "panda", "sapo"]);
+    const REGULARES = ["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio"];
+    expect(AVATARES_LIVRES.filter((a) => !ehHumano(a))).toEqual(REGULARES);
+    // os livres são os OITO bichos regulares, e só eles: nenhum especial, nenhum personagem Royal
+    expect(AVATARES_LIVRES).toEqual(REGULARES);
+    expect(AVATARES.filter((a) => NIVEL_DO_AVATAR[a] > 1)).toHaveLength(14);
     expect(BICHOS.filter((a) => NIVEL_DO_AVATAR[a] > 1).map((a) => [a, NIVEL_DO_AVATAR[a]])).toEqual([
-      ["raposa", 3], ["macaco", 6], ["tucano", 9], ["unicornio", 12], ["leao-imperial", 20], ["fenix", 23], ["dragao", 26],
+      ["leao-imperial", 20], ["fenix", 23], ["dragao", 26],
     ]);
     expect(HUMANOS.map((a) => [a, NIVEL_DO_AVATAR[a]])).toEqual([
-      ["escudeira", 2], ["aprendiz", 4], ["princesa", 5], ["bobo", 7], ["principe", 8], ["duquesa", 10],
-      ["valete", 11], ["mestre", 14], ["rainha", 18], ["rei", 21], ["imperador", 25],
+      ["escudeira", 2], ["aprendiz", 3], ["princesa", 5], ["bobo", 6], ["principe", 8], ["duquesa", 9],
+      ["valete", 12], ["mestre", 15], ["rainha", 18], ["rei", 21], ["imperador", 25],
     ]);
     expect(AVATARES_ESPECIAIS).toEqual(["leao-imperial", "fenix", "dragao"]);
     expect(AVATARES_DE_BOT).toHaveLength(8);
@@ -124,17 +126,19 @@ describe("a coleção final: onze, com o Macaco, o Unicórnio e os três especia
     expect(NIVEL_DO_AVATAR.fenix).toBeLessThan(NIVEL_DO_AVATAR.dragao);
   });
 
-  it("sem nível verificável, só os quatro livres; com nível, até ele, e nunca além", () => {
+  it("sem nível verificável, só os oito livres; com nível, até ele, e nunca além", () => {
     expect(AVATARES.filter((a) => avatarLiberado(a, null))).toEqual([...AVATARES_LIVRES]);
     expect(AVATARES.filter((a) => avatarLiberado(a, 1))).toEqual([...AVATARES_LIVRES]);
     expect(AVATARES.filter((a) => avatarLiberado(a, 2))).toEqual([...AVATARES_LIVRES, "escudeira"]);
-    expect(AVATARES.filter((a) => avatarLiberado(a, 3))).toEqual(["leao", "coruja", "panda", "sapo", "raposa", "escudeira"]);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 3))).toEqual(["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio", "escudeira", "aprendiz"]);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 4))).toEqual(AVATARES.filter((a) => avatarLiberado(a, 3)));
     expect(AVATARES.filter((a) => avatarLiberado(a, 24))).not.toContain("imperador");
     expect(AVATARES.filter((a) => avatarLiberado(a, 25))).toContain("imperador");
     expect(AVATARES.filter((a) => avatarLiberado(a, 25))).not.toContain("dragao");
     expect(AVATARES.filter((a) => avatarLiberado(a, 26))).toHaveLength(22);
-    // nada acima do nível 1 abre no nível 1 — bicho ou personagem
-    for (const a of ["raposa", "macaco", "tucano", "unicornio", "leao-imperial", "fenix", "dragao"] as const) expect(avatarLiberado(a, 1), a).toBe(false);
+    // nada acima do nível 1 abre no nível 1 — especial ou personagem; os oito regulares abrem sem nível nenhum
+    for (const a of ["leao-imperial", "fenix", "dragao", ...HUMANOS] as const) expect(avatarLiberado(a, 1), a).toBe(false);
+    for (const a of ["raposa", "macaco", "tucano", "unicornio"] as const) expect(avatarLiberado(a, null), a).toBe(true);
   });
 
   it("os IDs são únicos, e os rótulos também", () => {

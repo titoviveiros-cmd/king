@@ -23,7 +23,8 @@ import { marcadorDeSessao } from "./sessaoNativa.js";
 // uma linha em `CATEGORIAS` e os itens dela no `CATALOGO` — mais a coluna e a porta no banco, com o
 // nível conferido lá. A vitrine, a celebração e o contador da Home já leem tudo daqui.
 //
-// Desde 01/12/2026, os AVATARES também: os sete desbloqueáveis (os quatro livres não são conquista).
+// Desde 01/12/2026, os AVATARES também: só os desbloqueáveis por nível (os livres não são conquista). Desde 15/12/2026
+// os oito bichos regulares são livres: raposa, macaco, tucano e unicórnio saíram daqui (deixaram de ser recompensa).
 export type Categoria = "moldura" | "baralho" | "mesa" | "reacao" | "avatar";
 
 export interface DescricaoDaCategoria {
@@ -116,10 +117,6 @@ export const CATALOGO: readonly ItemDoCatalogo[] = [
   item("reacao", "caveira", 10, "Caveira / Azar", "💀 “Que azar!” no balão grande. Uma por mão."),
   item("reacao", "aplauso", 14, "Aplauso", "👏 “Aplausos!” no balão grande. Uma por mão."),
   // os avatares não se equipam: ficam disponíveis na escolha de avatar de todas as modalidades
-  item("avatar", "raposa", NIVEL_DO_AVATAR.raposa, "Raposa", "A Calculista. Na escolha de avatar, em todas as modalidades."),
-  item("avatar", "macaco", NIVEL_DO_AVATAR.macaco, "Macaco", "O Bagunceiro. Na escolha de avatar, em todas as modalidades."),
-  item("avatar", "tucano", NIVEL_DO_AVATAR.tucano, "Tucano", "O Anunciador. Na escolha de avatar, em todas as modalidades."),
-  item("avatar", "unicornio", NIVEL_DO_AVATAR.unicornio, "Unicórnio", "O Sonhador. Na escolha de avatar, em todas as modalidades."),
   item("avatar", "leao-imperial", NIVEL_DO_AVATAR["leao-imperial"], "Leão Imperial", "Épico. Juba de fogo e coroa de ouro cravejada. Os quatro da mesa veem."),
   item("avatar", "fenix", NIVEL_DO_AVATAR.fenix, "Fênix Dourada", "Lendário. Asas em chamas e penacho de ouro. Os quatro da mesa veem."),
   item("avatar", "dragao", NIVEL_DO_AVATAR.dragao, "Dragão Real", "Supremo. Chifres de ouro e a coroa do KING com os naipes. Os quatro da mesa veem."),

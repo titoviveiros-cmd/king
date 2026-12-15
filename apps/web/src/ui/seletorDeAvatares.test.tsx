@@ -52,7 +52,8 @@ describe("as duas coleções", () => {
     expect(secoes[1].querySelectorAll(".sa-especiais .sa-av").map((b) => b.getAttribute("data-avatar"))).toEqual(["rainha", "rei", "imperador"]);
     const ids = r.querySelectorAll(".sa-av").map((b) => b.getAttribute("data-avatar"));
     expect([...ids].sort()).toEqual([...AVATARES].sort());
-    expect(secoes.map((s) => s.querySelector(".sa-titulo small")!.text)).toEqual(["4/11", "0/11"]);
+    // 15/12/2026: os oito bichos regulares são livres (nível 1); nenhum Royal
+    expect(secoes.map((s) => s.querySelector(".sa-titulo small")!.text)).toEqual(["8/11", "0/11"]);
   });
 
   it("o Imperador é o especial supremo da Royal, retrato próprio, no nível 25", () => {
@@ -125,23 +126,28 @@ describe("quanto XP falta — e de onde vem o número", () => {
     expect(textoDoQueFalta("escudeira", { xpTotal: Number.NaN, origem: "conta" })).toBeNull();
   });
 
-  it("muito XP NESTE APARELHO, sem nível da conta: só os 4 livres abrem", () => {
+  it("muito XP NESTE APARELHO, sem nível da conta: só os 8 livres abrem", () => {
     const r = html({ nivel: null, xp: { xpTotal: 999_999, origem: "aparelho" }, onEscolher: () => {} });
-    expect(r.querySelectorAll(".sa-av:not(.bloqueado)").map((b) => b.getAttribute("data-avatar"))).toEqual(["leao", "coruja", "panda", "sapo"]);
+    expect(r.querySelectorAll(".sa-av:not(.bloqueado)").map((b) => b.getAttribute("data-avatar")))
+      .toEqual(["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio"]);
     expect(r.querySelector(".sa-info")!.text).toContain("avatar só libera com o XP da conta");
   });
 });
 
 describe("os próximos desbloqueios", () => {
   it("os dois próximos ganham destaque, na ordem do nível; o do nível atual, 'Novo!'", () => {
-    expect(proximosAvatares(1, 2)).toEqual(["escudeira", "raposa"]);
-    expect(proximosAvatares(4, 2)).toEqual(["princesa", "macaco"]);
+    expect(proximosAvatares(null, 2)).toEqual(["escudeira", "aprendiz"]);
+    expect(proximosAvatares(1, 2)).toEqual(["escudeira", "aprendiz"]);
+    expect(proximosAvatares(4, 2)).toEqual(["princesa", "bobo"]);
+    expect(proximosAvatares(9, 2)).toEqual(["valete", "mestre"]);
     expect(proximosAvatares(25, 2)).toEqual(["dragao"]);
     expect(proximosAvatares(26, 2)).toEqual([]);
-    const r = html({ nivel: 4, xp: CONTA(xpParaNivel(4)) });
-    expect(r.querySelectorAll(".sa-av.proximo").map((b) => b.getAttribute("data-avatar")).sort()).toEqual(["macaco", "princesa"]);
+    const r = html({ nivel: 3, xp: CONTA(xpParaNivel(3)) });
+    expect(r.querySelectorAll(".sa-av.proximo").map((b) => b.getAttribute("data-avatar")).sort()).toEqual(["bobo", "princesa"]);
     expect(r.querySelectorAll(".sa-av.novo").map((b) => b.getAttribute("data-avatar"))).toEqual(["aprendiz"]);
-    expect(r.querySelector(".sa-info")!.text).toBe(`Próximo: Princesa · 🔒 Nível 5 · faltam ${xpParaNivel(5) - xpParaNivel(4)} XP na conta`);
+    expect(r.querySelector(".sa-info")!.text).toBe(`Próximo: Princesa · 🔒 Nível 5 · faltam ${xpParaNivel(5) - xpParaNivel(3)} XP na conta`);
+    // no nível 4 nenhum avatar libera: nada de 'Novo!'
+    expect(html({ nivel: 4, xp: CONTA(xpParaNivel(4)) }).querySelectorAll(".sa-av.novo")).toHaveLength(0);
     expect(html({ nivel: 26, xp: null }).querySelector(".sa-info")!.text).toBe("Todos os 22 avatares liberados.");
   });
 });
