@@ -25,8 +25,8 @@
 // Quando a arte chegar, muda este arquivo e nada mais: nem o protocolo, nem o servidor, nem os
 // testes de contrato.
 
-// ONZE AVATARES (decisão do dono, 01/12/2026): quatro livres e sete desbloqueáveis por experiência, na ordem da
-// vitrine. Os três especiais têm ILUSTRAÇÃO PRÓPRIA (`arteDosAvatares.ts`); os outros oito seguem com o marcador
+// ONZE AVATARES (decisão do dono, 01/12/2026), na ordem da vitrine. Desde 15/12/2026 (decisão definitiva do titular)
+// os OITO bichos regulares são livres e só os três especiais são por nível. Os três especiais têm ILUSTRAÇÃO PRÓPRIA (`arteDosAvatares.ts`); os outros oito seguem com o marcador
 // provisório descrito acima.
 import { SVG_DRAGAO, SVG_FENIX, SVG_LEAO_IMPERIAL, src } from "./arteDosAvatares.js";
 import { svgDoPersonagem } from "./arteDosPersonagens.js";
@@ -51,11 +51,14 @@ export type Humano = (typeof HUMANOS)[number];
 
 /** O nível em que cada avatar libera. Espelho de `king_private.nivel_do_avatar` e do servidor (teste de contrato). */
 export const NIVEL_DO_AVATAR: Readonly<Record<Avatar, number>> = {
-  leao: 1, coruja: 1, panda: 1, sapo: 1, raposa: 3, macaco: 6, tucano: 9, unicornio: 12, "leao-imperial": 20, fenix: 23, dragao: 26,
-  // a coleção Royal, por nível (a curva de XP e os níveis acima não mudam)
-  escudeira: 2, aprendiz: 4, princesa: 5, bobo: 7, principe: 8, duquesa: 10, valete: 11, mestre: 14, rainha: 18, rei: 21, imperador: 25,
+  leao: 1, coruja: 1, panda: 1, sapo: 1, raposa: 1, macaco: 1, tucano: 1, unicornio: 1, "leao-imperial": 20, fenix: 23, dragao: 26,
+  // a coleção Royal, por nível (a curva de XP e os níveis dos especiais não mudam)
+  escudeira: 2, aprendiz: 3, princesa: 5, bobo: 6, principe: 8, duquesa: 9, valete: 12, mestre: 15, rainha: 18, rei: 21, imperador: 25,
 };
-/** De todo mundo, com ou sem conta: é o que vale quando o progresso não pode ser verificado. Só os 4 bichos livres. */
+/**
+ * De todo mundo, com ou sem conta (convidado incluído): é o que vale quando o progresso não pode ser verificado. Os OITO
+ * bichos regulares (decisão definitiva do titular, 15/12/2026); nenhum especial e nenhum personagem Royal.
+ */
 export const AVATARES_LIVRES: readonly Avatar[] = AVATARES.filter((a) => NIVEL_DO_AVATAR[a] === 1);
 /** Os três especiais: conquista de quem joga, e nunca de um bot. */
 export const AVATARES_ESPECIAIS: readonly Avatar[] = ["leao-imperial", "fenix", "dragao"];

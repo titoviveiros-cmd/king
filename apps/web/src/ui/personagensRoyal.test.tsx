@@ -32,7 +32,7 @@ import { Chave } from "../torneio/Chave.js";
 import { criarTorneio } from "../torneio/orquestrador.js";
 
 const ROTULOS = ["Escudeira", "Aprendiz", "Princesa", "Bobo da Corte", "Príncipe", "Duquesa", "Valete de Espadas", "Mestre do Baralho", "Rainha de Copas", "Rei de Ouros", "Imperador Royal"];
-const NIVEIS = [2, 4, 5, 7, 8, 10, 11, 14, 18, 21, 25];
+const NIVEIS = [2, 3, 5, 6, 8, 9, 12, 15, 18, 21, 25];
 
 describe("a arte dos personagens", () => {
   it("um retrato por id, na ordem da coleção", () => {
@@ -77,7 +77,8 @@ describe("a arte dos personagens", () => {
 describe("os bichos e a economia ficam como estavam", () => {
   it("ids, ordem e níveis dos onze bichos; os personagens vêm DEPOIS, cada um no nível da tabela (nenhum livre)", () => {
     expect([...BICHOS]).toEqual(["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio", "leao-imperial", "fenix", "dragao"]);
-    expect(BICHOS.map((b) => NIVEL_DO_AVATAR[b])).toEqual([1, 1, 1, 1, 3, 6, 9, 12, 20, 23, 26]);
+    // 15/12/2026 (decisão definitiva do titular): os oito bichos regulares são livres; os especiais, os mesmos níveis
+    expect(BICHOS.map((b) => NIVEL_DO_AVATAR[b])).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 20, 23, 26]);
     expect([...AVATARES]).toEqual([...BICHOS, ...HUMANOS]);
     expect(AVATARES).toHaveLength(22);
     expect(HUMANOS.map((h) => NIVEL_DO_AVATAR[h])).toEqual(NIVEIS);
@@ -98,12 +99,13 @@ describe("os bichos e a economia ficam como estavam", () => {
 
   it("os personagens SÃO itens do catálogo de nível (contam como desbloqueio e entram na celebração), no MESMO nível", () => {
     for (const h of HUMANOS) expect(CATALOGO.find((i) => i.id === `avatar-${h}`)?.nivel, h).toBe(NIVEL_DO_AVATAR[h]);
-    expect(CATALOGO.filter((i) => i.categoria === "avatar")).toHaveLength(18);
+    expect(CATALOGO.filter((i) => i.categoria === "avatar")).toHaveLength(14);
     expect(DESBLOQUEAVEIS.filter((i) => i.categoria === "avatar").map((i) => i.valor)).toEqual(
       [...AVATARES].filter((a) => NIVEL_DO_AVATAR[a] > 1).sort((a, b) => NIVEL_DO_AVATAR[a] - NIVEL_DO_AVATAR[b]));
-    // os itens que JÁ existiam não mudaram de nível (a economia fica): 18 itens de cosmético + 7 bichos
+    // os itens que JÁ existiam não mudaram de nível (a economia fica): 18 itens de cosmético + os 3 bichos especiais
+    // (raposa, macaco, tucano e unicórnio ficaram livres em 15/12/2026 e saíram do catálogo de recompensas)
     const antigos = CATALOGO.filter((i) => !(HUMANOS as readonly string[]).includes(i.valor) || i.categoria !== "avatar");
-    expect(antigos).toHaveLength(4 + 18 + 7); // 4 livres (2 mesas, 2 reações) + 18 itens + 7 bichos
+    expect(antigos).toHaveLength(4 + 18 + 3); // 4 livres (2 mesas, 2 reações) + 18 itens + 3 bichos especiais
   });
 
   it("os bots seguem só com os oito bichos comuns — mesa local e mini-torneio, mesmo quando o humano escolhe um personagem", () => {
@@ -134,7 +136,7 @@ describe("onde o avatar aparece", () => {
     }
   });
 
-  it("lobby da sala: duas seções; sem nível, só os 4 livres abertos; o ocupado por outro fica 'em uso'; o de agora nunca bloqueia", () => {
+  it("lobby da sala: duas seções; sem nível, só os 8 livres abertos; o ocupado por outro fica 'em uso'; o de agora nunca bloqueia", () => {
     const root = parse(renderToStaticMarkup(<SeletorDeAvatar atual="rainha" emUso={new Set(["panda"])} nivel={null} onEscolher={() => {}} />));
     expect(root.querySelectorAll(".sa-av")).toHaveLength(22);
     expect(root.querySelectorAll(".sa-colecao h3 span").map((t) => t.text)).toEqual(["Animais", "Royal"]);
@@ -145,7 +147,7 @@ describe("onde o avatar aparece", () => {
     expect(royal.querySelector('[data-avatar="rainha"]')!.classList.contains("bloqueado")).toBe(false);
     expect(royal.querySelectorAll(".sa-av.bloqueado")).toHaveLength(10);
     expect(root.querySelector('[data-avatar="panda"]')!.classList.contains("emuso")).toBe(true);
-    expect(root.querySelectorAll(".sa-animais .sa-av.bloqueado")).toHaveLength(7);
+    expect(root.querySelectorAll(".sa-animais .sa-av.bloqueado").map((b) => b.getAttribute("data-avatar"))).toEqual(["leao-imperial", "fenix", "dragao"]);
   });
 
   it("Itens: a categoria Avatares mostra as duas coleções no desenho do seletor, só para consultar; as outras categorias intactas", () => {
@@ -156,7 +158,7 @@ describe("onde o avatar aparece", () => {
     const secao = r.querySelector(".it-categoria.cat-avatar")!;
     expect(secao.querySelector(".it-personagens-nota")!.text).toBe(NOTA_DOS_AVATARES);
     expect(secao.querySelectorAll(".sa-av")).toHaveLength(22);
-    expect(secao.querySelectorAll(".sa-av.bloqueado")).toHaveLength(18); // sem conta: só os 4 livres abertos
+    expect(secao.querySelectorAll(".sa-av.bloqueado")).toHaveLength(14); // sem conta: só os 8 livres abertos
     expect(secao.querySelectorAll(".sa-av img.av-retrato")).toHaveLength(11);
     // não se equipa avatar: nenhum está marcado e nenhum botão "Equipar" aparece na categoria
     expect(secao.querySelectorAll('[aria-checked="true"]')).toHaveLength(0);

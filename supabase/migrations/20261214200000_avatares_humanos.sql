@@ -5,17 +5,28 @@
 --   14/12/2026: primeira versão — doze personagens LIVRES (nível 1).
 --   15/12/2026: progressão do titular — nenhum personagem é livre; saem 'vovo' e 'conselheira' (nunca publicados:
 --   não existem em d7c11b8 nem em 681bec6, então ninguém perde nada) e entra o especial máximo 'imperador'.
+--   15/12/2026 (rodada C, decisão definitiva do titular): os OITO bichos regulares ficam LIVRES (nível 1) — raposa,
+--   macaco, tucano e unicórnio deixam de ser recompensa dos níveis 3, 6, 9 e 12 —, e a coleção Royal é redistribuída
+--   (aprendiz 3, bobo 6, duquesa 9, valete 12, mestre 15; ver rodada-c\TABELA-PROGRESSAO.md).
 --
--- ══ A TABELA (só os personagens; os onze bichos continuam EXATAMENTE como em 20261202120000_avatares.sql) ══
+-- ══ A TABELA ══
 --
---   regulares: escudeira 2 · aprendiz 4 · princesa 5 · bobo 7 · principe 8 · duquesa 10 · valete 11 · mestre 14
---   especiais: rainha 18 · rei 21 · imperador 25
---   (a proposta punha a rainha no 16, junto da Moldura Esmeralda Suprema; ver AVATARES-RELATORIO.md, validação)
+--   bichos livres (nível 1): leao · coruja · panda · sapo · raposa · macaco · tucano · unicornio
+--   bichos especiais:        leao-imperial 20 · fenix 23 · dragao 26 (os MESMOS de 20261202120000)
+--   Royal regulares:         escudeira 2 · aprendiz 3 · princesa 5 · bobo 6 · principe 8 · duquesa 9 · valete 12 · mestre 15
+--   Royal especiais:         rainha 18 · rei 21 · imperador 25
+--   Total: 22 avatares, 8 livres e 14 por nível. Nenhum personagem Royal é livre.
 --
 -- ══ O QUE MUDA ══
 --
---   1. `king_private.nivel_do_avatar`: os onze personagens ganham o nível acima. A curva (`public.xp_para_nivel`),
---      `public.nivel_de`, os níveis dos bichos e dos itens NÃO mudam. Fora do catálogo continua nulo.
+--   1. `king_private.nivel_do_avatar`: os quatro bichos acima passam a 1 e os onze personagens ganham o nível acima. A
+--      curva (`public.xp_para_nivel`), `public.nivel_de`, os especiais e os níveis dos itens NÃO mudam. Fora do
+--      catálogo continua nulo. Como o gatilho do perfil e a leitura do ranking (`ranking_xp_em`) perguntam a esta
+--      função, os dois passam a aceitar os oito bichos regulares com qualquer XP.
+--   1b. EFEITO NA PORTA ANTIGA: `avatares_do_jogador` (lida pelo servidor 681bec6) NÃO é redefinida, mas lê esta
+--      função; com o banco novo ela devolve os oito bichos regulares a qualquer conta (só bichos, na mesma ordem: o
+--      681bec6 não vê id desconhecido). O 681bec6 continua com a própria tabela (3/6/9/12): convidado, conta sem
+--      resposta do banco e banco fora seguem só com os 4 de antes — mais restritivo, aceitável.
 --   2. NOVA porta do servidor, `king_private.avatares_da_conta(id)`: os avatares que a conta já liberou, bichos E
 --      personagens, na ordem do catálogo. SECURITY DEFINER, EXECUTE só do `king_server`. O servidor novo pergunta
 --      por ela (os personagens deixaram de ser livres, então a sala precisa do banco para eles, como já faz com a
@@ -28,20 +39,22 @@
 --
 -- ══ O QUE NÃO MUDA ══
 --
---   • `king_private.avatares_do_jogador` continua devolvendo SÓ os onze bichos, na mesma ordem: o servidor ANTIGO
---     (681bec6, em produção) lê esta porta e descartaria a resposta inteira se visse um id que não conhece.
+--   • `king_private.avatares_do_jogador` não é redefinida e continua devolvendo SÓ bichos, na mesma ordem: o servidor
+--     ANTIGO (681bec6, em produção) lê esta porta e descartaria a resposta inteira se visse um id que não conhece.
+--     (O conjunto devolvido para níveis baixos cresce com os oito regulares livres: ver 1b acima.)
 --   • XP, contas, ledger, crédito, cosméticos, toalhas, RLS, grants existentes. Nenhum dado é escrito.
 --
 -- ══ ORDEM DE PUBLICAÇÃO ══
 --
 --   Esta migração ANTES do servidor novo (ela é compatível com o 681bec6). Se o servidor novo subir antes, ele
---   pergunta pela porta antiga (fallback em `repositorio.ts`): os bichos funcionam e os personagens ficam
---   bloqueados até a migração — fail-closed, nada liberado por engano.
+--   pergunta pela porta antiga (fallback em `repositorio.ts`, só no 42883): os oito bichos regulares continuam livres
+--   pelo próprio servidor, os especiais seguem os níveis publicados e os personagens ficam bloqueados até a migração —
+--   fail-closed, nada liberado por engano.
 --
 -- ══ ROLLBACK ══
 --
 --   `supabase/rollback/20261214200000_avatares_humanos_rollback.sql`: devolve `nivel_do_avatar` ao corpo de
---   20261202120000 e tira `avatares_da_conta`. O gatilho refinado FICA (de propósito: é ele que impede o rollback de
+--   20261202120000 (raposa 3, macaco 6, tucano 9, unicórnio 12) e tira `avatares_da_conta`. O gatilho refinado FICA (de propósito: é ele que impede o rollback de
 --   apagar a escolha de quem trocar só o nome). Ordem: primeiro o servidor e a web voltam, depois o rollback.
 --   Idempotente: `create or replace` em tudo; reaplicar não duplica nada.
 
@@ -52,23 +65,19 @@ language sql immutable
 set search_path = ''
 as $$
   select case
-    when p_avatar in ('leao', 'coruja', 'panda', 'sapo') then  1
-    when p_avatar = 'raposa'                             then  3
-    when p_avatar = 'macaco'                             then  6
-    when p_avatar = 'tucano'                             then  9
-    when p_avatar = 'unicornio'                          then 12
+    when p_avatar in ('leao', 'coruja', 'panda', 'sapo', 'raposa', 'macaco', 'tucano', 'unicornio') then 1
     when p_avatar = 'leao-imperial'                      then 20
     when p_avatar = 'fenix'                              then 23
     when p_avatar = 'dragao'                             then 26
-    -- a coleção Royal
+    -- a coleção Royal (nenhum livre)
     when p_avatar = 'escudeira'                          then  2
-    when p_avatar = 'aprendiz'                           then  4
+    when p_avatar = 'aprendiz'                           then  3
     when p_avatar = 'princesa'                           then  5
-    when p_avatar = 'bobo'                               then  7
+    when p_avatar = 'bobo'                               then  6
     when p_avatar = 'principe'                           then  8
-    when p_avatar = 'duquesa'                            then 10
-    when p_avatar = 'valete'                             then 11
-    when p_avatar = 'mestre'                             then 14
+    when p_avatar = 'duquesa'                            then  9
+    when p_avatar = 'valete'                             then 12
+    when p_avatar = 'mestre'                             then 15
     when p_avatar = 'rainha'                             then 18
     when p_avatar = 'rei'                                then 21
     when p_avatar = 'imperador'                          then 25

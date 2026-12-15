@@ -9,7 +9,7 @@
 // ganha um brilho discreto, parado com `prefers-reduced-motion`.
 //
 // O QUE É APRESENTAÇÃO E O QUE É REGRA: o cadeado vem do nível da CONTA lido do banco (`nivel`). Sem ele (sem conta,
-// leitura falhou, modo "Neste aparelho"), só os quatro bichos livres abrem — o XP deste aparelho NUNCA libera avatar
+// leitura falhou, modo "Neste aparelho"), só os oito bichos livres abrem — o XP deste aparelho NUNCA libera avatar
 // (regra 3: ele não vai para a conta). Online, quem decide é o servidor, que pergunta ao banco e responde
 // AVATAR_LOCKED a um cliente adulterado. O "faltam N XP" diz de onde vem o número: da conta ou deste aparelho.
 import { useState } from "react";

@@ -657,7 +657,7 @@ export function Home({
           <div className="hm-avscrim" onClick={() => setPedindoAvatar(null)} aria-hidden />
           <div className="hm-avdialogo sa-dialogo" role="dialog" aria-label="Escolha o seu avatar">
             <span className="hm-avtitulo">Escolha o seu avatar</span>
-            {/* As duas coleções (Animais e Royal). O nível é o da CONTA; sem ela, só os quatro bichos livres abrem (o XP
+            {/* As duas coleções (Animais e Royal). O nível é o da CONTA; sem ela, só os oito bichos livres abrem (o XP
                 deste aparelho não libera avatar). Bloqueado só consulta — escolher, só o liberado. */}
             <SeletorDeAvatares
               nivel={nivelParaAvatar}

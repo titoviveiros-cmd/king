@@ -116,7 +116,7 @@ function ItemDaVitrine({ item, exclusiva, nivel, equipados, ocupado, podeEquipar
 }
 
 /** O que a vitrine diz dos avatares: por nível da conta, nas duas coleções, e onde se escolhe. */
-export const NOTA_DOS_AVATARES = "Animais e Royal: cada avatar libera no nível da conta. Escolha na hora de jogar, em todas as modalidades.";
+export const NOTA_DOS_AVATARES = "Os oito animais regulares são livres; os animais especiais e os personagens Royal liberam no nível da conta. Escolha na hora de jogar, em todas as modalidades.";
 
 /** Por que a vitrine não mostra nível nem XP. Nunca um "nível 1" ou "0 XP" inventado. */
 export const SEM_SESSAO = "Seu nível e seu XP aparecem aqui depois da sua primeira partida online com outras pessoas.";

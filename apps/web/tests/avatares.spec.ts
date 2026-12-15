@@ -1,8 +1,8 @@
 /**
  * O SELETOR DE AVATARES no navegador de verdade (KING 0.3.0 Royal Edition, 15/12/2026).
  *
- * Duas coleções (Animais e Royal), 22 avatares: só os QUATRO bichos livres abrem sem nível da conta; os outros 18 ficam
- * visíveis, com cadeado e o nível, e NUNCA são escolhidos (clique ou teclado só consultam). O que só o navegador prova:
+ * Duas coleções (Animais e Royal), 22 avatares: os OITO bichos regulares abrem sem nível da conta (decisão definitiva do
+ * titular, 15/12/2026); os outros 14 (3 especiais e 11 Royal) ficam visíveis, com cadeado e o nível, e NUNCA são escolhidos (clique ou teclado só consultam). O que só o navegador prova:
  * o diálogo cabe na tela de cada viewport (rolando por dentro, nunca saindo pelo topo), cada avatar é alcançável por
  * um dedo e escolher um livre começa a partida com ele na mesa.
  * Este build não tem conta, então o nível é "nenhum": é exatamente o caso de quem ainda não logou.
@@ -11,11 +11,11 @@ import { test, expect, type Page } from "@playwright/test";
 
 const ANIMAIS = ["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio", "leao-imperial", "fenix", "dragao"];
 const ROYAL = ["escudeira", "aprendiz", "princesa", "bobo", "principe", "duquesa", "valete", "mestre", "rainha", "rei", "imperador"];
-const LIVRES = ["leao", "coruja", "panda", "sapo"];
+const LIVRES = ["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio"];
 /** O nível de cada bloqueado (espelha NIVEL_DO_AVATAR e as migrações). */
 const NIVEL: Record<string, number> = {
-  raposa: 3, macaco: 6, tucano: 9, unicornio: 12, "leao-imperial": 20, fenix: 23, dragao: 26,
-  escudeira: 2, aprendiz: 4, princesa: 5, bobo: 7, principe: 8, duquesa: 10, valete: 11, mestre: 14, rainha: 18, rei: 21, imperador: 25,
+  "leao-imperial": 20, fenix: 23, dragao: 26,
+  escudeira: 2, aprendiz: 3, princesa: 5, bobo: 6, principe: 8, duquesa: 9, valete: 12, mestre: 15, rainha: 18, rei: 21, imperador: 25,
 };
 const av = (page: Page, id: string) => page.locator(`.hm-avdialogo .sa-av[data-avatar="${id}"]`);
 
@@ -65,6 +65,26 @@ test("Panda, Sapo e Coruja (livres) são escolhíveis, e a escolha inicia a part
   }
 });
 
+/**
+ * 15/12/2026 (decisão definitiva do titular): Raposa, Macaco, Tucano e Unicórnio deixaram de ser recompensa de nível —
+ * SEM conta, cada um é escolhível e vai para a mesa com o jogador.
+ */
+test("Raposa, Macaco, Tucano e Unicórnio (livres) são escolhíveis sem conta, e o escolhido é o do jogador na mesa", async ({ page }) => {
+  const ROTULO: Record<string, string> = { raposa: "Raposa", macaco: "Macaco", tucano: "Tucano", unicornio: "Unicórnio" };
+  for (const [i, id] of ["raposa", "macaco", "tucano", "unicornio"].entries()) {
+    await abrirSeletor(page, i > 0); // a partida da volta anterior ficou salva
+    const b = av(page, id);
+    await b.scrollIntoViewIfNeeded();
+    await expect(b, id).not.toHaveClass(/bloqueado/);
+    await expect(b, id).not.toHaveAttribute("aria-disabled", "true");
+    await expect(b.locator(".sa-selo"), id).toHaveCount(0);
+    await b.click();
+    await expect(page.locator(".hm-avdialogo")).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.locator(".mesa"), `escolher ${id} não levou à partida`).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".youtag .av"), `o solo ignorou ${id}`).toHaveAttribute("aria-label", ROTULO[id]);
+  }
+});
+
 /** E O AVATAR ESCOLHIDO É O DO JOGADOR NA MESA — inclusive jogando só contra bots. */
 test("o avatar escolhido é o do jogador na partida contra bots", async ({ page }) => {
   await abrirSeletor(page);
@@ -75,11 +95,12 @@ test("o avatar escolhido é o do jogador na partida contra bots", async ({ page 
 
 /**
  * OS BLOQUEADOS: cadeado e nível, consulta ao tocar (mouse e teclado), e NUNCA escolhidos — dos dois lados (bichos e
- * Royal). Sem conta, só os quatro livres começam a partida.
+ * Royal). Sem conta, só os oito livres começam a partida.
  */
-test("os 18 bloqueados: cadeado e nível, consulta sem escolher, especiais diferenciados; os livres seguem", async ({ page }) => {
+test("os 14 bloqueados: cadeado e nível, consulta sem escolher, especiais diferenciados; os livres seguem", async ({ page }) => {
   await abrirSeletor(page);
-  await expect(page.locator(".hm-avdialogo .sa-av.bloqueado")).toHaveCount(18);
+  await expect(page.locator(".hm-avdialogo .sa-av.bloqueado")).toHaveCount(14);
+  await expect(page.locator(".hm-avdialogo .sa-animais .sa-av.bloqueado")).toHaveCount(3);
   for (const id of LIVRES) await expect(av(page, id)).not.toHaveClass(/bloqueado/);
   for (const [id, n] of Object.entries(NIVEL)) {
     await expect(av(page, id), id).toHaveClass(/bloqueado/);
@@ -100,7 +121,7 @@ test("os 18 bloqueados: cadeado e nível, consulta sem escolher, especiais difer
   await av(page, "duquesa").focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".hm-avdialogo .sa-info")).toContainText("Duquesa");
-  await expect(page.locator(".hm-avdialogo .sa-info")).toContainText("Nível 10");
+  await expect(page.locator(".hm-avdialogo .sa-info")).toContainText("Nível 9");
   await page.waitForTimeout(400);
   await expect(page.locator(".mesa")).toHaveCount(0);
   await expect(page.locator(".hm-avdialogo")).toHaveCount(1);
