@@ -737,7 +737,11 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    metade escondido. O piso resolve sem breakpoint: os laterais nunca sobem acima do fim da
    pilha, e continuam simétricos porque o mesmo piso vale para os dois. */
 .mesa.comtrunfo .opp.left,
-.mesa.comtrunfo .opp.right{top:max(52%, calc(var(--colunaEsq) + var(--ui) * 2.2));}
+.mesa.comtrunfo .opp.right{top:max(52%, calc(var(--colunaEsq) + var(--ui) * 3.1));}
+/* O 2.2 ERA METADE DE UM CARD DE 4.4*ui, E O CARD LATERAL MEDE ~5.5 a 5.8*ui (nome + linha de contagem).
+   O `top` é a linha do CENTRO (translateY(-50%)), então a borda de cima ficava ~7px a 9px acima do fim
+   da pilha e o card entrava por baixo do slot de trunfo: 8,6px a 667x375 e 1,5px a 852x300 (medido; já
+   era assim em d7c11b8). 3.1 deixa ~2px de folga nos dois e só age onde o piso vence os 52%. */
 .opp .av{width:calc(var(--ui)*2.5);height:calc(var(--ui)*2.5);border-radius:50%;display:grid;place-items:center;
   font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*1.15);border:2px solid var(--night2);flex:none;}
 
