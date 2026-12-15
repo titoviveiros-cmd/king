@@ -7,7 +7,9 @@ import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import type { Card, Rank, Suit } from "@king/engine";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { SALA_KING, servidor } from "../app.js";
-import { AVATARES } from "./identidade.js";
+// Só os LIVRES: desde a progressão Royal (15/12/2026) um avatar bloqueado deixa o assento pendente (sem "pronto"),
+// e o ciclo por todos os 22 fazia o teste depender de qual avatar caía em qual assento.
+import { AVATARES_LIVRES as AVATARES } from "./identidade.js";
 import { CODIGO, PROTOCOL_VERSION, type BoasVindas, type EventoDeJogador } from "../protocol/index.js";
 import { ASSENTOS, type KingRoom } from "./KingRoom.js";
 

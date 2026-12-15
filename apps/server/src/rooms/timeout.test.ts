@@ -13,7 +13,8 @@ import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { cardId, legalCardsFor, type Card, type PlayerView, type Rank, type Seat, type Suit } from "@king/engine";
 import { configurarTempos, restaurarTempos, TEMPOS, TEMPOS_PADRAO } from "../match/tempos.js";
 import { SALA_KING, servidor } from "../app.js";
-import { AVATARES } from "./identidade.js";
+// Só os LIVRES (progressão Royal, 15/12/2026): um avatar bloqueado deixa o assento pendente, sem "pronto".
+import { AVATARES_LIVRES as AVATARES } from "./identidade.js";
 import {
   PROTOCOL_VERSION,
   type AcaoAutomatica, type AcaoRecusada, type AtualizacaoDeEstado,
