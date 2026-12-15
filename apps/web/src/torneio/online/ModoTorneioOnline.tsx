@@ -28,6 +28,7 @@ import { useVoltarDaTela } from "../../ui/useBotaoVoltar.js";
 import { SaidaDoTorneioOnline } from "./SaidaDoTorneioOnline.js";
 import { prazoGuardado, relogioDoPrazo } from "./sessao.js";
 import { Confetes, TrofeuDoCampeao } from "../ConquistaFinal.js";
+import { ChaveReal, type MesaDaChave, type ModeloDaChave, type Posicao } from "../ChaveReal.js";
 import { leitorDeProgressoConfigurado } from "../../auth/progresso.js";
 import { SubidaDeNivel, XpConquistado } from "../../ui/CelebracaoDoXp.js";
 import type { CelebracaoDoXp } from "../../game/useCelebracaoDoXp.js";
@@ -738,39 +739,18 @@ export function PodioOnline({ e, eu }: { e: EstadoDoTorneio; eu: number | null }
   );
 }
 
-/** A chave ao vivo: todas as fases, cada mesa com estado, quem passou (✓) e os pontos do servidor. */
+/**
+ * A chave ao vivo: todas as fases, cada mesa com estado, quem passou (✓) e os pontos do servidor. O desenho
+ * é o da Royal Edition (`ChaveReal`, o mesmo do solo); o modelo é lido do estado sincronizado
+ * (`modeloDaChaveOnline`, abaixo), sem conta nenhuma no cliente.
+ */
 export function ChaveOnline({ e, eu, atual = null }: {
   e: EstadoDoTorneio;
   eu: number | null;
   /** A mesa em que a pessoa está jogando AGORA (na consulta durante a partida), em destaque. */
   atual?: string | null;
 }) {
-  const f = FORMATOS[e.formato];
-  return (
-    <div className="tn-chave" role="region" aria-label={`Chave ${f.doNome}`} tabIndex={0}>
-      {f.fases.map((nomeDaFase, fase) => {
-        const mesas = mesasDaFaseLidas(e, fase);
-        const vagas = mesasNaFase(f, fase);
-        return (
-          <section key={fase} className="tn-col" aria-label={nomeDaFase}>
-            <h3 className="tn-col-titulo">{nomeDaFase}</h3>
-            <div className="tn-col-mesas">
-              {Array.from({ length: vagas }, (_, i) => {
-                const m = mesas.find((x) => x.indice === i);
-                const nome = nomeDaMesaOnline(e, { fase, indice: i });
-                return m ? <CartaoDaMesaOnline key={i} e={e} m={m} eu={eu} agora={m.id === atual} /> : (
-                  <div key={i} className="tn-mesa tn-mesa-vaga" aria-label={`${nome}: a definir`}>
-                    <span className="tn-mesa-nome">{nome}</span>
-                    <span className="tn-vaga">a definir</span>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
-    </div>
-  );
+  return <ChaveReal modelo={modeloDaChaveOnline(e, eu, atual)} />;
 }
 
 /** O aviso fixo da consulta: o servidor não espera por quem está olhando a chave. */
@@ -852,32 +832,66 @@ export function ConsultaDaChave({ e, eu, atual, reconectando, onFechar }: {
 
 const ESTADO_DA_MESA: Record<MesaLida["estado"], string> = { pendente: "aguardando", jogando: "em jogo", encerrada: "encerrada" };
 
-function CartaoDaMesaOnline({ e, m, eu, agora = false }: { e: EstadoDoTorneio; m: MesaLida; eu: number | null; agora?: boolean }) {
-  const minha = eu !== null && m.assentos.includes(eu);
-  const final = ehFinal(e, m);
-  const ordem = m.ordem.length ? m.ordem : m.assentos;
-  return (
-    <div
-      className={`tn-mesa ${minha ? "tn-meu-caminho" : ""} ${agora ? "tno-mesa-agora" : ""}`}
-      aria-current={agora ? "true" : undefined}
-      aria-label={`${nomeDaMesaOnline(e, m)}${agora ? " — a mesa em que você está jogando" : minha ? " — a sua mesa" : ""}, ${ESTADO_DA_MESA[m.estado]}`}
-    >
-      <span className="tn-mesa-nome">{nomeDaMesaOnline(e, m)} <em className={`tno-mesa-${m.estado}`}>· {ESTADO_DA_MESA[m.estado]}</em></span>
-      <ol className="tn-mesa-lista">
-        {ordem.map((id) => {
-          const p = participante(e, id);
-          const foi = m.ordem.length > 0 && passou(e, m, id);
-          const pts = m.ordem.length ? m.pontos[m.assentos.indexOf(id)] : null;
-          return (
-            <li key={id} className={`tn-linha ${foi ? "tn-passou" : ""} ${m.ordem.length && !foi ? "tn-caiu" : ""} ${id === eu ? "tn-eu" : ""}`}>
-              <span className="tn-av" aria-hidden><RostoDoAvatar d={desenhoDoAvatar(p?.avatar)} /></span>
-              <span className="tn-nome">{p?.nome ?? "?"}{p && !p.humano && <span className="tn-bot"> bot</span>}</span>
-              {pts !== null && pts !== undefined && <span className="tn-pts">{pts}</span>}
-              {foi && (final ? <span className="tn-selo" aria-label="campeão">♛</span> : <span className="tn-selo" aria-label="avança">✓</span>)}
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
+/**
+ * O MODELO DA CHAVE ONLINE — só leitura do que o servidor decidiu. A ordem de cada mesa (`ordem`), os
+ * pontos, quem passou (`passou`, 2 primeiros; na final só o 1º), o estado da mesa e o campeão vêm do
+ * estado sincronizado. Mesa sem `ordem` não mostra ponto, ✓ nem ✕: o resultado só existe quando o
+ * servidor o manda. A única conta é a do CAMINHO, para apontar a vaga que vai receber a pessoa: a
+ * mesma regra do servidor (a mesa k da fase seguinte junta as mesas 2k e 2k+1).
+ */
+export function modeloDaChaveOnline(e: EstadoDoTorneio, eu: number | null, atual: string | null = null): ModeloDaChave {
+  const f = FORMATOS[e.formato];
+  const ultima = f.fases.length - 1;
+  const minhas = eu === null ? [] : e.mesas.filter((m) => m.assentos.includes(eu)).sort((a, b) => a.fase - b.fase);
+  const ultimaMinha = minhas[minhas.length - 1];
+  const destino = eu !== null && ultimaMinha && ultimaMinha.ordem.length > 0 && ultimaMinha.fase < ultima && passou(e, ultimaMinha, eu)
+    ? { fase: ultimaMinha.fase + 1, indice: Math.floor(ultimaMinha.indice / 2) }
+    : null;
+  const c = e.campeao !== null ? participante(e, e.campeao) : undefined;
+  return {
+    rotulo: `Chave ${f.doNome}`,
+    fases: f.fases,
+    campeao: e.campeao === null ? null : { nome: c?.nome ?? "?", avatar: c?.avatar, bot: !!c && !c.humano, eu: e.campeao === eu },
+    mesas: f.fases.map((_, fase) => {
+      const lidas = mesasDaFaseLidas(e, fase);
+      return Array.from({ length: mesasNaFase(f, fase) }, (_, i): MesaDaChave => {
+        const m = lidas.find((x) => x.indice === i);
+        const nome = nomeDaMesaOnline(e, { fase, indice: i });
+        if (!m) {
+          const meuDestino = destino?.fase === fase && destino.indice === i;
+          return {
+            fase, indice: i, nome, estado: "vaga", linhas: null, complemento: null,
+            rotulo: `${nome}: a definir${meuDestino ? " — a sua próxima mesa" : ""}`,
+            minha: false, agora: false, classeAgora: "tno-mesa-agora", proxima: false, destino: meuDestino,
+          };
+        }
+        const minha = eu !== null && m.assentos.includes(eu);
+        const agora = m.id === atual;
+        const final = ehFinal(e, m);
+        const temResultado = m.ordem.length > 0;
+        const ordem = temResultado ? m.ordem : m.assentos;
+        return {
+          fase, indice: i, nome,
+          estado: temResultado ? "encerrada" : m.estado === "jogando" ? "ao-vivo" : "aguardando",
+          linhas: ordem.map((id, pos) => {
+            const p = participante(e, id);
+            const foi = temResultado && passou(e, m, id);
+            const pts = temResultado ? m.pontos[m.assentos.indexOf(id)] : null;
+            return {
+              id, nome: p?.nome ?? "?", avatar: p?.avatar, bot: !!p && !p.humano,
+              pontos: typeof pts === "number" ? pts : null,
+              situacao: foi ? "passou" : temResultado ? "caiu" : "aguarda",
+              medalha: final && temResultado ? ((pos + 1) as Posicao) : null,
+              eu: id === eu,
+            };
+          }),
+          complemento: { antes: " ", texto: `· ${ESTADO_DA_MESA[m.estado]}`, classe: `tno-mesa-${m.estado}` },
+          rotulo: `${nome}${agora ? " — a mesa em que você está jogando" : minha ? " — a sua mesa" : ""}, ${ESTADO_DA_MESA[m.estado]}`,
+          minha, agora, classeAgora: "tno-mesa-agora",
+          proxima: minha && !temResultado && !agora,
+          destino: false,
+        };
+      });
+    }),
+  };
 }
