@@ -26,7 +26,7 @@ test("código errado, sair e criar de novo: uma escolha só; a troca no lobby va
     await amigos(p);
     await p.locator(".hm-online input").last().fill("0000");
     await p.getByRole("button", { name: "Entrar na sala" }).click();
-    await expect(seletor(p).locator(".sa-av"), "os 22 avatares: onze bichos e onze personagens Royal (só os quatro bichos livres sem conta, 15/12/2026)").toHaveCount(22);
+    await expect(seletor(p).locator(".sa-av"), "os 22 avatares: onze bichos e onze personagens Royal (os oito bichos regulares livres sem conta, 15/12/2026)").toHaveCount(22);
     await escolher(p, "Coruja");
     // a entrada falhou: volta ao painel com o motivo, e a escolha continua valendo
     await expect(p.locator(".hm-aviso-convite")).toBeVisible({ timeout: 20_000 });

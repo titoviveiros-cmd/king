@@ -29,16 +29,20 @@ const NIVEIS: Record<string, number> = {
   "reacao-fogo": 5, "reacao-coroa": 6, "reacao-caveira": 10, "reacao-aplauso": 14,
   "mesa-imperial": 1, "mesa-verde": 1, "mesa-vinho": 3, "mesa-azul": 8, "mesa-esmeralda": 10, "mesa-preta": 12,
 };
-/** Os avatares desbloqueáveis (migração 20261202120000): entram na vitrine, mas não se equipam pelo banco. */
+/**
+ * Os avatares desbloqueáveis (migração 20261202120000): entram na vitrine, mas não se equipam pelo banco. Desde 15/12/2026
+ * (decisão definitiva do titular) Raposa, Macaco, Tucano e Unicórnio são LIVRES como os outros quatro bichos: saíram daqui.
+ */
 const AVATARES: Record<string, [string, number]> = {
-  "avatar-raposa": ["Raposa", 3], "avatar-macaco": ["Macaco", 6], "avatar-tucano": ["Tucano", 9], "avatar-unicornio": ["Unicórnio", 12],
   "avatar-leao-imperial": ["Leão Imperial", 20], "avatar-fenix": ["Fênix Dourada", 23], "avatar-dragao": ["Dragão Real", 26],
   // A coleção Royal (migração 20261214200000, 15/12/2026): onze personagens, todos por nível
-  "avatar-escudeira": ["Escudeira", 2], "avatar-aprendiz": ["Aprendiz", 4], "avatar-princesa": ["Princesa", 5], "avatar-bobo": ["Bobo da Corte", 7],
-  "avatar-principe": ["Príncipe", 8], "avatar-duquesa": ["Duquesa", 10], "avatar-valete": ["Valete de Espadas", 11], "avatar-mestre": ["Mestre do Baralho", 14],
+  "avatar-escudeira": ["Escudeira", 2], "avatar-aprendiz": ["Aprendiz", 3], "avatar-princesa": ["Princesa", 5], "avatar-bobo": ["Bobo da Corte", 6],
+  "avatar-principe": ["Príncipe", 8], "avatar-duquesa": ["Duquesa", 9], "avatar-valete": ["Valete de Espadas", 12], "avatar-mestre": ["Mestre do Baralho", 15],
   "avatar-rainha": ["Rainha de Copas", 18], "avatar-rei": ["Rei de Ouros", 21], "avatar-imperador": ["Imperador Royal", 25],
 };
-const TOTAL = 36; // os itens de nível: 18 de antes, os 7 avatares de bicho e os 11 da coleção Royal
+const TOTAL = 32; // os itens de nível: 18 de antes, os 3 bichos especiais e os 11 da coleção Royal (os 8 bichos regulares são livres)
+/** Os oito bichos regulares, livres para todos desde 15/12/2026. */
+const BICHOS_LIVRES = ["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio"];
 /** Desde 15/12/2026 os avatares aparecem na vitrine pelo SELETOR (duas coleções), não como cartões `.it-item`. */
 const avatar = (page: Page, id: string) => vitrine(page).locator(`.sa-av[data-avatar="${id.replace(/^avatar-/, "")}"]`);
 const ORDEM_DAS_REACOES = ["fogo", "coroa", "caveira", "aplauso"];
@@ -152,7 +156,7 @@ async function maoParada(page: Page): Promise<void> {
   }, undefined, { timeout: 10_000 });
 }
 
-test("nível 1: a vitrine mostra os 36 desbloqueios BLOQUEADOS (18 + 18 avatares, estes no seletor), com o nível de cada um; as livres sem botão", async ({ page }) => {
+test("nível 1: a vitrine mostra os 32 desbloqueios BLOQUEADOS (18 + 14 avatares, estes no seletor), com o nível de cada um; as livres sem botão", async ({ page }) => {
   const banco = novoBanco(1);
   await abrirHome(page, banco);
   await expect(itensBtn(page)).toHaveText(`👑 0/${TOTAL}`);
@@ -168,7 +172,8 @@ test("nível 1: a vitrine mostra os 36 desbloqueios BLOQUEADOS (18 + 18 avatares
     await expect(avatar(page, id), id).toHaveAttribute("aria-disabled", "true"); // bloqueado só consulta, nunca se escolhe
     await expect(avatar(page, id).locator(".sa-selo"), id).toHaveText(`🔒 Nível ${n}`);
   }
-  for (const id of ["leao", "coruja", "panda", "sapo"]) await expect(vitrine(page).locator(`.sa-av[data-avatar="${id}"]`), id).not.toHaveClass(/bloqueado/);
+  for (const id of BICHOS_LIVRES) await expect(vitrine(page).locator(`.sa-av[data-avatar="${id}"]`), id).not.toHaveClass(/bloqueado/);
+  await expect(vitrine(page).locator(".sa-av.bloqueado")).toHaveCount(14);
   for (const id of ["reacao-risada", "reacao-choro"]) {
     await expect(item(page, id).locator(".it-estado")).toHaveText("Livre");
     await expect(item(page, id).locator(".it-botao")).toHaveCount(0);
@@ -177,19 +182,19 @@ test("nível 1: a vitrine mostra os 36 desbloqueios BLOQUEADOS (18 + 18 avatares
   expect(banco.chamadas.filter((c) => c.startsWith("POST"))).toEqual([]);
 });
 
-test("subiu para o nível 4: NOVO ITEM DESBLOQUEADO! com os quatro da curva (a Raposa e a Escudeira entre eles) aparece UMA vez — recarregar não repete", async ({ page }) => {
+test("subiu para o nível 4: NOVO ITEM DESBLOQUEADO! com os quatro mais novos da curva (Escudeira e Aprendiz entre eles) aparece UMA vez — recarregar não repete", async ({ page }) => {
   const banco = novoBanco(4);
   await abrirHome(page, banco);
   await expect(celebracao(page)).toBeVisible();
   await expect(celebracao(page).locator(".ni-titulo")).toHaveText("NOVO ITEM DESBLOQUEADO!");
-  await expect(celebracao(page).locator(".ni-itens li > span:last-child")).toHaveText(["Vinho Imperial", "Raposa", "Baralho Imperial", "Aprendiz"]); // os quatro mais novos dos seis (Moldura Real e Escudeira ficam em "e mais 2")
-  await expect(celebracao(page).locator(".ni-mais")).toHaveText("e mais 2 itens");
+  await expect(celebracao(page).locator(".ni-itens li > span:last-child")).toHaveText(["Escudeira", "Vinho Imperial", "Aprendiz", "Baralho Imperial"]); // os quatro mais novos dos cinco (a Moldura Real fica em "e mais 1"); a Raposa, livre, não é celebrada
+  await expect(celebracao(page).locator(".ni-mais")).toHaveText("e mais 1 item");
   await page.mouse.click(5, 5);
   await expect(celebracao(page)).toHaveCount(0, { timeout: 2_000 });
   await expect(page.getByRole("button", { name: /jogar agora/i })).toBeEnabled();
   await page.reload();
   await expect(page.locator(".hm-progresso")).toBeVisible();
-  await expect(itensBtn(page)).toHaveText(`👑 6/${TOTAL}`); // Moldura Real, Escudeira, Vinho, Raposa, Baralho Imperial, Aprendiz
+  await expect(itensBtn(page)).toHaveText(`👑 5/${TOTAL}`); // Moldura Real, Escudeira, Vinho, Aprendiz, Baralho Imperial
   await page.waitForTimeout(800);
   await expect(celebracao(page)).toHaveCount(0);
 });
@@ -349,7 +354,7 @@ test("SEM SESSÃO e SEM PROGRESSO a vitrine abre com o catálogo inteiro, o moti
   await p.getByRole("button", { name: /Itens e níveis/ }).click();
   await expect(vitrine(p).locator(".it-explica")).toContainText("Não foi possível ler seu nível");
   await expect(vitrine(p).locator(".it-cadeado")).toHaveCount(Object.keys(NIVEIS).filter((id) => NIVEIS[id] > 1).length);
-  await expect(vitrine(p).locator(".sa-av.bloqueado")).toHaveCount(18);
+  await expect(vitrine(p).locator(".sa-av.bloqueado")).toHaveCount(14); // os 3 especiais e os 11 Royal; os 8 bichos regulares seguem livres
   await expect(vitrine(p).locator(".it-resumo")).toHaveCount(0);
 });
 
@@ -415,14 +420,14 @@ test("com MOVIMENTO REDUZIDO, a celebração diz tudo sem animar — e a moldura
 
 // ═══════════════════ AS MESAS e a vitrine por categoria ═══════════════════
 
-test("nível 3: a Vinho Imperial e a Raposa são desbloqueadas, celebradas UMA vez, e o contador da Home diz 4/36", async ({ page }) => {
+test("nível 3: a Vinho Imperial e a Aprendiz são desbloqueadas, celebradas UMA vez, e o contador da Home diz 4/32", async ({ page }) => {
   const banco = novoBanco(3);
   await abrirHome(page, banco, { celebrados: ["moldura-real", "avatar-escudeira"] });
   await expect(celebracao(page)).toBeVisible();
-  await expect(celebracao(page).locator(".ni-itens li > span:last-child")).toHaveText(["Vinho Imperial", "Raposa"]);
+  await expect(celebracao(page).locator(".ni-itens li > span:last-child")).toHaveText(["Vinho Imperial", "Aprendiz"]);
   await page.mouse.click(5, 5);
   await expect(celebracao(page)).toHaveCount(0, { timeout: 2_000 });
-  await expect(itensBtn(page)).toHaveText(`👑 4/${TOTAL}`); // Moldura Real, Escudeira, Vinho e Raposa
+  await expect(itensBtn(page)).toHaveText(`👑 4/${TOTAL}`); // Moldura Real, Escudeira, Vinho e Aprendiz
 });
 
 test("MESA equipável: a Azul Royal e a Preta Premium vão ao BANCO e valem na partida contra os bots; voltar à Noite Imperial também", async ({ page }, ti) => {
@@ -465,7 +470,7 @@ test("a vitrine é organizada por CATEGORIA, aponta o PRÓXIMO desbloqueio e cab
   await itensBtn(page).click();
   await expect(vitrine(page).locator(".it-cat-titulo")).toHaveText(["Avatares", "Molduras", "Baralhos", "Mesas", "Reações"]);
   await expect(vitrine(page).locator(".it-proximo")).toHaveText("Próxima recompensa: Moldura Rubi Real no nível 7");
-  await expect(vitrine(page).locator(".it-contagem")).toHaveText(`✓ 10 desbloqueados · 🔒 ${TOTAL - 10} bloqueados`); // 5 itens, Raposa e Macaco, Escudeira, Aprendiz e Princesa
+  await expect(vitrine(page).locator(".it-contagem")).toHaveText(`✓ 9 desbloqueados · 🔒 ${TOTAL - 9} bloqueados`); // 5 itens, Escudeira, Aprendiz, Princesa e Bobo (os 8 bichos livres não contam)
   // o bloco da CONTA (o "Neste aparelho" tem os mesmos seletores, por isso o escopo `.it-nivel`)
   await expect(vitrine(page).locator(".it-nivel .pg-nivel b")).toHaveText("6");
   await expect(vitrine(page).locator(".it-nivel .it-total")).toHaveText(`${progressoNo(6).xp_total} XP total`);
