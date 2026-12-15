@@ -104,7 +104,7 @@ function escutar(sdk: SdkRoom): Cliente {
  * quer exercitar o conflito passa o avatar explicitamente.
  */
 let proximoAvatar = 0;
-// Só os quatro livres: os outros sete exigem conta com nível (01/12/2026) e ficariam pendentes.
+// Só os livres (os oito bichos regulares desde 15/12/2026): os outros exigem conta com nível e ficariam pendentes.
 const avatarDeTeste = () => AVATARES_LIVRES[proximoAvatar++ % AVATARES_LIVRES.length];
 
 const opcoes = (nick: string, avatar?: unknown) =>

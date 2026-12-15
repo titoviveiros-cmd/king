@@ -1,5 +1,6 @@
 // OS AVATARES QUE UMA CONTA JÁ LIBEROU (01/12/2026), pela fonte oficial: o XP do banco, lido pela porta
-// `king_private.avatares_do_jogador`. Os quatro livres não precisam de banco nenhum.
+// `king_private.avatares_da_conta` (com recuo para `avatares_do_jogador` no banco antigo, 42883). Os OITO bichos
+// regulares são livres (15/12/2026) e não precisam de banco nenhum; especiais e personagens Royal, sim.
 //
 // Quem pergunta é a SALA (comum ou de torneio), e só quando o avatar pedido é bloqueado: a entrada com um
 // avatar livre continua sem esperar o banco. Sem resposta (banco fora, prazo, disjuntor aberto, sem conta),

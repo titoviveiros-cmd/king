@@ -4,6 +4,12 @@
 -- do catálogo", nulo) e tira a porta nova `king_private.avatares_da_conta`. Não apaga nada: um `players.avatar_id`
 -- com personagem que já tenha sido gravado FICA, e o ranking volta a filtrá-lo para NULL na leitura.
 --
+-- OS QUATRO BICHOS LIBERADOS NA RODADA C (raposa, macaco, tucano, unicórnio) voltam aos níveis publicados 3, 6, 9 e
+-- 12 no BANCO. Quem os gravou no perfil abaixo desses níveis MANTÉM a escolha gravada (o gatilho refinado não
+-- revalida o que não mudou), mas o ranking a mostra como NULL na leitura até a conta alcançar o nível; um pedido
+-- NOVO abaixo do nível vira NULL. Na SALA, o servidor novo (se ainda estiver no ar) continua liberando os oito pela
+-- própria tabela; o 681bec6 volta a exigir 3/6/9/12. Nada é apagado.
+--
 -- O GATILHO REFINADO `king_private.perfil_publico_valido` FICA DE PROPÓSITO (ressalva R2 da revisão F1): com o corpo
 -- antigo, a próxima gravação só do NOME revalidaria o avatar salvo e o zeraria. Com o refinado, o avatar só é
 -- revalidado quando é trocado; escolher um personagem depois do rollback continua virando NULL (fora do catálogo).
