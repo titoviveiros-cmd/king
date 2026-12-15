@@ -28,3 +28,5 @@ ios/
 
 # Binários gerados (APK/AAB e afins). Nunca vão para o repositório.
 artifacts/
+dist-e2e-hml/
+test-results-hml/
