@@ -20,7 +20,8 @@ import {
 } from "../game/recompensaDoXp.js";
 import { Confetes } from "../torneio/ConquistaFinal.js";
 import { AmostraDoItem, MAX_NA_CELEBRACAO } from "./Cosmeticos.js";
-import { Crown } from "./Crown.js";
+import { CoroaReal, Medalha } from "./Royal.js";
+import { SeloDaOrigem } from "./Progresso.js";
 import { ordinal } from "./contractText.js";
 import { useContagem } from "./CelebracaoDoXp.js";
 import { leitorDeEvolucaoConfigurado, type LeitorDeEvolucao } from "../auth/ranking.js";
@@ -71,7 +72,12 @@ const CLASSE_DA_POSICAO = { 1: "ouro", 2: "prata", 3: "bronze", 4: "violeta" } a
 function Classificacao({ c, pular, mostrarPular }: { c: ClassificacaoFinal; pular: () => void; mostrarPular: boolean }) {
   return (
     <header className={`rc-topo pos-${CLASSE_DA_POSICAO[c.posicao]}`}>
-      <span className="rc-coroa" aria-hidden>{c.posicao === 1 ? <Crown size={44} /> : <span className="rc-medalha">{c.posicao}</span>}</span>
+      <span className="rc-coroa" aria-hidden>
+        {c.posicao === 1 ? <CoroaReal size={50} />
+          : c.posicao === 2 ? <Medalha metal="prata" posicao={2} size={34} />
+          : c.posicao === 3 ? <Medalha metal="bronze" posicao={3} size={34} />
+          : <span className="rc-medalha">{c.posicao}</span>}
+      </span>
       <span className="rc-lugar">
         <small className="rc-rotulo">CLASSIFICAÇÃO FINAL</small>
         <b id="rc-titulo" className="rc-posicao">{ordinal(c.posicao)} lugar</b>
@@ -245,6 +251,7 @@ export function RecompensaDaPartidaTela({ r, rotuloContinuar, onContinuar, onFec
             <div className={`rc-xp${etapa >= 1 ? " on" : ""}`} data-testid="rc-xp">
               <small className="rc-rotulo">{r.origem === "conta" ? "XP DA CONTA" : "XP NESTE APARELHO"}</small>
               <b className="rc-ganho">+{n} XP</b>
+              <SeloDaOrigem origem={r.origem} className="rc-origem-selo" />
             </div>
             {etapa >= 2 && <Decomposicao r={r} visivel />}
           </section>
@@ -252,7 +259,7 @@ export function RecompensaDaPartidaTela({ r, rotuloContinuar, onContinuar, onFec
             {etapa >= 3 && <NivelEBarra r={r} ativo={etapa >= 3} parado={parado || pulou} subiu={subiu} />}
             {subiu && etapa >= 4 && (
               <p className="rc-subida" data-testid="rc-subida">
-                <span className="rc-coroa-sobe"><Crown size={30} /></span>
+                <span className="rc-coroa-sobe"><CoroaReal size={40} /></span>
                 <b>{r.nivel.nivelDepois - r.nivel.nivelAntes > 1 ? `SUBIU ${r.nivel.nivelDepois - r.nivel.nivelAntes} NÍVEIS!` : "SUBIU DE NÍVEL!"}</b>
                 <span>{r.origem === "conta" ? `Nível ${r.nivel.nivelDepois} da conta` : `Nível ${r.nivel.nivelDepois} neste aparelho`}</span>
               </p>

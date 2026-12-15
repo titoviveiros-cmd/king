@@ -7,7 +7,8 @@
 // com o banco fora, diz que está indisponível — nunca inventa um zero.
 import { useEffect, useRef, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
-import { Crown } from "./Crown.js";
+import { CoroaReal } from "./Royal.js";
+import { SeloDaOrigem } from "./Progresso.js";
 import { AmostraDoItem } from "./Cosmeticos.js";
 import { proximoDesbloqueio } from "../auth/cosmeticos.js";
 import { dataBr, topSolo, type LeitorDeRecordes, type Modalidade, type PartidaRecente, type Recorde } from "../auth/recordes.js";
@@ -101,7 +102,10 @@ export function ConteudoDosRecordes({ progresso, leitor }: {
         <div className="rec-lista">
           {/* ── MINHA EVOLUÇÃO ── */}
           <section className="rec-secao rec-evolucao" aria-labelledby="rec-evo">
-            <h3 id="rec-evo" className="rec-titulo">Minha evolução</h3>
+            <div className="rec-cabeca">
+              <h3 id="rec-evo" className="rec-titulo">Minha evolução</h3>
+              {progresso && <SeloDaOrigem origem="conta" />}
+            </div>
             {progresso ? (
               <>
                 <div className="rec-nivel"><span>Nível</span><b>{progresso.nivel}</b><span className="rec-total">{NUM.format(progresso.xpTotal)} XP no total</span></div>
@@ -217,7 +221,7 @@ export function NovoRecorde({ recorde, onFechar }: { recorde: NovoRecordeDaParti
     <div className={`novorecorde${saindo ? " saindo" : ""}`} role="status" aria-live="polite"
       onClick={(e) => { e.stopPropagation(); setSaindo(true); }}>
       <div className={`nr-cartao ${medalha}`}>
-        <span className="nr-coroa" aria-hidden><Crown size={52} /></span>
+        <span className="nr-coroa" aria-hidden><CoroaReal size={60} /></span>
         <span className="nr-brilho" aria-hidden />
         <b className="nr-titulo">NOVO RECORDE!</b>
         <span className="nr-posicao">{ORDINAL[recorde.posicao - 1]} do seu Top 3 · {recorde.modo === "solo" ? "Solo" : "Online"}</span>

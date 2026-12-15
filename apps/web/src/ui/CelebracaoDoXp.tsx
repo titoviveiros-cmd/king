@@ -14,7 +14,8 @@ import { useEffect, useRef, useState } from "react";
 import { sfxCrownLand, sfxTap } from "../audio/sounds.js";
 import { desbloqueiosDaSubida, subiuDeNivel, type ResultadoDoXp } from "../game/celebracaoDoXp.js";
 import { Confetes } from "../torneio/ConquistaFinal.js";
-import { Crown } from "./Crown.js";
+import { CoroaReal } from "./Royal.js";
+import { SeloDaOrigem } from "./Progresso.js";
 import { AmostraDoItem, MAX_NA_CELEBRACAO } from "./Cosmeticos.js";
 import "./celebracaoDoXp.css";
 
@@ -125,8 +126,11 @@ export function SubidaDeNivel({ r, onFechar, origem }: { r: ResultadoDoXp; onFec
     <div className="xpc-scrim" onClick={() => { sfxTap(); fechar.current(); }}>
       {festa && subiu && <Confetes />}
       <div className="xpc-painel" role="dialog" aria-modal="true" aria-labelledby="xpc-titulo" onClick={(e) => e.stopPropagation()}>
-        {subiu && <span className="xpc-coroa" aria-hidden><Crown size={52} /></span>}
+        {/* A CELEBRAÇÃO REAL (Royal 0.3.0): a coroa de gema violeta no halo, com raios lentos atrás (param com
+            movimento reduzido). Só quando o nível SUBIU de verdade, no crédito oficial da conta. */}
+        {subiu && <span className="xpc-coroa rl-emblema" aria-hidden><span className="xpc-raios" /><CoroaReal size={64} /></span>}
         <h2 id="xpc-titulo" className="xpc-titulo">{subiu ? (niveis > 1 ? `SUBIU ${niveis} NÍVEIS!` : "SUBIU DE NÍVEL!") : "EXPERIÊNCIA CONQUISTADA"}</h2>
+        {subiu && <SeloDaOrigem origem="conta" className="xpc-selo-origem" />}
         {origem && <p className="xpc-origem">{origem}</p>}
         {subiu && (
           <p className="xpc-salto" aria-label={`Do nível ${r.nivelAntes} para o nível ${r.nivelDepois}`}>
