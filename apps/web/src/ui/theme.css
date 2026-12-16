@@ -795,6 +795,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .opp .m,.youtag .m{min-width:0;overflow:hidden;}
 .opp .m > *,.youtag .m > *{flex:none;}
 .opp .m .cc,.youtag .m .cc{flex:0 1 auto;min-width:0;overflow:hidden;}
+.opp .m .cc,.youtag .m .cc{min-height:0;padding:0;}
 .opp.active{box-shadow:0 0 0 2px var(--gold),0 0 22px rgba(244,197,66,.55);animation:pulse 1.8s ease-in-out infinite;}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 2px var(--gold),0 0 14px rgba(244,197,66,.45);}50%{box-shadow:0 0 0 2px var(--gold),0 0 26px rgba(244,197,66,.75);}}
 
