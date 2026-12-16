@@ -2755,9 +2755,13 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    O que ele ainda pode dividir é o selo do castigo, que passa por cima (z-index maior) por ~1s:
    os dois são avisos passageiros, e o selo continua inteiro. */
 @media (max-height:480px){
-  .opp.top .balao,.opp.top .balao.reacao{top:auto;bottom:0;left:calc(100% + 8px);right:auto;transform:none;}
+  /* A base do card deixou de ser referência: com o contador de cartas (.cc) sem herdar o min-height do botão de copiar
+     o card do topo tem 42-46px, e `bottom:0` subia o balão para a faixa dos botões do topo. Ancora-se, então, pela
+     linha de baixo dos botões (34px de altura + 4px de respiro), que não depende da altura do card. */
+  .opp.top .balao,.opp.top .balao.reacao{top:calc(38px - clamp(26px,7.5vh,62px));bottom:auto;left:calc(100% + 8px);right:auto;transform:none;}
   .opp.top .balao::after{display:none;}
 }
+@media (max-height:360px){ .opp.top .balao,.opp.top .balao.reacao{top:34px;} } /* aqui o card sobe a pad+st+4px (regra acima) */
 .balao.r-fogo .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoChama .32s .55s ease-in-out 4 alternate;}
 .balao.r-risada .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoBalanca .3s .55s ease-in-out 4 alternate;}
 .balao.r-choro .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoPinga .5s .55s ease-in-out 3 alternate;}
