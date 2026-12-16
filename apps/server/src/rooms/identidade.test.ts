@@ -49,7 +49,7 @@ describe("avatar: conjunto fechado", () => {
   // TODOS por nível — nenhum livre. 'vovo' e 'conselheira' saíram antes de qualquer publicação; 'imperador' entrou.
   it("a coleção Royal: onze personagens DEPOIS dos bichos, todos por nível (nenhum livre), nenhum id de bicho mudou", () => {
     expect([...HUMANOS]).toEqual(["escudeira", "aprendiz", "princesa", "bobo", "principe", "duquesa", "valete", "mestre", "rainha", "rei", "imperador"]);
-    expect(HUMANOS.map((h) => NIVEL_DO_AVATAR[h])).toEqual([2, 3, 5, 6, 8, 9, 12, 15, 18, 21, 25]);
+    expect(HUMANOS.map((h) => NIVEL_DO_AVATAR[h])).toEqual([2, 3, 5, 6, 8, 9, 12, 15, 18, 21, 30]);
     expect([...ESPECIAIS_ROYAL]).toEqual(["rainha", "rei", "imperador"]);
     expect([...AVATARES]).toEqual([...BICHOS, ...HUMANOS]);
     expect(AVATARES).toHaveLength(22);

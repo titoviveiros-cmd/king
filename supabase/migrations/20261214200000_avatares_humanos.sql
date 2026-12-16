@@ -8,13 +8,15 @@
 --   15/12/2026 (rodada C, decisão definitiva do titular): os OITO bichos regulares ficam LIVRES (nível 1) — raposa,
 --   macaco, tucano e unicórnio deixam de ser recompensa dos níveis 3, 6, 9 e 12 —, e a coleção Royal é redistribuída
 --   (aprendiz 3, bobo 6, duquesa 9, valete 12, mestre 15; ver rodada-c\TABELA-PROGRESSAO.md).
+--   16/12/2026 (rodada E, decisão do titular): o Imperador Royal passa do nível 25 para o nível 30 (23.200 XP pela
+--   curva real 25·(n−1)·(n+2)); todo o resto fica igual (ver rodada-e\TABELA-PROGRESSAO-E.md).
 --
 -- ══ A TABELA ══
 --
 --   bichos livres (nível 1): leao · coruja · panda · sapo · raposa · macaco · tucano · unicornio
 --   bichos especiais:        leao-imperial 20 · fenix 23 · dragao 26 (os MESMOS de 20261202120000)
 --   Royal regulares:         escudeira 2 · aprendiz 3 · princesa 5 · bobo 6 · principe 8 · duquesa 9 · valete 12 · mestre 15
---   Royal especiais:         rainha 18 · rei 21 · imperador 25
+--   Royal especiais:         rainha 18 · rei 21 · imperador 30
 --   Total: 22 avatares, 8 livres e 14 por nível. Nenhum personagem Royal é livre.
 --
 -- ══ O QUE MUDA ══
@@ -80,7 +82,7 @@ as $$
     when p_avatar = 'mestre'                             then 15
     when p_avatar = 'rainha'                             then 18
     when p_avatar = 'rei'                                then 21
-    when p_avatar = 'imperador'                          then 25
+    when p_avatar = 'imperador'                          then 30
   end
 $$;
 

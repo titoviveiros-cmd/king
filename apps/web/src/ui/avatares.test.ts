@@ -104,7 +104,7 @@ describe("a coleção final: onze, com o Macaco, o Unicórnio e os três especia
     ]);
     expect(HUMANOS.map((a) => [a, NIVEL_DO_AVATAR[a]])).toEqual([
       ["escudeira", 2], ["aprendiz", 3], ["princesa", 5], ["bobo", 6], ["principe", 8], ["duquesa", 9],
-      ["valete", 12], ["mestre", 15], ["rainha", 18], ["rei", 21], ["imperador", 25],
+      ["valete", 12], ["mestre", 15], ["rainha", 18], ["rei", 21], ["imperador", 30],
     ]);
     expect(AVATARES_ESPECIAIS).toEqual(["leao-imperial", "fenix", "dragao"]);
     expect(AVATARES_DE_BOT).toHaveLength(8);
@@ -132,10 +132,17 @@ describe("a coleção final: onze, com o Macaco, o Unicórnio e os três especia
     expect(AVATARES.filter((a) => avatarLiberado(a, 2))).toEqual([...AVATARES_LIVRES, "escudeira"]);
     expect(AVATARES.filter((a) => avatarLiberado(a, 3))).toEqual(["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio", "escudeira", "aprendiz"]);
     expect(AVATARES.filter((a) => avatarLiberado(a, 4))).toEqual(AVATARES.filter((a) => avatarLiberado(a, 3)));
-    expect(AVATARES.filter((a) => avatarLiberado(a, 24))).not.toContain("imperador");
-    expect(AVATARES.filter((a) => avatarLiberado(a, 25))).toContain("imperador");
+    // 16/12/2026 (decisão do titular): o Imperador libera no 30; o Dragão continua no 26
+    expect(AVATARES.filter((a) => avatarLiberado(a, 25))).not.toContain("imperador");
     expect(AVATARES.filter((a) => avatarLiberado(a, 25))).not.toContain("dragao");
-    expect(AVATARES.filter((a) => avatarLiberado(a, 26))).toHaveLength(22);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 26))).toContain("dragao");
+    expect(AVATARES.filter((a) => avatarLiberado(a, 26))).not.toContain("imperador");
+    expect(AVATARES.filter((a) => avatarLiberado(a, 26))).toHaveLength(21);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 29))).not.toContain("imperador");
+    expect(AVATARES.filter((a) => avatarLiberado(a, 29))).toHaveLength(21);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 30))).toContain("imperador");
+    expect(AVATARES.filter((a) => avatarLiberado(a, 30))).toHaveLength(22);
+    expect(AVATARES.filter((a) => avatarLiberado(a, 31))).toHaveLength(22);
     // nada acima do nível 1 abre no nível 1 — especial ou personagem; os oito regulares abrem sem nível nenhum
     for (const a of ["leao-imperial", "fenix", "dragao", ...HUMANOS] as const) expect(avatarLiberado(a, 1), a).toBe(false);
     for (const a of ["raposa", "macaco", "tucano", "unicornio"] as const) expect(avatarLiberado(a, null), a).toBe(true);

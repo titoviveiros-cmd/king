@@ -176,7 +176,8 @@ describe("a TELA Meus Recordes", () => {
     expect(r.querySelector(".rec-item-txt")!.text).toContain("no nível 8");
     expect(r.querySelector(".rec-item .tema-amostra")!.getAttribute("data-tema")).toBe("azul");
     expect(tela({ ...progresso, nivel: 18 }).querySelector(".rec-proximo")!.text).toContain("Leão Imperial");
-    expect(tela({ ...progresso, nivel: 26 }).querySelector(".rec-proximo")!.text).toContain("Todos os itens da Coroa desbloqueados");
+    expect(tela({ ...progresso, nivel: 26 }).querySelector(".rec-proximo")!.text).toContain("Imperador Royal");
+    expect(tela({ ...progresso, nivel: 30 }).querySelector(".rec-proximo")!.text).toContain("Todos os itens da Coroa desbloqueados");
   });
 
   it("TOP 3: vazio honesto antes do 1º jogo; com recordes, ouro/prata/bronze, sinal, data brasileira e modalidade", () => {

@@ -69,7 +69,7 @@ const AVATARES_NA_CURVA: readonly (readonly [string, number])[] = [
   ["avatar-leao-imperial", 20], ["avatar-fenix", 23], ["avatar-dragao", 26],
   // a coleção Royal: os onze personagens, por nível — os níveis dos itens acima continuam os mesmos
   ["avatar-escudeira", 2], ["avatar-aprendiz", 3], ["avatar-princesa", 5], ["avatar-bobo", 6], ["avatar-principe", 8],
-  ["avatar-duquesa", 9], ["avatar-valete", 12], ["avatar-mestre", 15], ["avatar-rainha", 18], ["avatar-rei", 21], ["avatar-imperador", 25],
+  ["avatar-duquesa", 9], ["avatar-valete", 12], ["avatar-mestre", 15], ["avatar-rainha", 18], ["avatar-rei", 21], ["avatar-imperador", 30],
 ];
 /** A curva inteira, na ordem da celebração: por nível, e no mesmo nível os itens antigos antes do avatar. */
 const CURVA_TODA = [...CURVA, ...AVATARES_NA_CURVA].sort((x, y) => x[1] - y[1]);
@@ -101,7 +101,7 @@ describe("o catálogo é FECHADO, por categoria, e é o mesmo do banco", () => {
     // os 18 de antes: de 2 a 15, exatamente um por nível — e o 10 com a Esmeralda Real, que já era dele
     for (let n = 2; n <= 15; n++) expect(CURVA.filter(([, x]) => x === n).length, `nível ${n}`).toBe(n === 10 ? 2 : 1);
     // depois do 18, só os especiais (bichos e Royal), cada um num nível mais alto
-    expect(CURVA_TODA.filter(([, x]) => x > 18).map(([i]) => i)).toEqual(["avatar-leao-imperial", "avatar-rei", "avatar-fenix", "avatar-imperador", "avatar-dragao"]);
+    expect(CURVA_TODA.filter(([, x]) => x > 18).map(([i]) => i)).toEqual(["avatar-leao-imperial", "avatar-rei", "avatar-fenix", "avatar-dragao", "avatar-imperador"]);
     expect(CATEGORIAS.filter((c) => c.exclusiva).map((c) => c.id)).toEqual(["mesa"]);
     expect(CATALOGO.filter((i) => i.categoria === "avatar")).toHaveLength(14);
   });
@@ -152,12 +152,14 @@ describe("o catálogo é FECHADO, por categoria, e é o mesmo do banco", () => {
     expect(proximoDesbloqueio(9)?.id).toBe("mesa-esmeralda");
     expect(proximoDesbloqueio(14)?.id).toBe("moldura-diamante");
     expect(proximoDesbloqueio(17)?.id).toBe("baralho-marfim");
-    // depois do 18, os especiais; no topo da curva (26), nada mais
+    // depois do 18, os especiais; no topo da curva (30, o Imperador desde 16/12/2026), nada mais
     expect(proximoDesbloqueio(18)?.id).toBe("avatar-leao-imperial");
     expect(proximoDesbloqueio(21)?.id).toBe("avatar-fenix");
-    expect(proximoDesbloqueio(23)?.id).toBe("avatar-imperador"); // o especial máximo Royal (25), antes do Dragão (26)
+    expect(proximoDesbloqueio(23)?.id).toBe("avatar-dragao"); // o Dragão (26) vem antes do especial máximo Royal (30)
     expect(proximoDesbloqueio(25)?.id).toBe("avatar-dragao");
-    expect(proximoDesbloqueio(26)).toBeNull();
+    expect(proximoDesbloqueio(26)?.id).toBe("avatar-imperador");
+    expect(proximoDesbloqueio(29)?.id).toBe("avatar-imperador");
+    expect(proximoDesbloqueio(30)).toBeNull();
   });
 });
 
@@ -297,7 +299,7 @@ describe("a celebração: uma vez por item, por conta", () => {
     expect(paraCelebrar(10, "a").map((i) => i.id))
       .toEqual(["reacao-fogo", "avatar-princesa", "reacao-coroa", "avatar-bobo", "moldura-rubi", "mesa-azul", "avatar-principe",
         "baralho-safira", "avatar-duquesa", "mesa-esmeralda", "reacao-caveira"]);
-    expect(paraCelebrar(26, "a").map((i) => i.id).filter((id) => /raposa|macaco|tucano|unicornio/.test(id))).toEqual([]);
+    expect(paraCelebrar(30, "a").map((i) => i.id).filter((id) => /raposa|macaco|tucano|unicornio/.test(id))).toEqual([]);
   });
 
   it("outra conta no mesmo aparelho não herda o que a primeira já viu", () => {
@@ -326,7 +328,7 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
   const SEM_AVATAR = (i: { categoria: string }) => i.categoria !== "avatar";
 
   it("AVATAR não se equipa: liberado, ele não tem botão; vale na escolha de avatar de cada partida", () => {
-    const r = vitrine(26);
+    const r = vitrine(30); // o topo da curva: o Imperador, desde 16/12/2026
     expect(item(r, "moldura-real").querySelector("button")).not.toBeNull(); // a vitrine deixa equipar o resto
     for (const i of CATALOGO.filter((x) => x.categoria === "avatar")) {
       const a = avatarNaVitrine(r, i.valor);
@@ -379,7 +381,9 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
     expect(DESBLOQUEAVEIS.length - 12).toBe(20);
     expect(r.querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Baralho Safira Noturna no nível 9");
     expect(vitrine(18).querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Leão Imperial no nível 20");
-    expect(vitrine(26).querySelector(".it-proximo")!.text).toBe("Todos os itens da Coroa desbloqueados");
+    expect(vitrine(26).querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Imperador Royal no nível 30");
+    expect(vitrine(29).querySelector(".it-proximo")!.text).toBe("Próxima recompensa: Imperador Royal no nível 30");
+    expect(vitrine(30).querySelector(".it-proximo")!.text).toBe("Todos os itens da Coroa desbloqueados");
     // as amostras usam as MESMAS classes da partida
     expect(item(r, "mesa-azul").querySelector(".tema-amostra")!.getAttribute("data-tema")).toBe("azul");
     expect(item(r, "moldura-onix").querySelector(".sl-av.mold.moldura-onix")).not.toBeNull();
@@ -451,7 +455,7 @@ describe("a VITRINE diz bloqueado/desbloqueado/equipado, e não promete XP de pa
     expect(dois.querySelector(".ni-mais")).toBeNull();
     const todos = parse(renderToStaticMarkup(<NovoItemDesbloqueado itens={DESBLOQUEAVEIS} onVer={noop} onFechar={noop} />));
     expect(todos.querySelectorAll(".ni-itens li").map((l) => l.childNodes[l.childNodes.length - 1].text))
-      .toEqual(["Rei de Ouros", "Fênix Dourada", "Imperador Royal", "Dragão Real"]);
+      .toEqual(["Rei de Ouros", "Fênix Dourada", "Dragão Real", "Imperador Royal"]);
     expect(todos.querySelector(".ni-mais")!.text).toBe(`e mais ${DESBLOQUEAVEIS.length - MAX_NA_CELEBRACAO} itens`);
   });
 });

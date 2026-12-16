@@ -55,7 +55,7 @@ export const HUMANOS = [
   "mestre",      // Mestre do Baralho — o contador de histórias   (nível 15)
   "rainha",      // Rainha de Copas — a estrategista   · especial (nível 18)
   "rei",         // Rei de Ouros — o veterano          · especial (nível 21)
-  "imperador",   // Imperador Royal — o soberano       · especial máximo (nível 25)
+  "imperador",   // Imperador Royal — o soberano       · especial máximo (nível 30; era 25 até 16/12/2026)
 ] as const;
 
 /** O conjunto fechado: os bichos, depois os personagens. */
@@ -66,7 +66,7 @@ export type Avatar = (typeof AVATARES)[number];
 /** O nível em que cada avatar libera. Espelho de `king_private.nivel_do_avatar` (teste de contrato). */
 export const NIVEL_DO_AVATAR: Readonly<Record<Avatar, number>> = {
   leao: 1, coruja: 1, panda: 1, sapo: 1, raposa: 1, macaco: 1, tucano: 1, unicornio: 1, "leao-imperial": 20, fenix: 23, dragao: 26,
-  escudeira: 2, aprendiz: 3, princesa: 5, bobo: 6, principe: 8, duquesa: 9, valete: 12, mestre: 15, rainha: 18, rei: 21, imperador: 25,
+  escudeira: 2, aprendiz: 3, princesa: 5, bobo: 6, principe: 8, duquesa: 9, valete: 12, mestre: 15, rainha: 18, rei: 21, imperador: 30,
 };
 /**
  * De todo mundo, com ou sem conta: é o que vale quando o progresso não pode ser verificado (convidado, banco fora,

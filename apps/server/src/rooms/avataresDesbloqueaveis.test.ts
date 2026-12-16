@@ -215,11 +215,11 @@ describe("os bots nunca recebem um especial", () => {
 // caminhos: entrada e troca na sala comum, sala solo, inscrição e troca no torneio online (a mesa do torneio recebe
 // o avatar do coordenador e recusa qualquer troca do cliente — ver torneioOnline*.test.ts).
 describe("a coleção Royal por nível: o servidor confere o nível (nunca o cliente)", () => {
-  it("sala comum, ENTRADA: nível 1 pede o Imperador (25) → pendente com AVATAR_LOCKED e o nível; o banco é consultado", async () => {
+  it("sala comum, ENTRADA: nível 1 pede o Imperador (30) → pendente com AVATAR_LOCKED e o nível; o banco é consultado", async () => {
     const c = await conta(1);
     const p = ligar(await sdk().create("king", opcoes(c, "imperador")) as SalaSdk);
     await ate(() => p.recusas.length > 0, 5_000, "motivo");
-    expect(p.recusas[0]).toMatchObject({ code: "AVATAR_LOCKED", message: "Esse avatar libera no nível 25. Escolha outro." });
+    expect(p.recusas[0]).toMatchObject({ code: "AVATAR_LOCKED", message: "Esse avatar libera no nível 30. Escolha outro." });
     expect(sala(p.sala.roomId).state.seats[0].avatar).toBe("");
     expect(perguntas).toContain(c.sub);
   });
@@ -242,8 +242,8 @@ describe("a coleção Royal por nível: o servidor confere o nível (nunca o cli
     expect(room.state.seats[0].avatar).toBe("aprendiz");
   });
 
-  it("quem LIBEROU usa: nível 25 entra de Imperador; nível 18 de Rainha; os bots nunca recebem personagem", async () => {
-    const alto = await conta(25);
+  it("quem LIBEROU usa: nível 30 entra de Imperador; nível 18 de Rainha; os bots nunca recebem personagem", async () => {
+    const alto = await conta(30);
     const p = ligar(await sdk().create("king", opcoes(alto, "imperador")) as SalaSdk);
     await ate(() => p.voce !== null, 5_000, "boas-vindas");
     const room = sala(p.sala.roomId);
@@ -255,6 +255,22 @@ describe("a coleção Royal por nível: o servidor confere o nível (nunca o cli
     for (const s of [2, 3]) p.sala.send("CLIENT_ADD_BOT", { seat: s });
     await ate(() => room.state.seats.every((x) => x.playerId !== ""), 3_000, "mesa completa");
     for (const b of room.state.seats.filter((x) => x.bot)) expect(HUMANOS as readonly string[]).not.toContain(b.avatar);
+  });
+
+  // 16/12/2026 (decisão do titular): o Imperador passa a 30. Borda: o nível 29 (e o 26, que já tem o Dragão) NÃO o usam.
+  it("Imperador no limite: nível 26 entra de Dragão mas é recusado de Imperador; nível 29 também é recusado (libera no 30)", async () => {
+    for (const n of [26, 29]) {
+      const c = await conta(n);
+      const p = ligar(await sdk().create("king", opcoes(c, "dragao")) as SalaSdk);
+      await ate(() => p.voce !== null, 5_000, "boas-vindas");
+      const room = sala(p.sala.roomId);
+      await ate(() => room.state.seats[0].avatar === "dragao", 3_000, `dragão no nível ${n}`);
+      p.sala.send("CLIENT_SET_AVATAR", { avatar: "imperador" });
+      await ate(() => p.recusas.length > 0, 3_000, `imperador recusado no nível ${n}`);
+      expect(p.recusas[0]).toMatchObject({ code: "AVATAR_LOCKED", message: "Esse avatar libera no nível 30. Escolha outro." });
+      expect(room.state.seats[0].avatar, `nível ${n}`).toBe("dragao");
+      p.sala.leave();
+    }
   });
 
   it("sem a resposta do banco, nenhum personagem: o motivo não inventa nível", async () => {
@@ -299,7 +315,7 @@ describe("a coleção Royal por nível: o servidor confere o nível (nunca o cli
     const recusas: { code: string }[] = [];
     s.onMessage("TORNEIO_RECUSA", (m: { code: string }) => { recusas.push(m); });
     s.onMessage("*", () => {});
-    s.send("TORNEIO_AVATAR", { avatar: "imperador" }); // 25 > 18
+    s.send("TORNEIO_AVATAR", { avatar: "imperador" }); // 30 > 18
     await ate(() => recusas.length > 0, 3_000, "troca bloqueada");
     s.send("TORNEIO_AVATAR", { avatar: "vovo" }); // retirado
     await ate(() => recusas.length > 1, 3_000, "troca inexistente");
