@@ -2857,7 +2857,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .it-item.equipado{border-color:rgba(244,197,66,.6);background:rgba(244,197,66,.08);}
 .it-item.bloqueado .it-amostra{filter:grayscale(.85) brightness(.75);}
 .it-amostra{flex:none;width:64px;display:flex;align-items:center;justify-content:center;gap:4px;}
-.it-amostra .sl-av{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;
+.it-amostra .sl-av{--amostra:34px;display:grid;place-items:center;width:var(--amostra);height:var(--amostra);border-radius:50%;
   background:linear-gradient(135deg,#ffe27a,var(--gold));color:#231206;font-size:17px;}
 .it-baralho .card{--cw:26px;}
 .it-baralho .card .idx b{font-size:9px;} .it-baralho .card .idx span{font-size:8px;}
@@ -2879,7 +2879,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .it-item{padding:3px 10px;}
   .it-lista{gap:5px;}
   .it-amostra{width:52px;}
-  .it-amostra .sl-av{width:28px;height:28px;font-size:14px;}
+  .it-amostra .sl-av{--amostra:28px;font-size:14px;}
   .it-botao{min-height:32px;padding:3px 12px;}
   .it-lado{flex-direction:row;align-items:center;gap:8px;}
   .ovcard.itens{padding-top:10px;padding-bottom:10px;}
@@ -2930,6 +2930,13 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .ni-itens li{display:flex;align-items:center;gap:6px;font-family:var(--disp);font-weight:800;color:#fff;
   font-size:clamp(.78rem,2.1vh,.95rem);}
 .ni-itens .it-amostra{width:auto;}
+/* A MOLDURA NA CELEBRAÇÃO. O aro (::before, 21% em volta) e o selo da coroa (::after: −37% no topo, 46% de
+   altura, −31% à direita, 60% de largura, girado 18°) são desenhados POR FORA da caixa do avatar, e a linha
+   não os contava: o selo da Ônix Imperial subia até "NOVO ITEM DESBLOQUEADO!" e entrava no nome do próprio
+   item, e duas molduras lado a lado se cruzavam. A margem devolve à caixa o que o desenho ocupa (o selo girado
+   sobe ~45% e passa ~37% à direita; o aro, 21% embaixo e à esquerda): o espaço da lista volta a separar
+   desenhos, não caixas. Medido em tests-progresso/cosmeticos.spec.ts ("na celebração nada encosta"). */
+.ni-itens .sl-av.mold{margin:calc(var(--amostra)*.46) calc(var(--amostra)*.37) calc(var(--amostra)*.21) calc(var(--amostra)*.21);}
 .ni-mais{margin:0;color:var(--muted);font-family:var(--disp);font-weight:800;font-size:clamp(.7rem,1.8vh,.85rem);}
 .ni-acoes{display:flex;gap:10px;margin-top:4px;}
 @keyframes niVeu{from{opacity:0;}to{opacity:1;}}
