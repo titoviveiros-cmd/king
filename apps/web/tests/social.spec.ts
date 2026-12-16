@@ -336,3 +336,113 @@ test("o balão de REAÇÃO (o mais largo, 'Pegou fogo!') cabe em cada assento e 
     }
   }
 });
+
+/**
+ * O BALÃO DA ESQUERDA NÃO COBRE A CARTA QUE A VAZA ACABOU DE RECEBER (rodada F).
+ *
+ * Os testes acima medem a mesa ANTES da primeira jogada: sem carta na vaza. Com a vaza completa
+ * (4 cartas), o balão do jogador da ESQUERDA, centrado no card dele, cobria a carta que ele mesmo
+ * jogou (`.trick .slot.l`) a 667x375: 499 px² da frase longa e 101 px² da reação na mão negativa
+ * (?mao=2); 136 e 26 px² na positiva (?mao=7). A correção é vertical (ver `theme.css`).
+ *
+ * A vaza completa só fica na mesa durante a pausa de leitura (`TEMPOS.leituraDaVaza`, 1150 ms) e some
+ * em seguida. Por isso a medição é SÍNCRONA, numa única passada dentro da página: espera o pouso das
+ * cartas (as animações do Web Animations terminam), injeta cada balão com a entrada desligada
+ * (`animation:none`: só a posição FINAL interessa) e lê as caixas no mesmo instante. Se a vaza
+ * já foi recolhida, a passada devolve null e o laço joga a vaza seguinte.
+ *
+ * O que se cobra aqui são as cartas da VAZA. O leque de uma mão já em andamento (10 cartas) é maior que o de
+ * 13 e, a 800x300 com trunfo, a reação 'Pegou fogo!' da esquerda roça uma carta dele (48 px²): é outro achado,
+ * anterior a esta rodada e fora do pedido; fica registrado no relatório e não entra neste teste.
+ */
+const BALOES_DA_VAZA = [
+  { nome: "frase longa", classe: "balao", html: FRASE_MAIS_LONGA },
+  { nome: "Essa doeu", classe: "balao", html: "Essa doeu 😅" },
+  { nome: "Pegou fogo!", classe: "balao reacao r-fogo", html: '<i class="rc-emoji">🔥</i><span class="rc-txt">Pegou fogo!</span>' },
+] as const;
+
+interface Medida { assento: string; balao: string; caixa: Box; sobre: number[]; naTela: boolean; intocaveis: string[] }
+
+async function medirBaloesNaVaza(page: Page): Promise<Medida[] | null> {
+  return page.evaluate(async ({ assentos, baloes, intocaveis }) => {
+    await Promise.all(document.getAnimations().map((a) => a.finished.then(() => null, () => null)));
+    if (document.querySelectorAll(".trick .card").length < 4) return null;
+    const caixa = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+    const area = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+      Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+      Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+    const cartas = [...document.querySelectorAll(".trick .card")].map(caixa).filter((c) => c.width > 0 && c.height > 0);
+    const out: Medida[] = [];
+    for (const a of assentos) {
+      for (const b of baloes) {
+        document.querySelectorAll(".balao").forEach((n) => n.remove());
+        const card = document.querySelector(a.sel);
+        if (!card) continue;
+        const el = document.createElement("span");
+        el.className = b.classe;
+        el.style.animation = "none";
+        el.innerHTML = b.html;
+        card.appendChild(el);
+        const c = caixa(el);
+        // o que o balão também não pode cobrir: HUD, botões, trunfo, chip de teclas, relógio e os cards dos 4 assentos
+        const cobertos = [...intocaveis, ...assentos.map((x) => x.sel)].flatMap((sel) =>
+          [...document.querySelectorAll(sel)].map((e) => ({ sel, c: caixa(e) })))
+          .filter((o) => o.c.width > 0 && o.c.height > 0 && Math.round(area(c, o.c)) > 0).map((o) => `${o.sel} ${Math.round(area(c, o.c))}px²`);
+        out.push({
+          assento: a.rotulo, balao: b.nome, caixa: c, intocaveis: cobertos,
+          sobre: cartas.map((k) => Math.round(area(c, k))),
+          naTela: c.x >= -1 && c.y >= -1 && c.x + c.width <= window.innerWidth + 1 && c.y + c.height <= window.innerHeight + 1,
+        });
+      }
+    }
+    document.querySelectorAll(".balao").forEach((n) => n.remove());
+    return out;
+  }, { assentos: ASSENTOS.map((a) => ({ sel: a.sel, rotulo: a.rotulo })), baloes: BALOES_DA_VAZA.map((b) => ({ ...b })), intocaveis: [...INTOCAVEIS, ".keyhint"] });
+}
+
+for (const mao of [7, 2]) {
+  test(`com a vaza completa, nenhum balão cobre carta da vaza · mão ${mao}`, async ({ page }, ti) => {
+    test.setTimeout(120_000);
+    await page.addInitScript(() => {
+      try {
+        window.localStorage.setItem("king.audio",
+          JSON.stringify({ music: false, sfx: false, haptics: false, musicVol: 0, sfxVol: 0 }));
+        window.localStorage.setItem("king:tutorial",
+          JSON.stringify({ iniciado: true, concluido: true, passo: 0 }));
+      } catch { /* headless sem storage: segue */ }
+    });
+    await page.goto(`/?seed=42&mao=${mao}`);
+    await iniciarPartidaLocal(page);
+    await expect(page.locator(SEL.hud)).toBeVisible({ timeout: 20_000 });
+
+    let medidas: Medida[] | null = null;
+    const limite = Date.now() + 90_000;
+    while (Date.now() < limite && !medidas) {
+      if ((await page.locator(SEL.trickCard).count()) >= 4) {
+        medidas = await medirBaloesNaVaza(page);
+        if (medidas) break;
+        continue;
+      }
+      const t = page.locator(".trumpbtn").first();
+      if (await t.count()) { await t.click({ timeout: 4000 }).catch(() => {}); continue; }
+      const carta = page.locator(SEL.handCardLegal).first();
+      if (await carta.count()) {
+        await carta.click({ timeout: 4000 }).catch(() => {});
+        if (await page.locator(SEL.handCardSelected).count()) {
+          await page.locator(SEL.handCardSelected).first().click({ timeout: 4000 }).catch(() => {});
+        }
+        continue;
+      }
+      await page.waitForTimeout(40);
+    }
+    expect(medidas, "nenhuma vaza completa foi medida dentro do orçamento").not.toBeNull();
+    expect(medidas!.length, "faltou assento ou balão na medição").toBe(ASSENTOS.length * BALOES_DA_VAZA.length);
+    for (const m of medidas!) {
+      expect(m.naTela, `[${ti.project.name}] mão ${mao} · ${m.assento} (${m.balao}): saiu da tela`).toBe(true);
+      expect(m.intocaveis, `[${ti.project.name}] mão ${mao} · o balão do ${m.assento} (${m.balao}) cobre`).toEqual([]);
+      m.sobre.forEach((px, i) => {
+        expect(px, `[${ti.project.name}] mão ${mao} · o balão do ${m.assento} (${m.balao}) cobre a carta ${i}`).toBe(0);
+      });
+    }
+  });
+}

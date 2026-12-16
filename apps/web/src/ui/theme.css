@@ -2002,6 +2002,24 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .opp.left .balao{top:0;translate:none;}
 }
 
+/* ══ TELA ESTREITA (≤700px de largura, 316 a 400px de altura): O BALÃO DA ESQUERDA FICA EMBAIXO DO CARD ══
+   Ao lado do card (`left:100%+8px`, centrado), o balão da ESQUERDA invade a carta que o próprio jogador da
+   esquerda acabou de jogar: o slot dela (`.trick .slot.l`) mora na faixa x 267..314 / y 147..209 a 667x375,
+   e o balão (x 163..287) subia até y 183..202. Medido com a vaza completa: 499 px² da frase longa e 101 px²
+   da "Pegou fogo!" na mão negativa; 136 e 26 px² na positiva (card mais baixo, por causa do trunfo).
+   Limitar a largura até a vaza quebraria "Essa doeu" em duas linhas, então a correção é VERTICAL e para a
+   outra margem do card: o balão passa para BAIXO do card, alinhado à esquerda dele (top:100%+6px; left:0).
+   Ali, a 667x375, a faixa é livre nas duas mãos: x 9..133 não encosta no leque (começa em x≥154), na
+   vaza (x≥257), no chip de teclas (x≥267) nem no card de VOCÊ (y≥318; o balão termina em y≤274).
+   (Descer só pela lateral, a 4px da base, empurrava o balão para cima do chip de teclas: medido e descartado.)
+   O corte é por LARGURA porque o defeito é de largura: a frase de 124px precisa de 8px + 124px depois do
+   card (borda 156px) e o slot da esquerda começa em x 267 a 667x375 (falta 21px), enquanto a 740x320 ele
+   começa em 299 (sobram 16px). Em telas mais largas o balão ao lado já cabe.
+   Largura, texto e os demais assentos não mudam; as alturas ≤315px (balão alinhado ao topo) e ≥401px não são tocadas. */
+@media (min-height:316px) and (max-height:400px) and (max-width:700px){
+  .opp.left .balao{top:calc(100% + 6px);left:0;translate:none;}
+}
+
 /* A setinha só faz sentido quando o balão está ACIMA do card: nas outras colocações ela apontaria
    para o vazio. A adjacência já diz de quem é a fala. */
 .balao::after{display:none;}
