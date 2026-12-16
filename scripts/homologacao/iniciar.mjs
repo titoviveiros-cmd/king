@@ -3,7 +3,7 @@
 //
 //   Postgres 17 embutido DESCARTÁVEL (TLS próprio) ── TODAS as migrações de supabase/migrations
 //      ├── "mini Supabase" (HTTP): /auth/v1 (cadastro de conta sintética, JWKS ES256, refresh) e /rest/v1
-//      │     (PostgREST mínimo: tabelas/views e RPCs, executados com o papel `authenticated` + `sub`
+//      │     (PostgREST mínimo: GET de tabelas/views, PATCH e POST/upsert em tabelas e RPCs, executados com o papel `authenticated` + `sub`
 //      │     no JWT, portanto com a RLS e os GRANTs REAIS das migrações)
 //      ├── servidor de jogo de apps/server/dist: identidade `permanent` (JWKS acima) + progresso `database`
 //      │     pelo papel `king_server`, TLS verificado contra a CA própria, KING_XP_REGRA=3 (salas solo)
@@ -194,14 +194,11 @@ const IDENT = /^[a-z_][a-z0-9_]*$/;
 
 // filtros PostgREST suportados: eq, neq, gt, gte, lt, lte, is.null, in.(a,b)
 const OPS = { eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=" };
-function montarSelect(url) {
-  const rel = url.pathname.replace("/rest/v1/", "");
-  if (!IDENT.test(rel)) throw Object.assign(new Error("relação inválida"), { code: "PGRST125" });
-  const sel = url.searchParams.get("select") ?? "*";
-  if (sel !== "*" && !sel.split(",").every((c) => IDENT.test(c.trim()))) throw Object.assign(new Error("select não suportado nesta homologação"), { code: "PGRST100" });
-  const onde = []; const params = [];
+/** Os filtros da URL (`coluna=op.valor`) como `where`, com os parâmetros a partir de `params` (já preenchido ou vazio). */
+function montarFiltros(url, params) {
+  const onde = [];
   for (const [k, v] of url.searchParams) {
-    if (["select", "order", "limit", "offset"].includes(k)) continue;
+    if (["select", "order", "limit", "offset", "columns", "on_conflict"].includes(k)) continue;
     if (!IDENT.test(k)) throw Object.assign(new Error("filtro inválido"), { code: "PGRST100" });
     const m = /^([a-z]+)\.(.*)$/.exec(v);
     if (!m) throw Object.assign(new Error("filtro não suportado"), { code: "PGRST100" });
@@ -210,6 +207,63 @@ function montarSelect(url) {
     else if (OPS[m[1]]) { params.push(m[2]); onde.push(`"${k}"::text ${OPS[m[1]]} $${params.length}`); }
     else throw Object.assign(new Error("operador não suportado"), { code: "PGRST100" });
   }
+  return onde;
+}
+/** `select=a,b` → colunas citadas (ou `*`). */
+function colunasDoSelect(url) {
+  const sel = url.searchParams.get("select") ?? "*";
+  if (sel !== "*" && !sel.split(",").every((c) => IDENT.test(c.trim()))) throw Object.assign(new Error("select não suportado nesta homologação"), { code: "PGRST100" });
+  return sel === "*" ? "*" : sel.split(",").map((c) => `"${c.trim()}"`).join(", ");
+}
+/**
+ * ESCRITA EM TABELA (rodada E, 16/12/2026): PATCH (UPDATE) e POST (INSERT; com `Prefer: resolution=merge-duplicates`, upsert),
+ * como o PostgREST faz: executados com o papel `authenticated` e o `sub` do JWT (`comoCliente`), portanto com a RLS, os
+ * GRANTs e os GATILHOS REAIS das migrações — é o banco que decide, não esta homologação. Antes só havia GET e RPC: o
+ * formulário de opt-in do ranking (`players.update(...).eq("id", ...)`, perfilDoRanking.ts) não gravava aqui.
+ */
+async function escreverEmTabela(q, url, claims) {
+  const rel = url.pathname.replace("/rest/v1/", "");
+  if (!IDENT.test(rel)) throw Object.assign(new Error("relação inválida"), { code: "PGRST125" });
+  const corpo = await lerCorpo(q);
+  const linhas = Array.isArray(corpo) ? corpo : [corpo];
+  if (!linhas.length || linhas.some((l) => !l || typeof l !== "object" || Array.isArray(l))) throw Object.assign(new Error("corpo inválido"), { code: "PGRST102" });
+  const cols = Object.keys(linhas[0]);
+  if (!cols.length || !cols.every((c) => IDENT.test(c)) || linhas.some((l) => Object.keys(l).join() !== cols.join()))
+    throw Object.assign(new Error("colunas inválidas"), { code: "PGRST102" });
+  const valor = (v) => (v !== null && typeof v === "object" ? JSON.stringify(v) : v);
+  const prefer = String(q.headers.prefer ?? "");
+  const devolve = /return=representation/.test(prefer);
+  const retorno = devolve ? ` returning ${colunasDoSelect(url)}` : "";
+  if (q.method === "PATCH") {
+    if (linhas.length !== 1) throw Object.assign(new Error("PATCH com uma linha só"), { code: "PGRST102" });
+    const params = cols.map((c) => valor(linhas[0][c]));
+    const sets = cols.map((c, i) => `"${c}" = $${i + 1}`).join(", ");
+    const onde = montarFiltros(url, params);
+    return { devolve, r: await comoCliente(claims, `update public."${rel}" set ${sets}${onde.length ? ` where ${onde.join(" and ")}` : ""}${retorno}`, params) };
+  }
+  // POST: INSERT (ou upsert pela chave primária / on_conflict)
+  const params = [];
+  const valores = linhas.map((l) => `(${cols.map((c) => { params.push(valor(l[c])); return `$${params.length}`; }).join(", ")})`).join(", ");
+  let conflito = "";
+  if (/resolution=(merge|ignore)-duplicates/.test(prefer)) {
+    const alvo = (url.searchParams.get("on_conflict") ?? "").split(",").filter(Boolean);
+    const chave = alvo.length ? alvo : (await admin.query(`select a.attname from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+      where i.indrelid = ('public.' || quote_ident($1))::regclass and i.indisprimary order by a.attnum`, [rel])).rows.map((x) => x.attname);
+    if (!chave.length || !chave.every((c) => IDENT.test(c))) throw Object.assign(new Error("on_conflict inválido"), { code: "PGRST100" });
+    const atualiza = cols.filter((c) => !chave.includes(c));
+    conflito = /ignore-duplicates/.test(prefer) || !atualiza.length
+      ? ` on conflict (${chave.map((c) => `"${c}"`).join(", ")}) do nothing`
+      : ` on conflict (${chave.map((c) => `"${c}"`).join(", ")}) do update set ${atualiza.map((c) => `"${c}" = excluded."${c}"`).join(", ")}`;
+  }
+  return { devolve, criado: true, r: await comoCliente(claims, `insert into public."${rel}" (${cols.map((c) => `"${c}"`).join(", ")}) values ${valores}${conflito}${retorno}`, params) };
+}
+function montarSelect(url) {
+  const rel = url.pathname.replace("/rest/v1/", "");
+  if (!IDENT.test(rel)) throw Object.assign(new Error("relação inválida"), { code: "PGRST125" });
+  const sel = url.searchParams.get("select") ?? "*";
+  if (sel !== "*" && !sel.split(",").every((c) => IDENT.test(c.trim()))) throw Object.assign(new Error("select não suportado nesta homologação"), { code: "PGRST100" });
+  const params = [];
+  const onde = montarFiltros(url, params);
   const ordem = (url.searchParams.get("order") ?? "").split(",").filter(Boolean).map((o) => {
     const [c, d = "asc"] = o.split(".");
     if (!IDENT.test(c)) throw Object.assign(new Error("order inválido"), { code: "PGRST100" });
@@ -249,6 +303,12 @@ async function rest(q, res, url) {
     if (q.method === "GET") {
       const { sql, params } = montarSelect(url);
       return devolver((await comoCliente(c, sql, params)).rows);
+    }
+    if (q.method === "PATCH" || q.method === "POST") {
+      const { devolve, criado, r } = await escreverEmTabela(q, url, c);
+      if (!devolve) { res.writeHead(criado ? 201 : 204, CORS); return res.end(); }
+      if (objeto) return devolver(r.rows);
+      return json(res, criado ? 201 : 200, r.rows);
     }
     return json(res, 404, { code: "PGRST205", message: `não suportado nesta homologação: ${q.method} ${url.pathname}` });
   } catch (e) { return erroPg(res, e); }
