@@ -22,6 +22,7 @@ Outras regras:
 - Telas vazias mostram estado vazio honesto. Em teste: dados sintéticos só em fixtures.
 - Diferenciar sempre o XP da CONTA ("Valendo XP na conta", confirmado pelo servidor) do progresso LOCAL ("Neste aparelho").
 - Orientação landscape preservada, legível em telas pequenas (mínimo 640×360 CSS px), sem aparência de cassino, sem excesso de efeitos.
+- Orçamento de bytes: CSS acima do teto de +15% sobre `d7c11b8` (hoje +19,50%) é EXCEÇÃO ACEITA pelo titular em 16/12/2026; JS+CSS segue dentro do limite (+5,86%). Nova alta de CSS exige nova decisão (ver `rodada-e\EXCECAO-CSS-ACEITA.md`).
   Respeitar `prefers-reduced-motion`. Desempenho: o bundle inicial não cresce mais de 15% (medir antes e depois); animações só em transform e opacity.
 - Testes existentes NÃO podem ser enfraquecidos. Teste que encode texto ou estrutura antiga pode ser atualizado só quando o comportamento
   protegido continua coberto (dizer qual e por quê no relatório).
