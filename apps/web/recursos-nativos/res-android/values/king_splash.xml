@@ -2,5 +2,5 @@
 <!-- KING: gerado por scripts/gerar-recursos-android.mjs. Não editar à mão. -->
 <resources>
     <color name="king_splash_fundo">#140A24</color>
-    <color name="king_splash_fundo_do_icone">#00290C</color>
+    <color name="king_splash_fundo_do_icone">#29104F</color>
 </resources>
