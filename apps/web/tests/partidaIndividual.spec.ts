@@ -424,7 +424,9 @@ test("Home com os dois jogos salvos e os diálogos: tudo cabe, alinhado por moda
     expect(c.d).toBeLessThanOrEqual(g.largura);
     expect(c.t).toBeGreaterThanOrEqual(0);
     expect(c.b).toBeLessThanOrEqual(g.altura);
-    expect(c.h).toBeGreaterThanOrEqual(34);
+    // 34 px de alvo de toque. A tolerância é 1/64 px, a resolução do layout do Chromium: a medida chegou
+    // a 33,99998474 (= 34 − 1/65536) em 1 de 104 execuções, ponto flutuante e não altura menor.
+    expect(c.h).toBeGreaterThanOrEqual(34 - 1 / 64);
   }
   expect(Math.abs(g.c[1].b - g.c[3].b)).toBeLessThanOrEqual(1); // os dois "Continuar" na mesma linha
   expect(g.c[1].t - g.c[0].b).toBeGreaterThanOrEqual(12); // fora da sombra do botão dourado
