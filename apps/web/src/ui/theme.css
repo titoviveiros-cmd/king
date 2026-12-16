@@ -2758,8 +2758,8 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    cobria um botão do topo (667x375); abaixo, a carta que o próprio jogador de cima pôs na vaza
    (852x300, e a reação em 667x375, 740x320, 844x390, 852x393, 874x402 e 956x440). À direita, alinhado
    pela base, o balão fica abaixo da linha dos botões e ao lado da vaza, nunca sobre ela.
-   O que ele ainda pode dividir é o selo do castigo, que passa por cima (z-index maior) por ~1s:
-   os dois são avisos passageiros, e o selo continua inteiro. */
+   O que ele dividia era o selo do castigo, que passava por cima (z-index maior) por ~1s: ver a regra
+   logo abaixo, que tira o balão da faixa do selo enquanto o selo está na mesa. */
 @media (max-height:480px){
   /* A base do card deixou de ser referência: com o contador de cartas (.cc) sem herdar o min-height do botão de copiar
      o card do topo tem 42-46px, e `bottom:0` subia o balão para a faixa dos botões do topo. Ancora-se, então, pela
@@ -2768,6 +2768,28 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .opp.top .balao::after{display:none;}
 }
 @media (max-height:360px){ .opp.top .balao,.opp.top .balao.reacao{top:34px;} } /* aqui o card sobe a pad+st+4px (regra acima) */
+/* ══ O BALÃO DO TOPO E O SELO DO CASTIGO NA MESMA HORA (≤480px) ══
+   O selo é centrado na mesa, logo abaixo do card do topo (ancorado na vaza: base a 50,5% + 1,6 carta
+   + .5ui), e é mais LARGO que o card (205 a 303px contra 114): à direita do card ele ocupa a mesma faixa
+   do balão. Medido com o selo real (?seed=42&mao=2): 887 a 1331px² de balão sob o selo de 852x300 a
+   800x300, 127 a 447px² em 740x360 e 852x393. Acima do selo não há faixa (botões do topo); à esquerda,
+   o painel do contrato.
+   Enquanto o selo está na mesa, então, o balão desce para LOGO ABAIXO DELE (a base do selo + 6px, a
+   mesma conta do selo, levada para o referencial do card) e sai da coluna da vaza (a vaza tem 3,9
+   cartas de largura, centrada como o card; o balão começa 8px depois dela). Abaixo do selo e ao lado
+   da vaza não há carta, botão, HUD, relógio nem card de jogador em nenhuma altura de 280 a 480px.
+   A posição não depende da largura do selo (o nome de quem pegou varia), só da vaza.
+   Sem o selo, nada muda. `:has()` sem suporte descarta só esta regra: volta o comportamento anterior. */
+@media (max-height:480px){
+  .mesa:has(> .castigo) .opp.top .balao{
+    left:calc(50% + max(50%, var(--trickcw) * 1.95) + 8px);
+    top:calc(var(--alturaUtil) * .495 - var(--trickcw) * 1.6 - var(--ui) * .5 + 6px
+      - var(--pad) - var(--st) - clamp(26px,7.5vh,62px));}
+}
+@media (max-height:360px){
+  .mesa:has(> .castigo) .opp.top .balao{
+    top:calc(var(--alturaUtil) * .495 - var(--trickcw) * 1.6 - var(--ui) * .5 + 6px - var(--pad) - var(--st) - 4px);}
+}
 .balao.r-fogo .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoChama .32s .55s ease-in-out 4 alternate;}
 .balao.r-risada .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoBalanca .3s .55s ease-in-out 4 alternate;}
 .balao.r-choro .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoPinga .5s .55s ease-in-out 3 alternate;}
