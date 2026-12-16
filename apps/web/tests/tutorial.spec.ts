@@ -480,6 +480,11 @@ test("VOLTAR para um passo prático de outra cena continua jogável", async ({ p
  * inicial deixaria passar exatamente o que o aparelho pegou.
  */
 test("os dezesseis passos, um a um: sem colisão, sem clipping, sem travar", async ({ page }, ti) => {
+  // Sem teto próprio, valia o padrão de 30 s do Playwright. A caminhada mede até 60 passos a 120 ms cada e leva
+  // de 9 a 19 s sozinha (13 projetos, medido em 15/12/2026); na matriz inteira, com a máquina cheia, 7 dos 13
+  // projetos estouraram os 30 s dentro do `waitForTimeout(120)`. A trava real (passo repetido) tem erro próprio
+  // e continua valendo; 120 s é o teto que os testes irmãos de mesa já usam.
+  test.setTimeout(120_000);
   await abrirTutorial(page);
   await expect(page.locator(".tut")).toBeVisible({ timeout: 20_000 });
   const vp = vpOf(page);

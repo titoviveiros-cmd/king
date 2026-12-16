@@ -253,7 +253,11 @@ for (const vp of APARELHOS) {
      * multiplayer continua existindo no teste do placar final, que joga a partida inteira.
      */
     test("o placar entre-mãos cabe com folga em todas as dez mãos", async ({ page }, ti) => {
-      test.setTimeout(600_000);
+      // Joga dez mãos inteiras, uma depois da outra. Sozinho, com cinco trabalhadores e só esta família de
+      // testes, leva 476 a 483 s (medido em 15/12/2026): 80% dos 600 s antigos. Na matriz inteira, com a máquina
+      // cheia, estourava os 600 s no meio da mão e morria por tempo, sem medida nenhuma. 1.200 s é o mesmo
+      // teto do teste irmão de 10 mãos (:370) e dá folga de 2,5x.
+      test.setTimeout(1_200_000);
       await page.setViewportSize(vp);
       const medidas: string[] = [];
       let pior = { mao: 0, folga: Number.POSITIVE_INFINITY };
