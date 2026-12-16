@@ -29,11 +29,11 @@ const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
  * arquivo versionado é o que o script faz).
  */
 const ICONES: Record<string, string> = {
-  "apple-touch-icon.png": "8a5d2d0a8584f881a9a2f4a99d5a1620f3ae42d7af056512ac3e928c62d87dd1",
-  "icon-192.png": "2c20cb241ee5fe9ea8b9c64c3f2ab350e64e9f028799b9fc552a5e35793c5493",
-  "icon-512.png": "01aa927f556db3ff78160ef1bd385221b27e2f6b22a386f02e6c15afc7beee8d",
-  "icon-maskable-512.png": "9ff1846a062782ea6b8d2fe90dcab5ba6d6401b1d76a2d6615b5bd0486f0da09",
-  "favicon.ico": "03ab52ee463bb6198dfd653d144f44a153e08a0c9cf5297277e58793c73eaaea",
+  "apple-touch-icon.png": "939faf821e41b6707f3f18e9eddddb838d682f87fc8a7108f643a152544999cc",
+  "icon-192.png": "28e3fd78764648c6834b1f87a1c1b728b042d66da1ac8cf3fa2b53d4a628ca89",
+  "icon-512.png": "0856aebadd69c02f10e2441a15293760b065c3ac7eb2c15d23633229585a2faf",
+  "icon-maskable-512.png": "f794eb81fa5f1b4ddc6ee8565dce6b6efcbe3c87b61047979682c468d444a538",
+  "favicon.ico": "fa79b51cc70beb144b07cfc5fcba0c91a609ca87c7f2dd0caab1665dc76cac00",
 };
 
 /** O link do <head> com este rel — e a garantia de que ele aparece UMA vez. */
@@ -91,12 +91,12 @@ function lerPng(b: Buffer): Png {
 const FELTRO = readFileSync(join(WEB, "recursos-nativos/res-android/values/ic_launcher_background.xml"), "utf8")
   .match(/#([0-9A-F]{6})/)![1].match(/../g)!.map((h) => parseInt(h, 16));
 
-describe("a fonte é a arte aprovada, a mesma do Android", () => {
+describe("a fonte é o ícone definitivo (opção C), o mesmo do Android", () => {
   it("o gerador da web e o do Android fixam o mesmo hash, e a arte no repositório é ela", () => {
     const hash = (f: string) => readFileSync(join(RAIZ, f), "utf8").match(/SHA256_APROVADO = "([0-9a-f]{64})"/)![1];
     const web = hash("scripts/lib/identidade-web.mjs");
     expect(web).toBe(hash("scripts/gerar-recursos-android.mjs"));
-    expect(sha(readFileSync(join(WEB, "recursos-nativos/arte/king-icone-aprovado-512.png")))).toBe(web);
+    expect(sha(readFileSync(join(WEB, "recursos-nativos/arte/king-icone-royal-C-512.png")))).toBe(web);
   });
 
   it("cada ícone em public/ é o que o gerador faz (hash registrado), e não sobra ícone sem registro", () => {
