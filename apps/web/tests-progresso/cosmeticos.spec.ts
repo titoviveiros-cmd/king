@@ -17,6 +17,7 @@
  *   - tudo cabe na tela, inclusive a 852×300, e com MOVIMENTO REDUZIDO nada anima.
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { gap, insideViewport } from "../tests/helpers/geometry.js";
 
 const REF = "abcdefghijklmnopqrst";
 const HOST = `https://${REF}.supabase.co`;
@@ -210,6 +211,135 @@ test("subiu do 1 ao 18 de uma vez: a celebração mostra os QUATRO mais novos e 
   expect(c.y + c.height, "a celebração passou da tela").toBeLessThanOrEqual(vp.height + 0.5);
   await expect(celebracao(page).getByRole("button", { name: "Ver itens" })).toBeInViewport();
   if (process.env.KING_SHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: `${process.env.KING_SHOTS}/celebracao-nivel18-${ti.project.name}.png` }); }
+});
+
+/**
+ * NA CELEBRAÇÃO NADA ENCOSTA (15/12/2026). A moldura desenha o aro (`::before`) e o selo da coroa (`::after`)
+ * POR FORA da caixa do avatar — de propósito, para não mudar o tamanho dele —, então a caixa que o layout
+ * enxerga não os conta. Foi assim que o selo da Ônix Imperial subiu até "NOVO ITEM DESBLOQUEADO!" e entrou
+ * no nome do próprio item (APROVACAO-FINAL-ROYAL, 09b).
+ *
+ * A medida é a do DESENHO: a caixa de cada elemento da linha unida às dos pseudo-elementos visíveis, com o
+ * giro do selo. Nenhum número de pixel: entre vizinhos a folga tem de ser POSITIVA, e tudo fica dentro do
+ * cartão e da tela. Brilhos (box-shadow, drop-shadow) não contam: são luz, não forma. Mede-se com movimento
+ * reduzido, que só desliga animações (o aro que gira e a entrada em escala) e deixa a geometria final.
+ */
+type Caixa = { x: number; y: number; width: number; height: number };
+async function desenhoDaCelebracao(page: Page) {
+  return page.evaluate(() => {
+    const uniao = (a: Caixa | null, b: Caixa): Caixa => {
+      if (!a) return b;
+      const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+      return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+    };
+    const caixa = (r: DOMRect): Caixa => ({ x: r.left, y: r.top, width: r.width, height: r.height });
+    /** A caixa de um pseudo-elemento ABSOLUTO, no viewport: posição dentro da caixa de preenchimento do pai e o `transform` dele. */
+    const pseudo = (el: Element, qual: "::before" | "::after"): Caixa | null => {
+      const cs = getComputedStyle(el, qual);
+      if (cs.content === "none" || cs.content === "normal" || cs.display === "none" || cs.position !== "absolute") return null;
+      const pai = el.getBoundingClientRect(), ps = getComputedStyle(el);
+      const extra = cs.boxSizing === "border-box" ? 0
+        : parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+      const extraV = cs.boxSizing === "border-box" ? 0
+        : parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+      const w = parseFloat(cs.width) + extra, h = parseFloat(cs.height) + extraV;
+      const x0 = pai.left + parseFloat(ps.borderLeftWidth) + parseFloat(cs.left);
+      const y0 = pai.top + parseFloat(ps.borderTopWidth) + parseFloat(cs.top);
+      if (!(w > 0 && h > 0) || Number.isNaN(x0) || Number.isNaN(y0)) return null;
+      const m = cs.transform === "none" ? new DOMMatrix() : new DOMMatrix(cs.transform);
+      const [ox, oy] = cs.transformOrigin.split(" ").map(parseFloat);
+      const cantos = [[0, 0], [w, 0], [0, h], [w, h]].map(([cx, cy]) => m.transformPoint(new DOMPoint(cx - ox, cy - oy)));
+      const xs = cantos.map((p) => x0 + ox + p.x), ys = cantos.map((p) => y0 + oy + p.y);
+      return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+    };
+    const desenho = (raiz: Element): Caixa => {
+      let u: Caixa | null = null;
+      for (const el of [raiz, ...raiz.querySelectorAll("*")]) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) u = uniao(u, caixa(r));
+        for (const q of ["::before", "::after"] as const) { const p = pseudo(el, q); if (p) u = uniao(u, p); }
+      }
+      return u!;
+    };
+    const um = (sel: string) => document.querySelector(sel);
+    return {
+      cartao: caixa(um(".ni-cartao")!.getBoundingClientRect()),
+      titulo: caixa(um(".ni-titulo")!.getBoundingClientRect()),
+      coroa: um(".ni-coroa") && getComputedStyle(um(".ni-coroa")!).display !== "none" ? desenho(um(".ni-coroa")!) : null,
+      mais: um(".ni-mais") ? caixa(um(".ni-mais")!.getBoundingClientRect()) : null,
+      acoes: caixa(um(".ni-acoes")!.getBoundingClientRect()),
+      itens: [...document.querySelectorAll(".ni-itens li")].map((li) => ({
+        nome: li.querySelector(":scope > span:last-child")!.textContent!,
+        linha: desenho(li),
+        amostra: desenho(li.querySelector(".it-amostra")!),
+        texto: caixa(li.querySelector(":scope > span:last-child")!.getBoundingClientRect()),
+      })),
+    };
+  });
+}
+
+async function nadaEncostaNaCelebracao(page: Page, rotulo: string) {
+  await expect(celebracao(page)).toBeVisible();
+  await expect(celebracao(page).locator(".ni-cartao")).toHaveCSS("opacity", "1");
+  const vp = page.viewportSize()!;
+  const d = await desenhoDaCelebracao(page);
+  const nomes = d.itens.map((i) => i.nome).join(", ");
+  expect(d.itens.length, `${rotulo}: a celebração não montou`).toBeGreaterThan(0);
+  const blocos: [string, Caixa][] = [["o título", d.titulo], ["os botões", d.acoes]];
+  if (d.coroa) blocos.push(["a coroa", d.coroa]);
+  if (d.mais) blocos.push(["o 'e mais'", d.mais]);
+  for (const [i, it] of d.itens.entries()) {
+    // dentro do cartão e da tela
+    expect(insideViewport(it.linha, vp), `${rotulo}: ${it.nome} sai da tela`).toBe(true);
+    for (const [lado, ok] of [["esquerda", it.linha.x >= d.cartao.x], ["topo", it.linha.y >= d.cartao.y],
+      ["direita", it.linha.x + it.linha.width <= d.cartao.x + d.cartao.width], ["base", it.linha.y + it.linha.height <= d.cartao.y + d.cartao.height]] as const) {
+      expect(ok, `${rotulo}: ${it.nome} passa da borda ${lado} do cartão`).toBe(true);
+    }
+    // a amostra (aro e selo) não entra no próprio nome
+    expect(gap(it.amostra, it.texto), `${rotulo}: a amostra de ${it.nome} encosta no próprio nome`).toBeGreaterThan(0);
+    // nem no título, na coroa, no "e mais" ou nos botões
+    for (const [qual, b] of blocos) expect(gap(it.linha, b), `${rotulo}: ${it.nome} encosta n${qual}`).toBeGreaterThan(0);
+    // nem no vizinho
+    for (const outro of d.itens.slice(i + 1)) {
+      expect(gap(it.linha, outro.linha), `${rotulo}: ${it.nome} encosta em ${outro.nome} (${nomes})`).toBeGreaterThan(0);
+    }
+  }
+}
+
+/** As cenas: a da evidência (nível 12: Caveira, Ônix, Preta, Valete), as outras quatro molduras juntas e o nível 18. */
+const QUATRO_MOLDURAS = ["moldura-real", "moldura-rubi", "moldura-diamante", "moldura-esmeralda"];
+const CENAS_DA_CELEBRACAO: { nome: string; nivel: number; celebrados?: string[] }[] = [
+  { nome: "nível 12 (Ônix Imperial)", nivel: 12 },
+  { nome: "as outras quatro molduras", nivel: 16, celebrados: celebradosAte(16).filter((id) => !QUATRO_MOLDURAS.includes(id)) },
+  { nome: "nível 18", nivel: 18 },
+];
+
+for (const cena of CENAS_DA_CELEBRACAO) {
+  test(`celebração (${cena.nome}): nenhuma moldura, amostra ou nome encosta no título, no vizinho ou na borda`, async ({ page }, ti) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await abrirHome(page, novoBanco(cena.nivel), cena.celebrados ? { celebrados: cena.celebrados } : {});
+    await nadaEncostaNaCelebracao(page, `[${ti.project.name}] ${cena.nome}`);
+    if (process.env.KING_SHOTS) await page.screenshot({ path: `${process.env.KING_SHOTS}/celebracao-${cena.nivel}-${cena.celebrados ? "molduras" : "curva"}-${ti.project.name}.png` });
+  });
+}
+
+/**
+ * EM RETRATO E NO CELULAR BAIXO. A matriz deste arquivo é de paisagem; a celebração também aparece com o
+ * aparelho em pé. Como a prova fixa a própria tela, roda num projeto só (o mesmo critério do androidReal).
+ */
+test("celebração em retrato e em telas baixas: nada encosta em nenhuma das cenas", async ({ browser }, ti) => {
+  test.skip(ti.project.name !== "852x393", "a prova fixa as próprias telas: roda num projeto só");
+  test.setTimeout(120_000);
+  for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 640 }, { width: 320, height: 568 }, { width: 960, height: 540 }]) {
+    for (const cena of CENAS_DA_CELEBRACAO) {
+      const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1, reducedMotion: "reduce" });
+      const page = await ctx.newPage();
+      await abrirHome(page, novoBanco(cena.nivel), cena.celebrados ? { celebrados: cena.celebrados } : {});
+      await nadaEncostaNaCelebracao(page, `[${vp.width}x${vp.height}] ${cena.nome}`);
+      if (process.env.KING_SHOTS) await page.screenshot({ path: `${process.env.KING_SHOTS}/celebracao-${cena.nivel}-${cena.celebrados ? "molduras" : "curva"}-${vp.width}x${vp.height}.png` });
+      await ctx.close();
+    }
+  }
 });
 
 test("a celebração some SOZINHA e 'Ver itens' leva à vitrine", async ({ page }) => {

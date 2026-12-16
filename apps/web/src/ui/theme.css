@@ -1972,8 +1972,15 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
        transitórios e podem aparecer juntos —, e acima, nas telas baixas, não há tela. Sobra o
        corredor entre o painel do contrato e o card, que é o mais largo dos quatro. */
 .youtag .balao{top:auto;bottom:calc(100% + 8px);left:0;right:auto;transform:none;}
-.opp.left .balao{top:50%;bottom:auto;left:calc(100% + 8px);right:auto;transform:translateY(-50%);}
-.opp.right .balao{top:auto;bottom:calc(100% + 8px);left:0;right:auto;transform:none;}
+/* A ESQUERDA centra pela propriedade `translate`, e não por `transform`: a entrada (balaoEntraVoce)
+   anima `transform` e, enquanto o centro morava nele, o primeiro quadro perdia o −50% e o balão
+   nascia meia altura abaixo, por cima do leque (medido a 852x300: 17px abaixo, cobrindo 2 cartas).
+   As duas propriedades se compõem; a posição final é a mesma de antes. */
+.opp.left .balao{top:50%;bottom:auto;left:calc(100% + 8px);right:auto;transform:none;translate:0 -50%;}
+/* A DIREITA ancora pela DIREITA do card (como a reação já fazia): ancorada pela esquerda, a frase mais
+   longa terminava 3 a 15px FORA da tela em todos os viewports, no estado final; só o primeiro quadro da
+   entrada (deslocado −50% em X) cabia, e era ele que o teste media. */
+.opp.right .balao{top:auto;bottom:calc(100% + 8px);left:auto;right:0;transform:none;}
 /* O TOPO É O ÚNICO DISPUTADO, e muda de direção com a altura da tela.
    Em tela alta há faixa acima do card. Em tela baixa não há: o card encosta na borda, e abaixo
    dele passa o selo do castigo — que a 852x300 chega a cobrir a própria base do card. Sobra o
@@ -1992,15 +1999,38 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .opp.top .balao{top:calc(100% + 8px);bottom:auto;left:0;right:auto;transform:none;
     font-size:calc(var(--ui)*.88);}
 }
+/* ══ ALTURA MÍNIMA (≤315px): VOCÊ FALA PARA O LADO ══
+   Desde que o adversário da esquerda desceu para não entrar sob o trunfo (piso de 3.1 ui), abaixo
+   de ~313px de altura a faixa entre o card dele e o card do jogador local tem menos que o balão
+   (8px + 23px): a 852x300 sobram 18px, e o balão de VOCÊ cobria o card da esquerda. Nessas alturas
+   o --ui e o --pad estão no piso do clamp (12.5px e 9px), então a conta só depende da altura e a
+   regra pode ser uma media query de altura.
+   Para onde vai: para a DIREITA do card, que é a faixa livre até o leque. A largura máxima é a
+   distância até a carta mais à esquerda do leque, calculada com os mesmos tokens do leque (--n de
+   13 cartas, o pior caso; .85 = meia carta + a ponta girada da carta da borda) e descontado o
+   próprio card (100%); se a frase não couber numa linha, ela quebra em duas — quebrar não é
+   truncar. A reação mantém a largura dela (o emoji e o texto não quebram).
+   O balão da ESQUERDA, nessas alturas, alinha pelo topo do card: fica mais longe do leque. */
+@media (max-height:315px){
+  .youtag .balao{top:50%;bottom:auto;left:calc(100% + 8px);right:auto;transform:none;translate:0 -50%;
+    white-space:normal;width:max-content;
+    max-width:calc(50vw - (var(--n) - 1) * var(--step) / 2 - var(--handcw) * .85 - var(--pad) - var(--sl) - 100% - 16px);}
+  .youtag .balao.reacao{max-width:none;}
+  .opp.left .balao{top:0;translate:none;}
+}
 
 /* A setinha só faz sentido quando o balão está ACIMA do card: nas outras colocações ela apontaria
    para o vazio. A adjacência já diz de quem é a fala. */
 .balao::after{display:none;}
 .youtag .balao::after,.opp.right .balao::after{display:block;left:22px;right:auto;transform:none;}
+.opp.right .balao::after{left:auto;right:22px;}
 @media (min-height:361px){ .opp.top .balao::after{display:block;left:22px;right:auto;transform:none;} }
+@media (max-height:315px){ .youtag .balao::after{display:none;} }
 
 @keyframes balaoEntra{from{opacity:0;transform:translateX(-50%) translateY(6px) scale(.9);}}
-.youtag .balao,.opp.left .balao{animation-name:balaoEntraVoce;}
+/* Os quatro assentos entram subindo, sem o deslize de −50% em X: ele vinha do balão centrado de
+   antigamente e, com o balão ancorado na borda do card, fazia a entrada passar por cima do card. */
+.youtag .balao,.opp.left .balao,.opp.top .balao,.opp.right .balao{animation-name:balaoEntraVoce;}
 @keyframes balaoEntraVoce{from{opacity:0;transform:translateY(6px) scale(.9);}}
 @media (prefers-reduced-motion:reduce){.balao{animation:none;}}
 /* Com movimento reduzido o giro sai inteiro e fica o aparecer: a informação nunca morou nele. */
@@ -2740,6 +2770,17 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    frases já usam nas telas baixas — e sem a setinha, que apontaria para o vazio. */
 .opp.top .balao.reacao{top:calc(100% + 8px);bottom:auto;left:0;right:auto;transform:none;}
 .opp.top .balao.reacao::after{display:none;}
+/* O TOPO EM PAISAGEM DE CELULAR (≤480px de altura) FALA PARA A DIREITA, PELA BASE DO CARD.
+   Medido no estado final (depois da entrada), nos viewports baixos: acima do card a frase longa
+   cobria um botão do topo (667x375); abaixo, a carta que o próprio jogador de cima pôs na vaza
+   (852x300, e a reação em 667x375, 740x320, 844x390, 852x393, 874x402 e 956x440). À direita, alinhado
+   pela base, o balão fica abaixo da linha dos botões e ao lado da vaza, nunca sobre ela.
+   O que ele ainda pode dividir é o selo do castigo, que passa por cima (z-index maior) por ~1s:
+   os dois são avisos passageiros, e o selo continua inteiro. */
+@media (max-height:480px){
+  .opp.top .balao,.opp.top .balao.reacao{top:auto;bottom:0;left:calc(100% + 8px);right:auto;transform:none;}
+  .opp.top .balao::after{display:none;}
+}
 .balao.r-fogo .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoChama .32s .55s ease-in-out 4 alternate;}
 .balao.r-risada .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoBalanca .3s .55s ease-in-out 4 alternate;}
 .balao.r-choro .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoPinga .5s .55s ease-in-out 3 alternate;}
@@ -2816,7 +2857,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .it-item.equipado{border-color:rgba(244,197,66,.6);background:rgba(244,197,66,.08);}
 .it-item.bloqueado .it-amostra{filter:grayscale(.85) brightness(.75);}
 .it-amostra{flex:none;width:64px;display:flex;align-items:center;justify-content:center;gap:4px;}
-.it-amostra .sl-av{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;
+.it-amostra .sl-av{--amostra:34px;display:grid;place-items:center;width:var(--amostra);height:var(--amostra);border-radius:50%;
   background:linear-gradient(135deg,#ffe27a,var(--gold));color:#231206;font-size:17px;}
 .it-baralho .card{--cw:26px;}
 .it-baralho .card .idx b{font-size:9px;} .it-baralho .card .idx span{font-size:8px;}
@@ -2838,7 +2879,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .it-item{padding:3px 10px;}
   .it-lista{gap:5px;}
   .it-amostra{width:52px;}
-  .it-amostra .sl-av{width:28px;height:28px;font-size:14px;}
+  .it-amostra .sl-av{--amostra:28px;font-size:14px;}
   .it-botao{min-height:32px;padding:3px 12px;}
   .it-lado{flex-direction:row;align-items:center;gap:8px;}
   .ovcard.itens{padding-top:10px;padding-bottom:10px;}
@@ -2889,6 +2930,13 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .ni-itens li{display:flex;align-items:center;gap:6px;font-family:var(--disp);font-weight:800;color:#fff;
   font-size:clamp(.78rem,2.1vh,.95rem);}
 .ni-itens .it-amostra{width:auto;}
+/* A MOLDURA NA CELEBRAÇÃO. O aro (::before, 21% em volta) e o selo da coroa (::after: −37% no topo, 46% de
+   altura, −31% à direita, 60% de largura, girado 18°) são desenhados POR FORA da caixa do avatar, e a linha
+   não os contava: o selo da Ônix Imperial subia até "NOVO ITEM DESBLOQUEADO!" e entrava no nome do próprio
+   item, e duas molduras lado a lado se cruzavam. A margem devolve à caixa o que o desenho ocupa (o selo girado
+   sobe ~45% e passa ~37% à direita; o aro, 21% embaixo e à esquerda): o espaço da lista volta a separar
+   desenhos, não caixas. Medido em tests-progresso/cosmeticos.spec.ts ("na celebração nada encosta"). */
+.ni-itens .sl-av.mold{margin:calc(var(--amostra)*.46) calc(var(--amostra)*.37) calc(var(--amostra)*.21) calc(var(--amostra)*.21);}
 .ni-mais{margin:0;color:var(--muted);font-family:var(--disp);font-weight:800;font-size:clamp(.7rem,1.8vh,.85rem);}
 .ni-acoes{display:flex;gap:10px;margin-top:4px;}
 @keyframes niVeu{from{opacity:0;}to{opacity:1;}}
