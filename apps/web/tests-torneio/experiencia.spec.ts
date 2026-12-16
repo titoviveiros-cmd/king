@@ -41,7 +41,7 @@ test("copiar, toalha e notícias da mesa", async ({ browser }, info) => {
   };
   const [a, b] = [await pessoa(browser, viewport), await pessoa(browser, viewport)];
   try {
-    expect(await (await fetch("http://127.0.0.1:2571/juntos", { method: "POST" })).text()).toBe("ok");
+    expect(await (await fetch(`http://127.0.0.1:${process.env.PORTA_DE_CONTROLE ?? 2571}/juntos`, { method: "POST" })).text()).toBe("ok");
     await abrirTorneio(a.page, "Ana", "Coruja");
     await a.page.getByRole("button", { name: /Criar Mini-torneio online: 16/ }).click();
 
