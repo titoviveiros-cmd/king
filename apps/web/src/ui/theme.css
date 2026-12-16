@@ -1986,13 +1986,19 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    distância até a carta mais à esquerda do leque, calculada com os mesmos tokens do leque (--n de
    13 cartas, o pior caso; .85 = meia carta + a ponta girada da carta da borda) e descontado o
    próprio card (100%); se a frase não couber numa linha, ela quebra em duas — quebrar não é
-   truncar. A reação mantém a largura dela (o emoji e o texto não quebram).
+   truncar.
+   A REAÇÃO segue a mesma largura máxima. Ela ficava fora dela (`max-width:none`) e, a 800x300, a
+   "Pegou fogo!" (106px) passava 3,8px da borda do leque e cobria 118px² da 1ª carta (780x300: 429px²).
+   Agora o texto dela quebra em duas linhas quando não cabe ("Pegou / fogo!", 39px de altura, dentro
+   da altura do card). `min-width:min-content` impede que uma reação de UMA palavra ("Aplausos!")
+   seja espremida abaixo do próprio texto: nesse caso ela fica com a largura de sempre, que já cabia.
    O balão da ESQUERDA, nessas alturas, alinha pelo topo do card: fica mais longe do leque. */
 @media (max-height:315px){
   .youtag .balao{top:50%;bottom:auto;left:calc(100% + 8px);right:auto;transform:none;translate:0 -50%;
     white-space:normal;width:max-content;
     max-width:calc(50vw - (var(--n) - 1) * var(--step) / 2 - var(--handcw) * .85 - var(--pad) - var(--sl) - 100% - 16px);}
-  .youtag .balao.reacao{max-width:none;}
+  .youtag .balao.reacao{min-width:min-content;}
+  .youtag .balao.reacao .rc-txt{white-space:normal;}
   .opp.left .balao{top:0;translate:none;}
 }
 
