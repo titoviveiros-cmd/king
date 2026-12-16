@@ -128,6 +128,11 @@ async function fotoDoCastigo(page: Page, esticar = false): Promise<FotoDoCastigo
  * tem outras capturas.
  */
 async function ateOCastigo(page: Page, esticar = false): Promise<FotoDoCastigo | null> {
+  return jogarAteOSelo(page, () => fotoDoCastigo(page, esticar));
+}
+
+/** O laço de `ateOCastigo`, com a foto escolhida por quem chama (ver `fotoDoSeloComBalao`). */
+async function jogarAteOSelo<T>(page: Page, foto: () => Promise<T | null>): Promise<T | null> {
   // O orçamento é de TEMPO, não de voltas: eram 120 voltas, e uma volta custa de 150 a 250 ms conforme o
   // clique. O K♥ da mão 5 (semente 42) cai na volta ~127 a 852x393 e 852x300 (21 s medidos), então o teste
   // pulava SEMPRE nesses dois projetos ("a penalidade não caiu dentro do orçamento") e nada era medido.
@@ -135,8 +140,8 @@ async function ateOCastigo(page: Page, esticar = false): Promise<FotoDoCastigo |
   const limite = Date.now() + 75_000;
   while (Date.now() < limite) {
     if (await page.locator(".castigo").count()) {
-      const foto = await fotoDoCastigo(page, esticar);
-      if (foto) return foto;
+      const f = await foto();
+      if (f) return f;
     }
     const trunfo = page.locator(".trumpbtn").first();
     if (await trunfo.count()) { await trunfo.click({ timeout: 4000 }).catch(() => {}); continue; }
@@ -269,3 +274,113 @@ test("o selo quase não encosta no card do jogador do topo", async ({ page }, ti
     `[${ti.project.name}] o selo cobre ${Math.round(encosto)}px do card do topo (teto ${teto})`,
   ).toBeLessThanOrEqual(teto);
 });
+
+/**
+ * O SELO E O BALÃO DO JOGADOR DE CIMA NA MESMA HORA.
+ *
+ * Em paisagem de celular (até 480px de altura) o balão do jogador de cima fala para a DIREITA do card,
+ * e o selo do castigo nasce logo abaixo do mesmo card, centrado e mais largo que ele. Os dois são
+ * passageiros e coincidem quando alguém pega uma penalidade enquanto o jogador de cima fala: o selo
+ * (z-index maior) cobria o balão por ~1 s — 887 a 1331px² a 852x300 e 800x300. Nenhum teste via,
+ * porque os de balão (`social.spec.ts`) montam a mesa sem selo e os de selo não têm balão.
+ *
+ * Aqui a cena é a real: a mão 2 com a semente 42 (o mesmo cenário do teste acima), jogada até o selo
+ * aparecer; no mesmo `evaluate`, sem voltar ao teste, o balão entra no card do topo, a entrada dele
+ * (e a do selo) termina, e tudo é medido de uma vez — o selo vive só enquanto a vaza está aberta.
+ * Cobra-se o mesmo de `social.spec.ts` (na tela, sem cobrir carta, trunfo, HUD, botões, relógio, chip
+ * nem card de jogador) e, além disso, interseção ZERO com o selo, que continua inteiro por cima no
+ * próprio centro. Nos treze tamanhos: nas telas altas o balão já fica acima do card, longe do selo.
+ */
+const BALOES_DO_TOPO = [
+  { rotulo: "a frase mais longa", classe: "balao", html: "−160 com carinho 😈" },
+  { rotulo: "a reação mais larga", classe: "balao reacao r-fogo",
+    html: '<i class="rc-emoji">🔥</i><span class="rc-txt">Pegou fogo!</span>' },
+] as const;
+
+/** Tudo o que o balão não pode cobrir, além das cartas (o mesmo de `social.spec.ts`) e do selo. */
+const INTOCAVEIS_DO_BALAO = [
+  ".trumpslot", ".hud", ".topbtn", ".mprelogio", ".confirmchip",
+  ".youtag", ".opp.left", ".opp.top", ".opp.right",
+] as const;
+
+interface FotoDoSeloComBalao {
+  selo: Box;
+  balao: Box;
+  cartas: Box[];
+  outros: { sel: string; caixa: Box }[];
+  seloNoTopo: boolean;
+}
+
+async function fotoDoSeloComBalao(page: Page, classe: string, html: string): Promise<FotoDoSeloComBalao | null> {
+  return page.evaluate(async ({ classe, html, intocaveis }) => {
+    const el = document.querySelector<HTMLElement>(".castigo");
+    const topo = document.querySelector(".opp.top");
+    if (!el || !topo) return null;
+    const caixa = (e: Element) => {
+      const r = e.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    };
+    document.querySelectorAll(".balao").forEach((n) => n.remove());
+    const b = document.createElement("span");
+    b.className = classe;
+    b.innerHTML = html;
+    topo.appendChild(b);
+    // As duas ENTRADAS terminam antes da medida: a do selo (castigoEntra, de 70% a 100%) e a do balão
+    // (sobe 6px e cresce de 90%). O pulso do selo continua, e é assim que a pessoa o vê.
+    const entradas = [
+      ...el.getAnimations().filter((a) => (a as CSSAnimation).animationName === "castigoEntra"),
+      ...b.getAnimations(),
+    ];
+    await Promise.all(entradas.map((a) => a.finished.then(() => null, () => null)));
+    if (!el.isConnected || !b.isConnected) return null;
+    const s = el.getBoundingClientRect();
+    const alvo = document.elementFromPoint(s.x + s.width / 2, s.y + s.height / 2);
+    const foto = {
+      selo: caixa(el),
+      balao: caixa(b),
+      cartas: [...document.querySelectorAll(".card")].map(caixa).filter((c) => c.width > 0 && c.height > 0),
+      outros: intocaveis.flatMap((sel) => [...document.querySelectorAll(sel)]
+        .map((e) => ({ sel, caixa: caixa(e) })).filter((o) => o.caixa.width > 0 && o.caixa.height > 0)),
+      seloNoTopo: !!alvo && (el.contains(alvo) || alvo.contains(el)),
+    };
+    return foto;
+  }, { classe, html, intocaveis: [...INTOCAVEIS_DO_BALAO] });
+}
+
+for (const balao of BALOES_DO_TOPO) {
+  test(`o selo e o balão do jogador de cima (${balao.rotulo}) não se cobrem`, async ({ page }, ti) => {
+    test.setTimeout(120_000);
+    const vp = page.viewportSize()!;
+    await mesaNaMao(page, 42, 2);
+    const foto = await jogarAteOSelo(page, () => fotoDoSeloComBalao(page, balao.classe, balao.html));
+    test.skip(!foto, "a penalidade não caiu dentro do orçamento");
+    const { selo, balao: caixa } = foto!;
+    const onde = `balão x ${Math.round(caixa.x)}..${Math.round(caixa.x + caixa.width)} ` +
+      `y ${Math.round(caixa.y)}..${Math.round(caixa.y + caixa.height)}, selo x ${Math.round(selo.x)}..` +
+      `${Math.round(selo.x + selo.width)} y ${Math.round(selo.y)}..${Math.round(selo.y + selo.height)}`;
+
+    // ── 1 · O PEDIDO: nenhum dos dois cobre o outro.
+    expect(
+      Math.round(overlapArea(caixa as Box, selo as Box)),
+      `[${ti.project.name}] o selo e o balão do topo se cobrem (${onde})`,
+    ).toBe(0);
+    // E o selo continua por cima no próprio centro: o balão não o empurrou para trás de nada.
+    expect(foto!.seloNoTopo, "o selo está na tela mas coberto").toBe(true);
+
+    // ── 2 · O balão inteiro na tela.
+    expect(insideViewport(caixa as Box, vp, 1), `[${ti.project.name}] o balão saiu da tela (${onde})`).toBe(true);
+
+    // ── 3 · E, fugindo do selo, não foi parar em cima de carta, botão, HUD nem card de jogador.
+    for (const [i, carta] of foto!.cartas.entries()) {
+      expect(Math.round(overlapArea(caixa as Box, carta as Box)), `[${ti.project.name}] o balão cobre a carta ${i}`).toBe(0);
+    }
+    for (const { sel, caixa: alvo } of foto!.outros) {
+      expect(Math.round(overlapArea(caixa as Box, alvo as Box)), `[${ti.project.name}] o balão cobre ${sel}`).toBe(0);
+    }
+
+    if (PASTA) {
+      const nome = balao.rotulo.replace(/[^\w]+/g, "-").replace(/^-|-$/g, "");
+      await page.screenshot({ path: `${PASTA}/castigo-balao-topo-${nome}-${ti.project.name}.png` });
+    }
+  });
+}
