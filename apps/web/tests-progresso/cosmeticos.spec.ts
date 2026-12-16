@@ -39,7 +39,7 @@ const AVATARES: Record<string, [string, number]> = {
   // A coleção Royal (migração 20261214200000, 15/12/2026): onze personagens, todos por nível
   "avatar-escudeira": ["Escudeira", 2], "avatar-aprendiz": ["Aprendiz", 3], "avatar-princesa": ["Princesa", 5], "avatar-bobo": ["Bobo da Corte", 6],
   "avatar-principe": ["Príncipe", 8], "avatar-duquesa": ["Duquesa", 9], "avatar-valete": ["Valete de Espadas", 12], "avatar-mestre": ["Mestre do Baralho", 15],
-  "avatar-rainha": ["Rainha de Copas", 18], "avatar-rei": ["Rei de Ouros", 21], "avatar-imperador": ["Imperador Royal", 25],
+  "avatar-rainha": ["Rainha de Copas", 18], "avatar-rei": ["Rei de Ouros", 21], "avatar-imperador": ["Imperador Royal", 30],
 };
 const TOTAL = 32; // os itens de nível: 18 de antes, os 3 bichos especiais e os 11 da coleção Royal (os 8 bichos regulares são livres)
 /** Os oito bichos regulares, livres para todos desde 15/12/2026. */
