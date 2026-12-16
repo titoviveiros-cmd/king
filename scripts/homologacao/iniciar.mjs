@@ -295,15 +295,22 @@ async function subirJogo() {
     HML_TEMPOS_RAPIDOS: arg("--tempos-reais") ? "0" : "1" };
   delete env.pm_id; delete env.KING_TORNEIO_DIR;
   const f = spawn(process.execPath, [join(RAIZ, "scripts/homologacao/wrapper-servidor.mjs")], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-  servidorJogo = f; filhos.push(f);
-  const onde = (d) => { for (const l of String(d).split("\n")) if (l.trim()) { saidaDoJogo.push(l.trim()); if (saidaDoJogo.length > 400) saidaDoJogo.shift(); appendFileSync(join(BASE, "jogo.log"), l + "\n"); } };
+  servidorJogo = f; filhos.push(f); sondaDoJogo = false;
+  const onde = (d) => { for (const l of String(d).split("\n")) if (l.trim()) { if (/\(sonda ok\)/.test(l)) sondaDoJogo = true; saidaDoJogo.push(l.trim()); if (saidaDoJogo.length > 400) saidaDoJogo.shift(); appendFileSync(join(BASE, "jogo.log"), l + "\n"); } };
   f.stdout.on("data", onde); f.stderr.on("data", onde);
   for (let i = 0; i < 120; i++) {
     if (f.exitCode !== null) throw new Error(`servidor de jogo caiu (${f.exitCode}): ${saidaDoJogo.slice(-5).join(" | ")}`);
-    try { if ((await fetch(`http://127.0.0.1:${portas.jogo}`, { signal: AbortSignal.timeout(400) })).status > 0) return; } catch { /* subindo */ }
+    try { if ((await fetch(`http://127.0.0.1:${portas.jogo}`, { signal: AbortSignal.timeout(400) })).status > 0) { await progressoPronto(f); return; } } catch { /* subindo */ }
     await dormir(250);
   }
   throw new Error("servidor de jogo não respondeu");
+}
+// A porta responde ANTES de o servidor ter sondado o banco ("[progresso] estado: closed (sonda ok)"). Nessa janela de poucas centenas de
+// milissegundos o servidor recusa avatar de nível (fail-closed, correto): quem conecta logo após um reinício leva AVATAR_LOCKED.
+// A homologação só dá o servidor por no ar depois da sonda (até 20 s), para os roteiros não medirem a corrida do arranque.
+let sondaDoJogo = false;
+async function progressoPronto(f) {
+  for (let i = 0; i < 80 && !sondaDoJogo && f.exitCode === null; i++) await dormir(250);
 }
 async function pararJogo() {
   const f = servidorJogo;
