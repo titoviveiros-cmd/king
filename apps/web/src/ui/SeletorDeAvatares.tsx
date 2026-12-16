@@ -19,6 +19,7 @@ import { nivelLembrado, xpLembrado } from "../auth/cosmeticos.js";
 import { lerResumoLocal } from "../game/xpLocal.js";
 import { xpParaNivel } from "../game/curvaDeNivel.js";
 import "./seletorDeAvatares.css";
+import { verboFaltar } from "./faltaXp.js";
 
 /** De onde vem o XP que o seletor usa para dizer quanto falta. */
 export interface XpDoSeletor {
@@ -39,9 +40,9 @@ export function xpDisponivel(): XpDoSeletor | null {
 export function textoDoQueFalta(id: Avatar, xp: XpDoSeletor | null): string | null {
   if (!xp || !Number.isFinite(xp.xpTotal)) return null;
   const falta = Math.max(0, xpParaNivel(NIVEL_DO_AVATAR[id]) - Math.max(0, Math.floor(xp.xpTotal)));
-  if (xp.origem === "conta") return falta > 0 ? `faltam ${falta} XP na conta` : "XP da conta já alcançado — confirmando com o servidor";
+  if (xp.origem === "conta") return falta > 0 ? `${verboFaltar(falta)} ${falta} XP na conta` : "XP da conta já alcançado — confirmando com o servidor";
   return falta > 0
-    ? `Neste aparelho faltariam ${falta} XP — avatar só libera com o XP da conta`
+    ? `Neste aparelho ${verboFaltar(falta, "condicional")} ${falta} XP — avatar só libera com o XP da conta`
     : "Neste aparelho o XP já bateria — avatar só libera com o XP da conta";
 }
 

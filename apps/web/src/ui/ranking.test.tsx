@@ -53,6 +53,12 @@ describe("a lista do período", () => {
     expect(r.querySelectorAll(".rk-linha.minha")).toHaveLength(0);
   });
 
+  it("CONCORDÂNCIA: 'Falta 1 XP' no singular, 'Faltam 2 XP' no plural", () => {
+    const com = (faltam: number) => ver({ estado: "ok", ranking: dados({ posicao: 27, nome: "Eu", avatar: "raposa", nivel: 4, xp: 90, faltam, noTopo: false }) });
+    expect(com(1).querySelector(".rk-eu .rk-falta")!.text).toBe("Falta 1 XP para passar o 26º");
+    expect(com(2).querySelector(".rk-eu .rk-falta")!.text).toBe("Faltam 2 XP para passar o 26º");
+  });
+
   it("NO TOPO: a própria linha é destacada; o 1º lidera; sem XP na semana, explica como entrar", () => {
     const r = ver({ estado: "ok", ranking: dados({ posicao: 3, nome: "J3", avatar: null, nivel: 8, xp: 400, faltam: 51, noTopo: true }) });
     expect(r.querySelectorAll(".rk-linha.minha").map((l) => l.querySelector(".rk-pos")!.text)).toEqual(["3º"]);

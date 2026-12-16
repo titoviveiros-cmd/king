@@ -29,6 +29,7 @@ import type { ProgressoDoJogador } from "../auth/progresso.js";
 import { lerRankingLocal, type LeituraDoRankingLocal, type PeriodoLocal } from "../game/rankingLocal.js";
 import { NOME_DA_FASE, NOME_DA_MODALIDADE } from "../game/recompensaDoXp.js";
 import "./ranking.css";
+import { verboFaltar } from "./faltaXp.js";
 
 /** O módulo de exemplo: existe só nos builds de teste. Em produção, `null` e o `import()` some do pacote. */
 const CARREGAR_DEMO = import.meta.env.VITE_KING_DEMO_XP === "1" ? () => import("./rankingDemo.js") : null;
@@ -129,7 +130,7 @@ function MinhaLinha({ eu, periodo }: { eu: MeuBloco; periodo: PeriodoDoRanking }
             ? `Sem XP ${DO_PERIODO[periodo]}: uma partida valendo XP na conta já coloca você no ranking.`
             : eu.faltam === null
               ? "Você lidera! Ninguém à sua frente."
-              : `Faltam ${NUM.format(eu.faltam)} XP para passar o ${eu.posicao - 1}º`}
+              : `${verboFaltar(eu.faltam, "presente", true)} ${NUM.format(eu.faltam)} XP para passar o ${eu.posicao - 1}º`}
         </span>
       </span>
       <span className="rk-xp">{NUM.format(eu.xp)}<small> XP</small></span>

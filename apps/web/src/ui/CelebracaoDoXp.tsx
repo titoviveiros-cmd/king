@@ -18,6 +18,7 @@ import { CoroaReal } from "./Royal.js";
 import { SeloDaOrigem } from "./Progresso.js";
 import { AmostraDoItem, MAX_NA_CELEBRACAO } from "./Cosmeticos.js";
 import "./celebracaoDoXp.css";
+import { verboFaltar } from "./faltaXp.js";
 
 const movimentoReduzido = (): boolean => {
   try { return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false; } catch { return false; }
@@ -85,7 +86,7 @@ export function XpConquistado({ r, posicao = null, onVerSubida, parado = false }
     <div
       className={`xpc${subiu ? " xpc-subiu" : ""}${parado ? " xpc-parado" : ""}`}
       role="status"
-      aria-label={`Experiência conquistada: ${r.xpGanho} XP. ${subiu ? `Você subiu do nível ${r.nivelAntes} para o nível ${r.nivelDepois}. ` : `Nível ${r.nivelDepois}. `}Faltam ${faltam(r)} XP para o nível ${r.nivelDepois + 1}.`}
+      aria-label={`Experiência conquistada: ${r.xpGanho} XP. ${subiu ? `Você subiu do nível ${r.nivelAntes} para o nível ${r.nivelDepois}. ` : `Nível ${r.nivelDepois}. `}${verboFaltar(faltam(r), "presente", true)} ${faltam(r)} XP para o nível ${r.nivelDepois + 1}.`}
     >
       <span className="xpc-rotulo" aria-hidden>EXPERIÊNCIA CONQUISTADA</span>
       <b className="xpc-ganho" aria-hidden>+{n} XP</b>
@@ -97,7 +98,7 @@ export function XpConquistado({ r, posicao = null, onVerSubida, parado = false }
           </button>
         ) : <span className="xpc-selo">Nível {r.nivelDepois}{r.atribuicao === "conta" ? " agora" : ""}</span>}
         <BarraAnimada r={r} parado={parado} />
-        <span className="xpc-num">{r.xpNoNivel} / {r.xpDoNivel} XP · faltam {faltam(r)}</span>
+        <span className="xpc-num">{r.xpNoNivel} / {r.xpDoNivel} XP · {verboFaltar(faltam(r))} {faltam(r)}</span>
       </span>
     </div>
   );

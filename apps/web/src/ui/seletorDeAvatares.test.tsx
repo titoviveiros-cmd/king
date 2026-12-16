@@ -120,7 +120,13 @@ describe("quanto XP falta — e de onde vem o número", () => {
     expect(textoDoQueFalta("imperador", CONTA(0))).toBe(`faltam ${xpParaNivel(30)} XP na conta`);
     expect(xpParaNivel(30)).toBe(23200);
     expect(textoDoQueFalta("imperador", CONTA(16200))).toBe("faltam 7000 XP na conta");
-    expect(textoDoQueFalta("imperador", CONTA(23199))).toBe("faltam 1 XP na conta");
+    expect(textoDoQueFalta("imperador", CONTA(23199))).toBe("falta 1 XP na conta");
+    expect(textoDoQueFalta("imperador", CONTA(23198))).toBe("faltam 2 XP na conta");
+    expect(textoDoQueFalta("imperador", CONTA(23200))).toBe("XP da conta já alcançado — confirmando com o servidor");
+    expect(textoDoQueFalta("imperador", { xpTotal: 23199, origem: "aparelho" }))
+      .toBe("Neste aparelho faltaria 1 XP — avatar só libera com o XP da conta");
+    expect(textoDoQueFalta("imperador", { xpTotal: 23198, origem: "aparelho" }))
+      .toBe("Neste aparelho faltariam 2 XP — avatar só libera com o XP da conta");
     expect(textoDoQueFalta("escudeira", { xpTotal: 40, origem: "aparelho" }))
       .toBe("Neste aparelho faltariam 60 XP — avatar só libera com o XP da conta");
     expect(textoDoQueFalta("escudeira", { xpTotal: 5000, origem: "aparelho" }))

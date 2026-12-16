@@ -20,6 +20,7 @@ import {
   CATALOGO, CATEGORIAS, DESBLOQUEAVEIS, estadoDoItem, liberadosNo, NADA_EQUIPADO, proximoDesbloqueio,
   type Equipados, type ItemDoCatalogo, type ItemId,
 } from "../auth/cosmeticos.js";
+import { verboFaltar } from "./faltaXp.js";
 
 /** O que a vitrine diz sobre de onde vem o XP. Sem promessa que a partida solo não cumpre. */
 export const ORIGEM_DO_XP = "Itens liberam com o nível. O XP da conta vem das partidas online com outras pessoas e das partidas contra os bots jogadas em “Valendo XP na conta”. Em “Neste aparelho”, o XP fica só aqui.";
@@ -157,7 +158,7 @@ function ResumoDoNivel({ p, moldura }: {
         <SeloDaOrigem origem="conta" />
       </div>
       <div className="it-nivel" role="group"
-        aria-label={`Nível ${p.nivel}. ${p.xpTotal} XP acumulados. ${p.xpNoNivel} de ${p.xpDoNivel} XP neste nível; faltam ${falta} para o nível ${p.nivel + 1}`}>
+        aria-label={`Nível ${p.nivel}. ${p.xpTotal} XP acumulados. ${p.xpNoNivel} de ${p.xpDoNivel} XP neste nível; ${verboFaltar(falta)} ${falta} para o nível ${p.nivel + 1}`}>
         {/* O DESTAQUE: a moldura em uso (a da conta, lida do banco) com o emblema da coroa. O avatar não aparece
             aqui de propósito: ele é escolhido a cada partida e não fica guardado (ver avatares.ts). */}
         <span className="it-heroi" role="img" aria-label={moldura ? `Moldura em uso: ${moldura.nome}` : "Sem moldura em uso"}>
@@ -167,7 +168,7 @@ function ResumoDoNivel({ p, moldura }: {
         <span className="it-xp">
           <span className="it-xp-linha"><b>{p.xpNoNivel} / {p.xpDoNivel} XP</b><span className="it-total">{p.xpTotal} XP total</span></span>
           <Barra p={p} />
-          <span className="it-falta">Faltam {falta} XP para o nível {p.nivel + 1}</span>
+          <span className="it-falta">{verboFaltar(falta, "presente", true)} {falta} XP para o nível {p.nivel + 1}</span>
         </span>
       </div>
       <div className="it-proxima" data-proximo={proximo?.id ?? ""}>
@@ -244,14 +245,14 @@ export function BlocoNesteAparelho({ local }: { local: ResumoLocal }) {
   const falta = Math.max(0, p.xpDoNivel - p.xpNoNivel);
   return (
     <div className="it-local" data-testid="it-local" role="group"
-      aria-label={`Progresso neste aparelho: nível ${p.nivel}, ${p.xpTotal} XP somados nas partidas individuais; faltam ${falta} XP para o nível ${p.nivel + 1}. Não vale para a conta.`}>
+      aria-label={`Progresso neste aparelho: nível ${p.nivel}, ${p.xpTotal} XP somados nas partidas individuais; ${verboFaltar(falta)} ${falta} XP para o nível ${p.nivel + 1}. Não vale para a conta.`}>
       <h3 className="it-sub-titulo">Neste aparelho</h3>
       <span className="it-local-linha">
         <span className="pg-nivel"><small>Nível</small><b>{p.nivel}</b></span>
         <span className="it-xp">
           <span className="it-xp-linha"><b>{p.xpNoNivel} / {p.xpDoNivel} XP</b><span className="it-total">{p.xpTotal} XP · {local.partidas} {local.partidas === 1 ? "partida" : "partidas"}</span></span>
           <span className="pg-barra" aria-hidden><i style={{ width: `${p.xpDoNivel > 0 ? Math.round((p.xpNoNivel / p.xpDoNivel) * 100) : 0}%` }} /></span>
-          <span className="it-falta">Faltam {falta} XP para o nível {p.nivel + 1} neste aparelho</span>
+          <span className="it-falta">{verboFaltar(falta, "presente", true)} {falta} XP para o nível {p.nivel + 1} neste aparelho</span>
         </span>
       </span>
       <p className="it-local-nota">Vem das partidas e mini-torneios contra bots jogados em “Neste aparelho”. Não vai para a conta nem para o ranking, e não libera itens.</p>

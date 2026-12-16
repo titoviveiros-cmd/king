@@ -83,7 +83,7 @@ async function supabaseFicticio(page: Page, banco: Banco) {
     const url = new URL(req.url());
     banco.chamadas.push(`${req.method()} ${url.pathname}`);
     const json = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    if (url.pathname === "/rest/v1/meu_progresso") return json(200, [progressoNo(banco.nivel)]);
+    if (url.pathname === "/rest/v1/meu_progresso") return json(200, [{ ...progressoNo(banco.nivel), ...banco.progresso }]);
     if (url.pathname === "/rest/v1/cosmeticos_equipados") {
       if (!banco.linha) return json(404, { code: "42P01", message: "relation does not exist" });
       if (banco.linha === "antiga") return json(400, { code: "42703", message: "column cosmeticos_equipados.moldura does not exist" });
@@ -645,5 +645,42 @@ test("a vitrine é organizada por CATEGORIA, aponta o PRÓXIMO desbloqueio e cab
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${process.env.KING_SHOTS}/vitrine-${nome}-${ti.project.name}.png` });
     }
+  }
+});
+
+/**
+ * CONCORDÂNCIA DO "QUANTO FALTA" (rodada F): 1 XP é singular, 2 ou mais é plural, e o XP exato do limiar do
+ * Imperador (nível 30 = 23.200 XP) libera o avatar. O valor vem do banco (`meu_progresso`), nada é recalculado
+ * no cliente.
+ */
+const XP_DO_IMPERADOR = 23200;
+for (const [xp, esperado] of [[XP_DO_IMPERADOR - 1, "falta 1 XP na conta"], [XP_DO_IMPERADOR - 2, "faltam 2 XP na conta"]] as const) {
+  test(`Imperador com ${xp} XP: o seletor diz "${esperado}"`, async ({ page }) => {
+    const banco = novoBanco(29); banco.progresso = { xp_total: xp, xp_no_nivel: 0, xp_do_nivel: 1500 };
+    await abrirHome(page, banco, { celebrados: celebradosAte(29) });
+    await itensBtn(page).click();
+    await avatar(page, "imperador").click({ force: true });
+    await expect(vitrine(page).locator(".sa-info")).toContainText(esperado);
+    await expect(avatar(page, "imperador")).toHaveClass(/bloqueado/);
+    if (process.env.KING_SHOTS) await vitrine(page).locator(".sa-info").screenshot({ path: `${process.env.KING_SHOTS}/xp-${xp}-${test.info().project.name}.png` });
+  });
+}
+
+test("Imperador com 23.200 XP: o avatar está liberado e a mensagem de falta some", async ({ page }) => {
+  const banco = novoBanco(30); banco.progresso = { xp_total: XP_DO_IMPERADOR, xp_no_nivel: 0, xp_do_nivel: 1500 };
+  await abrirHome(page, banco, { celebrados: celebradosAte(30) });
+  await itensBtn(page).click();
+  await expect(avatar(page, "imperador")).not.toHaveClass(/bloqueado/);
+  await avatar(page, "imperador").click({ force: true });
+  await expect(vitrine(page).locator(".sa-info")).not.toContainText(/falta/i);
+});
+
+test("Itens e níveis: \"Falta 1 XP\" no singular e \"Faltam 2 XP\" no plural", async ({ page }) => {
+  for (const [falta, esperado] of [[1, "Falta 1 XP para o nível 8"], [2, "Faltam 2 XP para o nível 8"]] as const) {
+    const banco = novoBanco(7); banco.progresso = { xp_no_nivel: 400 - falta, xp_do_nivel: 400 };
+    await abrirHome(page, banco, { celebrados: celebradosAte(18) });
+    await itensBtn(page).click();
+    await expect(vitrine(page).locator(".it-nivel .it-falta")).toHaveText(esperado);
+    await page.reload();
   }
 });

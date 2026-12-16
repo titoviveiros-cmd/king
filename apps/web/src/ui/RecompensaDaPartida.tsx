@@ -27,6 +27,7 @@ import { useContagem } from "./CelebracaoDoXp.js";
 import { leitorDeEvolucaoConfigurado, type LeitorDeEvolucao } from "../auth/ranking.js";
 import { absorverNoRankingLocal } from "../game/rankingLocal.js";
 import "./recompensaDaPartida.css";
+import { verboFaltar } from "./faltaXp.js";
 
 /** Marcas da linha do tempo (ms): classificação · XP · decomposição · nível · subida · extras. */
 export const MARCAS_DA_RECOMPENSA = [0, 450, 1750, 3000, 4100, 5000] as const;
@@ -142,7 +143,7 @@ function NivelEBarra({ r, ativo, parado, subiu }: { r: RecompensaDaPartida; ativ
           <i className="rc-barra-agora" style={{ width: `${largura}%` }} />
         </span>
       </span>
-      <span className="rc-nivel-num">{n.xpNoNivel} / {n.xpDoNivel} XP · faltam {faltam} para o nível {n.nivelDepois + 1}</span>
+      <span className="rc-nivel-num">{n.xpNoNivel} / {n.xpDoNivel} XP · {verboFaltar(faltam)} {faltam} para o nível {n.nivelDepois + 1}</span>
     </div>
   );
 }
@@ -277,8 +278,8 @@ export function RecompensaDaPartidaTela({ r, rotuloContinuar, onContinuar, onFec
                 {proxima && (
                   <p className="rc-proxima" data-testid="rc-proxima">
                     {proxima.item
-                      ? <>Próxima recompensa: <b>{proxima.item.nome}</b> no nível {proxima.nivel} · faltam {proxima.faltam} XP</>
-                      : <>Próximo nível neste aparelho: <b>{proxima.nivel}</b> · faltam {proxima.faltam} XP</>}
+                      ? <>Próxima recompensa: <b>{proxima.item.nome}</b> no nível {proxima.nivel} · {verboFaltar(proxima.faltam)} {proxima.faltam} XP</>
+                      : <>Próximo nível neste aparelho: <b>{proxima.nivel}</b> · {verboFaltar(proxima.faltam)} {proxima.faltam} XP</>}
                   </p>
                 )}
                 {ranking && r.origem === "conta" && <LinhaDoRanking ranking={ranking} />}

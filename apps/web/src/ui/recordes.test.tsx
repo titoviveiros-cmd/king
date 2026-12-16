@@ -160,6 +160,11 @@ describe("a TELA Meus Recordes", () => {
   const tela = (p: ProgressoDoJogador | null, comLeitor = true) => parse(renderToStaticMarkup(
     <MeusRecordes progresso={p} leitor={comLeitor ? criarLeitorDeRecordes(async () => null) : null} onFechar={noop} />));
 
+  it("CONCORDÂNCIA do que falta: 'falta 1 XP' e 'faltam 2 XP'", () => {
+    expect(tela({ ...progresso!, xpNoNivel: 399 }).querySelector(".rec-evolucao")!.text).toContain("falta 1 XP para o nível 8");
+    expect(tela({ ...progresso!, xpNoNivel: 398 }).querySelector(".rec-evolucao")!.text).toContain("faltam 2 XP para o nível 8");
+  });
+
   it("MINHA EVOLUÇÃO com os números do banco: nível, XP total, XP do nível, quanto falta, recorde de sequência", () => {
     const r = tela(progresso);
     expect(r.querySelector(".rec-nivel b")!.text).toBe("7");

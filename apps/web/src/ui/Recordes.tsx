@@ -14,6 +14,7 @@ import { proximoDesbloqueio } from "../auth/cosmeticos.js";
 import { dataBr, topSolo, type LeitorDeRecordes, type Modalidade, type PartidaRecente, type Recorde } from "../auth/recordes.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
 import type { NovoRecordeDaPartida } from "../game/useNovoRecorde.js";
+import { verboFaltar } from "./faltaXp.js";
 
 const NUM = new Intl.NumberFormat("pt-BR");
 /** A pontuação com sinal, como no placar: +320, −45, 0. */
@@ -114,7 +115,7 @@ export function ConteudoDosRecordes({ progresso, leitor }: {
                   <i style={{ width: `${Math.round(fracaoDoNivel * 100)}%` }} />
                 </div>
                 <p className="rec-linha-txt">
-                  <b>{NUM.format(progresso.xpNoNivel)}</b> / {NUM.format(progresso.xpDoNivel)} XP neste nível · faltam{" "}
+                  <b>{NUM.format(progresso.xpNoNivel)}</b> / {NUM.format(progresso.xpDoNivel)} XP neste nível · {verboFaltar(Math.max(0, progresso.xpDoNivel - progresso.xpNoNivel))}{" "}
                   <b>{NUM.format(Math.max(0, progresso.xpDoNivel - progresso.xpNoNivel))} XP</b> para o nível {progresso.nivel + 1}
                 </p>
                 {progresso.sequencia && progresso.sequencia.recorde > 0 && (
@@ -133,7 +134,7 @@ export function ConteudoDosRecordes({ progresso, leitor }: {
                   <AmostraDoItem id={proximo.id} />
                   <div className="rec-item-txt">
                     <b>{proximo.nome}</b>
-                    <span>no nível {proximo.nivel}{alvo !== null && progresso.xpTotal < alvo ? ` · faltam ${NUM.format(alvo - progresso.xpTotal)} XP` : ""}</span>
+                    <span>no nível {proximo.nivel}{alvo !== null && progresso.xpTotal < alvo ? ` · ${verboFaltar(alvo - progresso.xpTotal)} ${NUM.format(alvo - progresso.xpTotal)} XP` : ""}</span>
                     {fracaoAteOItem !== null && (
                       <div className="rec-barra fina" role="progressbar" aria-label={`Progresso até o nível ${proximo.nivel}`}
                         aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fracaoAteOItem * 100)}>
