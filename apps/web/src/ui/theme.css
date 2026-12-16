@@ -1977,7 +1977,10 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    nascia meia altura abaixo, por cima do leque (medido a 852x300: 17px abaixo, cobrindo 2 cartas).
    As duas propriedades se compõem; a posição final é a mesma de antes. */
 .opp.left .balao{top:50%;bottom:auto;left:calc(100% + 8px);right:auto;transform:none;translate:0 -50%;}
-.opp.right .balao{top:auto;bottom:calc(100% + 8px);left:0;right:auto;transform:none;}
+/* A DIREITA ancora pela DIREITA do card (como a reação já fazia): ancorada pela esquerda, a frase mais
+   longa terminava 3 a 15px FORA da tela em todos os viewports, no estado final; só o primeiro quadro da
+   entrada (deslocado −50% em X) cabia, e era ele que o teste media. */
+.opp.right .balao{top:auto;bottom:calc(100% + 8px);left:auto;right:0;transform:none;}
 /* O TOPO É O ÚNICO DISPUTADO, e muda de direção com a altura da tela.
    Em tela alta há faixa acima do card. Em tela baixa não há: o card encosta na borda, e abaixo
    dele passa o selo do castigo — que a 852x300 chega a cobrir a própria base do card. Sobra o
@@ -2020,11 +2023,14 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    para o vazio. A adjacência já diz de quem é a fala. */
 .balao::after{display:none;}
 .youtag .balao::after,.opp.right .balao::after{display:block;left:22px;right:auto;transform:none;}
+.opp.right .balao::after{left:auto;right:22px;}
 @media (min-height:361px){ .opp.top .balao::after{display:block;left:22px;right:auto;transform:none;} }
 @media (max-height:315px){ .youtag .balao::after{display:none;} }
 
 @keyframes balaoEntra{from{opacity:0;transform:translateX(-50%) translateY(6px) scale(.9);}}
-.youtag .balao,.opp.left .balao{animation-name:balaoEntraVoce;}
+/* Os quatro assentos entram subindo, sem o deslize de −50% em X: ele vinha do balão centrado de
+   antigamente e, com o balão ancorado na borda do card, fazia a entrada passar por cima do card. */
+.youtag .balao,.opp.left .balao,.opp.top .balao,.opp.right .balao{animation-name:balaoEntraVoce;}
 @keyframes balaoEntraVoce{from{opacity:0;transform:translateY(6px) scale(.9);}}
 @media (prefers-reduced-motion:reduce){.balao{animation:none;}}
 /* Com movimento reduzido o giro sai inteiro e fica o aparecer: a informação nunca morou nele. */
@@ -2764,6 +2770,17 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    frases já usam nas telas baixas — e sem a setinha, que apontaria para o vazio. */
 .opp.top .balao.reacao{top:calc(100% + 8px);bottom:auto;left:0;right:auto;transform:none;}
 .opp.top .balao.reacao::after{display:none;}
+/* O TOPO EM PAISAGEM DE CELULAR (≤480px de altura) FALA PARA A DIREITA, PELA BASE DO CARD.
+   Medido no estado final (depois da entrada), nos viewports baixos: acima do card a frase longa
+   cobria um botão do topo (667x375); abaixo, a carta que o próprio jogador de cima pôs na vaza
+   (852x300, e a reação em 667x375, 740x320, 844x390, 852x393, 874x402 e 956x440). À direita, alinhado
+   pela base, o balão fica abaixo da linha dos botões e ao lado da vaza, nunca sobre ela.
+   O que ele ainda pode dividir é o selo do castigo, que passa por cima (z-index maior) por ~1s:
+   os dois são avisos passageiros, e o selo continua inteiro. */
+@media (max-height:480px){
+  .opp.top .balao,.opp.top .balao.reacao{top:auto;bottom:0;left:calc(100% + 8px);right:auto;transform:none;}
+  .opp.top .balao::after{display:none;}
+}
 .balao.r-fogo .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoChama .32s .55s ease-in-out 4 alternate;}
 .balao.r-risada .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoBalanca .3s .55s ease-in-out 4 alternate;}
 .balao.r-choro .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoPinga .5s .55s ease-in-out 3 alternate;}
