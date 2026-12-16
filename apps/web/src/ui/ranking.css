@@ -14,20 +14,17 @@
 .rk-grupo small{padding:0 8px;font-family:var(--disp);font-weight:800;font-size:clamp(.52rem,1.3vh,.62rem);letter-spacing:.14em;
   text-transform:uppercase;align-self:stretch;display:grid;place-items:center;}
 .rk-grupo.xp{border:1px solid rgba(45,212,191,.5);}
-.rk-grupo.xp small{background:rgba(45,212,191,.16);color:var(--turq);}
 .rk-grupo.pontos{border:1px solid rgba(244,197,66,.5);}
 .rk-grupo.pontos small{background:rgba(244,197,66,.16);color:var(--gold);}
 .rk-aba{min-height:32px;min-width:44px;padding:2px clamp(7px,1.6vw,12px);border:0;background:transparent;color:var(--muted);cursor:pointer;
   font-family:var(--disp);font-weight:800;font-size:clamp(.66rem,1.7vh,.8rem);white-space:nowrap;}
-.rk-grupo.xp .rk-aba.on{background:rgba(45,212,191,.22);color:#fff;}
-.rk-grupo.pontos .rk-aba.on{background:rgba(244,197,66,.2);color:var(--gold);}
 .rk-aba:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;}
 
 .rk-painel{flex:1;min-height:0;display:flex;flex-direction:column;}
 .rk-painel.pontos{overflow:hidden;}
 .rk-painel.pontos .rec-lista{flex:1;}
 .rk-corpo{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;}
-.rk-periodo{margin:0;display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-family:var(--disp);font-weight:800;
+.rk-periodo{margin:0;display:flex;justify-content:space-between;color:var(--muted);font-family:var(--disp);font-weight:800;
   font-size:clamp(.62rem,1.6vh,.76rem);letter-spacing:.08em;flex:none;}
 .rk-total{color:var(--faint);}
 .rk-aviso{margin:0;color:var(--muted);font-size:clamp(.72rem,1.9vh,.9rem);line-height:1.4;}
@@ -51,7 +48,7 @@
 .rk-rosto .av-arte{width:100%;height:100%;object-fit:cover;}
 .rk-quem{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.15;}
 .rk-nome{font-family:var(--disp);font-weight:800;color:#fff;font-size:clamp(.74rem,2vh,.92rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.rk-nome em{font-style:normal;color:var(--turq);}
+.rk-nome em{font-style:normal;}
 .rk-nivel,.rk-falta{color:var(--faint);font-size:clamp(.6rem,1.5vh,.72rem);}
 .rk-falta{color:var(--muted);white-space:normal;}
 .rk-xp{flex:none;margin-left:auto;font-family:var(--disp);font-weight:800;color:var(--turq);font-variant-numeric:tabular-nums;
@@ -73,8 +70,7 @@
 
 /* A LINHA FIXA DO PRÓPRIO JOGADOR */
 .rk-eu{flex:none;display:flex;align-items:center;gap:clamp(6px,1.4vw,10px);padding:6px 10px;border-radius:12px;
-  background:linear-gradient(90deg,rgba(45,212,191,.16),rgba(155,108,255,.14));border:1px solid rgba(45,212,191,.55);}
-.rk-eu .rk-pos{color:var(--turq);}
+  border:1px solid rgba(45,212,191,.55);}
 
 /* CARREGANDO: um esqueleto discreto */
 .rk-lista.esqueleto .rk-linha{background:rgba(255,255,255,.05);animation:rkPulso 1.2s ease-in-out infinite;}
@@ -116,10 +112,9 @@
 
 /* ══════════════════ v2 (08/12/2026): Online / Neste aparelho, períodos, evolução e recordes por modalidade ══════════════════ */
 /* OS PERÍODOS: um seletor compacto logo abaixo das abas (Online e Neste aparelho) */
-.rk-periodos{display:flex;justify-content:center;gap:4px;margin:0 0 clamp(4px,1.2vh,10px);flex:none;}
+.rk-periodos{display:flex;justify-content:center;margin:0 0 clamp(4px,1.2vh,10px);flex:none;}
 .rk-periodo-botao{min-height:28px;min-width:44px;padding:2px clamp(8px,1.8vw,14px);border-radius:999px;border:1px solid rgba(255,255,255,.14);
   background:transparent;color:var(--muted);cursor:pointer;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.6vh,.76rem);white-space:nowrap;}
-.rk-periodo-botao.on{background:rgba(155,108,255,.24);border-color:rgba(155,108,255,.6);color:#fff;}
 .rk-periodo-botao:focus-visible{outline:2px solid var(--gold);outline-offset:1px;}
 
 /* A ROLAGEM: a lista e os recordes rolam juntos; a linha fixa do jogador fica fora, no pé */
@@ -135,7 +130,7 @@
 .rk-evol.igual,.rk-evol.sem{color:var(--faint);}
 
 /* RECORDES POR MODALIDADE (conta e aparelho) */
-.rk-modalidades{flex:none;padding:6px 8px;border-radius:12px;background:rgba(0,0,0,.2);border:1px dashed rgba(244,197,66,.35);}
+.rk-modalidades{flex:none;padding:6px 8px;border-radius:12px;border:1px dashed rgba(244,197,66,.35);}
 .rk-modalidades h3{margin:0 0 4px;font-family:var(--disp);font-weight:800;font-size:clamp(.64rem,1.7vh,.78rem);color:var(--gold);letter-spacing:.06em;}
 .rk-modalidades h3 small{color:var(--muted);font-weight:700;}
 .rk-modalidades ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;}
