@@ -1,12 +1,15 @@
 // IDENTIDADE VISUAL DA WEB — o que os geradores dos ícones e da prévia do link têm em comum.
 //
-// A FONTE é uma só, a mesma do Android: o ícone que o titular APROVOU
-// (`apps/web/recursos-nativos/arte/king-icone-aprovado-512.png`, KING branco sobre feltro verde).
+// A FONTE é uma só, a mesma do Android: o ícone DEFINITIVO escolhido pelo titular (opção C, KING em
+// destaque, coroa dourada sobre roxo: `apps/web/recursos-nativos/arte/king-icone-royal-C-512.png`,
+// cópia byte a byte de `play-store/royal/king-icone-royal-C-king-grande.png`). O ícone verde
+// anterior (king-icone-aprovado-512.png) fica só como histórico e não gera mais nada.
 // O hash é o MESMO fixado em `scripts/gerar-recursos-android.mjs`; trocar a arte exige aprovação e a
 // troca dos dois (o teste `src/ui/identidadeWeb.test.ts` confere que eles batem).
 //
-// ÚNICA intervenção na arte, igual à do Android: os cantos FORA do arredondado do emblema vinham
-// pretos e opacos e são recortados pela própria curva do emblema. Os pixels de dentro não mudam.
+// ÚNICA intervenção possível na arte, igual à do Android: se os cantos FORA do arredondado vierem
+// opacos, são recortados pela própria curva. A opção C já tem os cantos transparentes: nada é
+// recortado e os pixels da arte não mudam.
 //
 // Quem desenha é o Chromium do Playwright fixado no package-lock, em modo software (--disable-gpu).
 // Os PNG são codificados AQUI (zlib do Node, sem metadados): o mesmo pixel dá o mesmo arquivo.
@@ -18,8 +21,8 @@ import { deflateSync } from "node:zlib";
 
 export const raiz = (rel) => fileURLToPath(new URL(`../../${rel}`, import.meta.url));
 
-export const ARTE = "apps/web/recursos-nativos/arte/king-icone-aprovado-512.png";
-export const SHA256_APROVADO = "66854c2564df33ed49b3fa85227dbb051ed3fd4a7679716db9629b2e70e51ac9";
+export const ARTE = "apps/web/recursos-nativos/arte/king-icone-royal-C-512.png";
+export const SHA256_APROVADO = "ac0cb7e1454b658ba5c4621f7401cff586bd9a94da524c4e61c6f11dc09dd5d0";
 
 export const sha = (b) => createHash("sha256").update(b).digest("hex");
 
@@ -63,15 +66,18 @@ export const PREPARAR_EMBLEMA = async (b64) => {
   const raio = Math.max(...cantos) / (1 - Math.SQRT1_2);
   const emblema = new OffscreenCanvas(N, N);
   const ge = emblema.getContext("2d");
-  ge.beginPath();
-  ge.roundRect(0, 0, N, N, raio);
-  ge.clip();
+  // Só recorta se o canto vier opaco (arte antiga); a opção C já é transparente nos cantos.
+  if (px[3] === 255) {
+    ge.beginPath();
+    ge.roundRect(0, 0, N, N, raio);
+    ge.clip();
+  }
   ge.drawImage(img, 0, 0);
-  // A cor do feltro escuro: a mediana da borda de dentro do emblema (a MESMA conta do Android, que
-  // dá o fundo do ícone adaptativo).
+  // A cor do fundo escuro: a mediana da faixa de roxo logo DENTRO da moldura dourada, de 20 a 28 px
+  // num emblema de 512 (a MESMA conta do Android, que dá o fundo do ícone adaptativo).
   const amostra = [];
   for (let t = Math.round(N / 3); t < Math.round((2 * N) / 3); t++) {
-    for (let p = 4; p <= 10; p++) amostra.push(cor(p, t), cor(N - 1 - p, t), cor(t, p), cor(t, N - 1 - p));
+    for (let p = Math.round((N * 20) / 512); p <= Math.round((N * 28) / 512); p++) amostra.push(cor(p, t), cor(N - 1 - p, t), cor(t, p), cor(t, N - 1 - p));
   }
   const mediana = (k) => amostra.map((c) => c[k]).sort((a, b) => a - b)[Math.floor(amostra.length / 2)];
   const hex = (v) => v.toString(16).padStart(2, "0").toUpperCase();

@@ -24,9 +24,9 @@ import { fileURLToPath } from "node:url";
 const RAIZ = new URL("../apps/web/recursos-nativos/", import.meta.url);
 const caminho = (p) => fileURLToPath(new URL(p, RAIZ));
 
-/** O ícone aprovado pelo titular (KING branco sobre feltro verde, 512×512). */
-const ARTE = "arte/king-icone-aprovado-512.png";
-const SHA256_APROVADO = "66854c2564df33ed49b3fa85227dbb051ed3fd4a7679716db9629b2e70e51ac9";
+/** O ícone DEFINITIVO do titular: opção C do Royal (KING em destaque, 512×512, cantos transparentes). */
+const ARTE = "arte/king-icone-royal-C-512.png";
+const SHA256_APROVADO = "ac0cb7e1454b658ba5c4621f7401cff586bd9a94da524c4e61c6f11dc09dd5d0";
 
 /** Fundo do app (o mesmo `backgroundColor` do capacitor.config.ts): o splash não pisca outra cor. */
 const FUNDO_DO_APP = "#140A24";
@@ -65,7 +65,7 @@ for (const [d, f] of Object.entries(DENSIDADES)) {
   pedidos.push({ tipo: "frente", arquivo: `res-android/mipmap-${d}/ic_launcher_foreground.png`, lado: Math.round(ADAPTATIVO.lado * f) });
   pedidos.push({ tipo: "emblema", arquivo: `res-android/drawable-${d}/king_splash_emblema.png`, lado: Math.round(SPLASH_EMBLEMA_DP * f) });
 }
-pedidos.push({ tipo: "emblema", arquivo: "play-store/king-icone-play-512.png", lado: 512 });
+// O ícone da ficha da Play NÃO é gerado aqui: é a própria arte C, copiada byte a byte (ver play-store/royal/CONTROLE.md).
 
 const navegador = await chromium.launch();
 const pagina = await navegador.newPage();
@@ -93,15 +93,18 @@ const resultado = await pagina.evaluate(async ({ b64, pedidos, ADAPTATIVO, LEGAD
   // O emblema com os cantos transparentes, recortado pela própria curva.
   const emblema = new OffscreenCanvas(N, N);
   const ge = emblema.getContext("2d");
-  ge.beginPath();
-  ge.roundRect(0, 0, N, N, raio);
-  ge.clip();
+  // Só recorta se o canto vier opaco (arte antiga); a opção C já é transparente nos cantos.
+  if (px[3] === 255) {
+    ge.beginPath();
+    ge.roundRect(0, 0, N, N, raio);
+    ge.clip();
+  }
   ge.drawImage(img, 0, 0);
 
-  // A cor de fundo do ícone adaptativo: a mediana da borda de dentro do emblema (o feltro escuro).
+  // A cor de fundo do ícone adaptativo: a mediana da faixa de roxo logo DENTRO da moldura dourada (20 a 28 px de 512).
   const amostra = [];
   for (let t = Math.round(N / 3); t < Math.round((2 * N) / 3); t++) {
-    for (let p = 4; p <= 10; p++) amostra.push(cor(p, t), cor(N - 1 - p, t), cor(t, p), cor(t, N - 1 - p));
+    for (let p = Math.round((N * 20) / 512); p <= Math.round((N * 28) / 512); p++) amostra.push(cor(p, t), cor(N - 1 - p, t), cor(t, p), cor(t, N - 1 - p));
   }
   const mediana = (k) => amostra.map((c) => c[k]).sort((a, b) => a - b)[Math.floor(amostra.length / 2)];
   const hex = (v) => v.toString(16).padStart(2, "0").toUpperCase();
@@ -187,6 +190,18 @@ writeFileSync(caminho("res-android/drawable/king_splash.xml"), `<?xml version="1
 </layer-list>
 `);
 
-console.log(`\nRECURSOS ANDROID GERADOS a partir de ${ARTE} (sha256 ${sha.slice(0, 16)}…, aprovada)`);
+// ÍCONE ADAPTATIVO (API 26+): declarado aqui, explícito, para não depender do modelo do `cap add`.
+// Fundo = cor sólida; frente = mipmap de 108 dp com o emblema de 68 dp no centro (zona segura de 66 dp).
+const adaptativo = (nome) => `<?xml version="1.0" encoding="utf-8"?>
+<!-- KING: gerado por scripts/gerar-recursos-android.mjs. Não editar à mão. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+</adaptive-icon>
+`;
+mkdirSync(caminho("res-android/mipmap-anydpi-v26/"), { recursive: true });
+for (const n of ["ic_launcher", "ic_launcher_round"]) writeFileSync(caminho(`res-android/mipmap-anydpi-v26/${n}.xml`), adaptativo(n));
+
+console.log(`\nRECURSOS ANDROID GERADOS a partir de ${ARTE} (sha256 ${sha.slice(0, 16)}…, opção C definitiva)`);
 console.log(`raio do arredondado medido: ${resultado.raio.toFixed(1)} px (diagonais ${resultado.cantos.join("/")}) · fundo do ícone ${resultado.fundoIcone}`);
 for (const { arquivo, w, h } of resultado.saida) console.log(`  ${arquivo}  ${w}x${h}`);
