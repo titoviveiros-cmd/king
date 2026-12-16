@@ -32,7 +32,7 @@ import { Chave } from "../torneio/Chave.js";
 import { criarTorneio } from "../torneio/orquestrador.js";
 
 const ROTULOS = ["Escudeira", "Aprendiz", "Princesa", "Bobo da Corte", "Príncipe", "Duquesa", "Valete de Espadas", "Mestre do Baralho", "Rainha de Copas", "Rei de Ouros", "Imperador Royal"];
-const NIVEIS = [2, 3, 5, 6, 8, 9, 12, 15, 18, 21, 25];
+const NIVEIS = [2, 3, 5, 6, 8, 9, 12, 15, 18, 21, 30]; // o Imperador no 30 desde 16/12/2026 (decisão do titular; era 25)
 
 describe("a arte dos personagens", () => {
   it("um retrato por id, na ordem da coleção", () => {

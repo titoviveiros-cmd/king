@@ -8,6 +8,7 @@
 //   R4 com XP sintético no nível exigido, o avatar de nível passa (sala nova); um de nível MAIOR segue recusado
 //   R5 o ranking (ranking_xp_v2, como `authenticated`) reflete a ordem do XP
 //   R6 reinício do servidor de jogo: XP, nível e desbloqueios preservados, e o servidor continua creditando
+//   C0–C9 (rodada C) e C10–C11 (rodada E: Imperador no nível 30; ranking pelo PATCH do app)
 //
 //   node scripts/homologacao/roteiro.mjs [--manter]     (sem --manter, sobe e derruba o ambiente sozinho)
 import { Client } from "@colyseus/sdk";
@@ -244,24 +245,92 @@ try {
   const p1c = { rainha: (await escolher(recarregado, "rainha")).avatar, macaco: (await escolher(recarregado, "macaco")).avatar };
   await reiniciarServidor();
   const p2c = { rainha: (await escolher(recarregado, "rainha")).avatar, imperador: (await escolher(recarregado, "imperador")).avatar, unicornioG: (await escolher(G, "unicornio")).avatar };
-  R("C8 persistência: depois de recarregar (token renovado) e de reiniciar o servidor, Rainha (20) e os livres seguem; Imperador (25) segue recusado",
+  R("C8 persistência: depois de recarregar (token renovado) e de reiniciar o servidor, Rainha (20) e os livres seguem; Imperador (30) segue recusado",
     p1c.rainha === "rainha" && p1c.macaco === "macaco" && p2c.rainha === "rainha" && p2c.imperador !== "imperador" && p2c.unicornioG === "unicornio",
     `recarregado=${JSON.stringify(p1c)}; reiniciado=${JSON.stringify(p2c)}`);
 
-  // C9 — BANCO INDISPONÍVEL: nada indevido é liberado (Dragão de quem tem nível 26 fica recusado), os 8 continuam livres
+  // C9 — BANCO INDISPONÍVEL: nada indevido é liberado (Dragão e Imperador de quem tem nível 30 ficam recusados), os 8 continuam livres
   const D = await novaConta(false);
-  await post("/homolog/xp", { id: D.user.id, xp: Number(await xpDoNivel(26)) });
+  await post("/homolog/xp", { id: D.user.id, xp: Number(await xpDoNivel(30)) });
   const comBanco = (await escolher(D, "dragao")).avatar;
+  const comBancoRoyal = (await escolher(D, "imperador")).avatar;
   await post("/homolog/banco-do-jogo", { disponivel: false });
   const D2 = await novaConta(false); // conta que o servidor ainda não consultou
-  await post("/homolog/xp", { id: D2.user.id, xp: Number(await xpDoNivel(26)) });
+  await post("/homolog/xp", { id: D2.user.id, xp: Number(await xpDoNivel(30)) });
   const semBanco = await escolher(D2, "dragao", 12000);
   const semBancoRoyal = await escolher(D2, "imperador", 12000);
   const oitoSemBanco = aceitos(await varrer(D2, OITO)).length;
   await post("/homolog/banco-do-jogo", { disponivel: true });
-  R("C9 banco indisponível: Dragão/Imperador de quem tem nível 26 RECUSADOS (AVATAR_LOCKED), os 8 livres seguem; com o banco, o Dragão passa",
-    comBanco === "dragao" && semBanco.avatar !== "dragao" && semBanco.codigos.includes("AVATAR_LOCKED") && semBancoRoyal.avatar !== "imperador" && oitoSemBanco === 8,
-    `com banco=${comBanco}; sem banco: dragao→${semBanco.avatar} ${JSON.stringify(semBanco.codigos)}, imperador→${semBancoRoyal.avatar}; oito=${oitoSemBanco}`);
+  R("C9 banco indisponível: Dragão/Imperador de quem tem nível 30 RECUSADOS (AVATAR_LOCKED), os 8 livres seguem; com o banco, os dois passam",
+    comBanco === "dragao" && comBancoRoyal === "imperador" && semBanco.avatar !== "dragao" && semBanco.codigos.includes("AVATAR_LOCKED") && semBancoRoyal.avatar !== "imperador" && oitoSemBanco === 8,
+    `com banco=${comBanco}/${comBancoRoyal}; sem banco: dragao→${semBanco.avatar} ${JSON.stringify(semBanco.codigos)}, imperador→${semBancoRoyal.avatar}; oito=${oitoSemBanco}`);
+
+  // ══ RODADA E (16/12/2026, decisão do titular): o Imperador Royal passa do nível 25 para o 30 (23.200 XP) ══════════
+  const patch = async (sessao, campos) => {
+    const r = await fetch(`${SUPA}/rest/v1/players?id=eq.${sessao.user.id}&select=display_name,avatar_id`, { method: "PATCH",
+      headers: { "content-type": "application/json", authorization: `Bearer ${sessao.access_token}`, apikey: "homologacao", prefer: "return=representation" }, body: JSON.stringify(campos) });
+    return { status: r.status, corpo: await r.json().catch(() => null) };
+  };
+  const ranking = async (sessao) => (await post("/rest/v1/rpc/ranking_xp_v2", { periodo: "historico", limite: 50 }, sessao.access_token)).corpo;
+  // C10a — BORDAS pelo servidor e pelo banco, numa conta que sobe: 16.200, 17.500, 20.000, 23.199, 23.200 e acima
+  const I = await novaConta(false);
+  const bordas = [];
+  for (const [xp, imp, dra, total] of [[16200, false, false, 20], [17500, false, true, 21], [20000, false, true, 21], [23199, false, true, 21], [23200, true, true, 22], [30000, true, true, 22]]) {
+    await post("/homolog/xp", { id: I.user.id, xp });
+    const lib = (await sql("select king_private.avatares_da_conta($1::uuid) as a", [I.user.id]))[0].a ?? [];
+    const e = await escolher(I, "imperador");
+    const d = await escolher(I, "dragao");
+    const certo = lib.length === total && lib.includes("imperador") === imp && (e.avatar === "imperador") === imp && (imp || e.codigos.includes("AVATAR_LOCKED")) && (d.avatar === "dragao") === dra;
+    bordas.push({ xp, certo, liberados: lib.length, imperador: e.avatar, codigos: e.codigos, dragao: d.avatar });
+  }
+  R("C10a Imperador no 30: 16.200 bloqueado; 17.500 Dragão sim/Imperador não; 20.000 = 21; 23.199 não; 23.200 = 22; 30.000 continua (servidor + banco)",
+    NIVEL_DO_AVATAR.imperador === 30 && Number(await xpDoNivel(30)) === 23200 && bordas.every((x) => x.certo),
+    bordas.map((x) => `${x.xp}:${x.certo ? "ok" : "ERRO"}(lib=${x.liberados},imp=${x.imperador || "∅"},dra=${x.dragao || "∅"})`).join("; "));
+  // C10b — MANIPULAÇÃO PELO CLIENTE com 23.199: id direto na mensagem, nas opções de entrada, na inscrição do torneio e via REST
+  const M = await novaConta(false);
+  await post("/homolog/xp", { id: M.user.id, xp: 23199 });
+  const msg = await escolher(M, "imperador");
+  const ent = await entrar(false, sala(M, { avatar: "imperador" }));
+  await ate(() => ent.j.boasVindas, 8000, "boas-vindas (entrada com Imperador)");
+  await ate(() => ent.msgs.some((x) => x.m?.code === "AVATAR_LOCKED"), 5000, "recusa do Imperador na entrada");
+  const assentoEnt = ent.s.state.seats[ent.j.seat].avatar;
+  await ent.s.leave().catch(() => {});
+  let torneioImp = null;
+  try { const t = await sdk.create("torneio", { ...sala(M, { avatar: "imperador" }), formato: "mini16" }); await t.leave().catch(() => {}); torneioImp = false; }
+  catch (e) { torneioImp = e?.code ?? true; }
+  const rest = await patch(M, { display_name: "Quase Rei", avatar_id: "imperador" });
+  const gravado = (await sql("select avatar_id from public.players where id = $1", [M.user.id]))[0].avatar_id;
+  R("C10b 23.199 XP: Imperador RECUSADO pela mensagem (AVATAR_LOCKED), na entrada (assento vazio), no torneio e pelo banco via REST (grava NULL)",
+    msg.avatar !== "imperador" && msg.codigos.includes("AVATAR_LOCKED") && assentoEnt === "" && torneioImp !== false && rest.status === 200 && rest.corpo?.[0]?.avatar_id === null && gravado === null,
+    `mensagem→${msg.avatar} ${JSON.stringify(msg.codigos)}; entrada=«${assentoEnt}»; torneio=${JSON.stringify(torneioImp)}; REST ${rest.status} ${JSON.stringify(rest.corpo)}; no banco=${gravado}`);
+  // C10c — PERSISTÊNCIA: recarregar (token renovado) e reiniciar o servidor; 23.200 segue liberado, 23.199 segue recusado
+  const renI = await fetch(`${SUPA}/auth/v1/token?grant_type=refresh_token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refresh_token: I.refresh_token }) }).then((r) => r.json());
+  await post("/homolog/xp", { id: I.user.id, xp: 23200 });
+  const antesR = (await escolher({ access_token: renI.access_token }, "imperador")).avatar;
+  await reiniciarServidor();
+  const depoisR = (await escolher({ access_token: renI.access_token }, "imperador")).avatar;
+  const quaseR = await escolher(M, "imperador");
+  R("C10c persistência: 23.200 com token renovado e após reiniciar o servidor segue com o Imperador; 23.199 segue recusado",
+    antesR === "imperador" && depoisR === "imperador" && quaseR.avatar !== "imperador" && quaseR.codigos.includes("AVATAR_LOCKED"),
+    `renovado=${antesR}; reiniciado=${depoisR}; 23.199→${quaseR.avatar} ${JSON.stringify(quaseR.codigos)}`);
+  // C11 — RANKING pelo MESMO caminho do app (PATCH em players, RLS + gatilho reais): ligar mostra nome e Imperador; desligar some
+  const lig = await patch(I, { display_name: "Imperial", avatar_id: "imperador" });
+  const rk1 = await ranking(G);
+  const linha1 = (rk1?.topo ?? []).find((t) => t.xp === 23200 && t.nome === "Imperial");
+  const quase = (rk1?.topo ?? []).find((t) => t.nome === "Quase Rei");
+  const desl = await patch(I, { display_name: null, avatar_id: null });
+  const rk2 = await ranking(G);
+  const sumiu = !(rk2?.topo ?? []).some((t) => t.nome === "Imperial" || t.avatar === "imperador");
+  const eu2 = (await ranking(I))?.eu;
+  const outra = await patch(M, { avatar_id: "imperador" }); // o próprio perfil, ainda sem o nível: o gatilho grava NULL
+  const alheio = await fetch(`${SUPA}/rest/v1/players?id=eq.${I.user.id}&select=display_name,avatar_id`, { method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${M.access_token}`, apikey: "homologacao", prefer: "return=representation" }, body: JSON.stringify({ display_name: "Invasor", avatar_id: "leao" }) }).then(async (r) => ({ status: r.status, corpo: await r.json().catch(() => null) }));
+  const perfilI = (await sql("select display_name, avatar_id from public.players where id = $1", [I.user.id]))[0];
+  R("C11 ranking via PATCH do app: ligado aparece nome e Imperador (23.200); 23.199 com Imperador aparece SEM avatar; desligado some (nome e avatar nulos); perfil alheio intocável",
+    lig.status === 200 && lig.corpo?.[0]?.avatar_id === "imperador" && linha1?.avatar === "imperador" && quase?.avatar == null && quase?.nome === "Quase Rei"
+      && desl.status === 200 && sumiu && eu2 && eu2.nome == null && eu2.avatar == null && outra.corpo?.[0]?.avatar_id === null
+      && alheio.status === 200 && Array.isArray(alheio.corpo) && alheio.corpo.length === 0 && perfilI.display_name === null && perfilI.avatar_id === null,
+    `ligado=${JSON.stringify(linha1 && { nome: linha1.nome, avatar: linha1.avatar, nivel: linha1.nivel })}; quase=${JSON.stringify(quase && { nome: quase.nome, avatar: quase.avatar, nivel: quase.nivel })}; desligado: sumiu=${sumiu}, eu=${JSON.stringify(eu2 && { nome: eu2.nome, avatar: eu2.avatar, xp: eu2.xp })}; alheio=${alheio.status} ${JSON.stringify(alheio.corpo)}`);
 } catch (e) {
   R("EXCEÇÃO", false, e?.stack ?? String(e));
 } finally {

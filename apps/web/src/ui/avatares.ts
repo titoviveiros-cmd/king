@@ -53,7 +53,7 @@ export type Humano = (typeof HUMANOS)[number];
 export const NIVEL_DO_AVATAR: Readonly<Record<Avatar, number>> = {
   leao: 1, coruja: 1, panda: 1, sapo: 1, raposa: 1, macaco: 1, tucano: 1, unicornio: 1, "leao-imperial": 20, fenix: 23, dragao: 26,
   // a coleção Royal, por nível (a curva de XP e os níveis dos especiais não mudam)
-  escudeira: 2, aprendiz: 3, princesa: 5, bobo: 6, principe: 8, duquesa: 9, valete: 12, mestre: 15, rainha: 18, rei: 21, imperador: 25,
+  escudeira: 2, aprendiz: 3, princesa: 5, bobo: 6, principe: 8, duquesa: 9, valete: 12, mestre: 15, rainha: 18, rei: 21, imperador: 30,
 };
 /**
  * De todo mundo, com ou sem conta (convidado incluído): é o que vale quando o progresso não pode ser verificado. Os OITO
@@ -142,7 +142,7 @@ const DESENHOS: Record<Avatar, Desenho> = {
   duquesa:     personagem("duquesa", "Duquesa", "A Elegante"),
   valete:      personagem("valete", "Valete de Espadas", "O Ousado"),
   mestre:      personagem("mestre", "Mestre do Baralho", "O Contador de Histórias"),
-  // os três especiais Royal: as mesmas raridades dos especiais dos bichos, em paralelo (20/23/26 × 18/21/25)
+  // os três especiais Royal: as mesmas raridades dos especiais dos bichos, em paralelo (20/23/26 × 18/21/30)
   rainha:      personagem("rainha", "Rainha de Copas", "A Estrategista", "epico"),
   rei:         personagem("rei", "Rei de Ouros", "O Veterano", "lendario"),
   imperador:   personagem("imperador", "Imperador Royal", "O Soberano de Todas as Mesas", "supremo"),

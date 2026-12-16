@@ -58,7 +58,7 @@ const BICHOS = [
 /** Os onze personagens da coleção Royal e os níveis (espelho de `HUMANOS`/`NIVEL_DO_AVATAR` no servidor e no cliente). */
 const ROYAL = [
   ["escudeira", 2], ["aprendiz", 3], ["princesa", 5], ["bobo", 6], ["principe", 8], ["duquesa", 9], ["valete", 12], ["mestre", 15],
-  ["rainha", 18], ["rei", 21], ["imperador", 25],
+  ["rainha", 18], ["rei", 21], ["imperador", 30], // 30 desde 16/12/2026 (decisão do titular; era 25)
 ];
 const OITO = ["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano", "unicornio"];
 const HUMANOS = ROYAL.map(([a]) => a);
@@ -353,12 +353,42 @@ const TESTES = [
     const dezenove = await b.contaXp(xpDoNivel(20) - 1);
     igual((await b.gravar(await b.como(dezenove), dezenove, { avatar_id: "leao-imperial" })).avatar_id, null, "Leão Imperial com 1 XP a menos");
   } },
+  { id: "H12", nome: "IMPERADOR NO 30 (16/12/2026): 16.200 bloqueado; 17.500 Dragão sim e Imperador não; 20.000 = 21; 23.199 não; 23.200 = os 22; acima continua — porta nova, perfil e ranking", async fn(b) {
+    igual(xpDoNivel(25), 16200, "curva: nível 25");
+    igual(xpDoNivel(26), 17500, "curva: nível 26");
+    igual(xpDoNivel(30), 23200, "curva: nível 30");
+    igual(await b.nivel("imperador"), 30, "catálogo do banco");
+    const s = await b.servidor();
+    const nova = async (id) => (await s.query("select king_private.avatares_da_conta($1::uuid) as a", [id])).rows[0].a;
+    const CASOS = [
+      // [xp, imperador?, dragão?, quantos liberados]
+      [16200, false, false, 20], [17500, false, true, 21], [20000, false, true, 21], [23199, false, true, 21],
+      [23200, true, true, 22], [23201, true, true, 22], [30000, true, true, 22], [1_000_000, true, true, 22],
+    ];
+    for (const [xp, imp, dra, total] of CASOS) {
+      const id = await b.contaXp(xp);
+      const lib = await nova(id);
+      igual(lib.length, total, `${xp} XP: quantos liberados`);
+      igual(lib.includes("imperador"), imp, `${xp} XP: imperador na porta nova`);
+      igual(lib.includes("dragao"), dra, `${xp} XP: dragão na porta nova`);
+      const c = await b.como(id);
+      igual((await b.gravar(c, id, { display_name: "Imp", avatar_id: "imperador" })).avatar_id, imp ? "imperador" : null, `${xp} XP: perfil com o Imperador`);
+      const r = await b.ranking("historico", id);
+      igual(r.eu.avatar, imp ? "imperador" : null, `${xp} XP: ranking do próprio`);
+    }
+    // a porta ANTIGA (681bec6) nunca vê o Imperador, nem no topo
+    const topo = await b.contaXp(1_000_000);
+    afirmar(!(await s.query("select king_private.avatares_do_jogador($1::uuid) as a", [topo])).rows[0].a.includes("imperador"), "porta antiga sem Imperador");
+  } },
 ];
 
 const MUTACOES = [
   { id: "M1 a escudeira vira livre", de: "when p_avatar = 'escudeira'                          then  2", para: "when p_avatar = 'escudeira'                          then  1", alvos: ["H1", "H2", "H3", "H9", "H10"] },
   { id: "M2 a raposa volta ao nível 3 (os oito deixam de ser livres)", de: "when p_avatar in ('leao', 'coruja', 'panda', 'sapo', 'raposa', 'macaco', 'tucano', 'unicornio') then 1", para: "when p_avatar in ('leao', 'coruja', 'panda', 'sapo', 'macaco', 'tucano', 'unicornio') then 1 when p_avatar = 'raposa' then 3", alvos: ["H1", "H2", "H3", "H9"] },
-  { id: "M3 o imperador some do catálogo", de: "    when p_avatar = 'imperador'                          then 25\n", para: "", alvos: ["H1", "H2", "H10"] },
+  { id: "M3 o imperador some do catálogo", de: "    when p_avatar = 'imperador'                          then 30\n", para: "", alvos: ["H1", "H2", "H10", "H12"] },
+  { id: "M12 o imperador volta ao nível 25 (decisão antiga)", de: "    when p_avatar = 'imperador'                          then 30\n", para: "    when p_avatar = 'imperador'                          then 25\n", alvos: ["H1", "H10", "H12"] },
+  { id: "M13 o imperador um nível antes (29)", de: "    when p_avatar = 'imperador'                          then 30\n", para: "    when p_avatar = 'imperador'                          then 29\n", alvos: ["H1", "H10", "H12"] },
+  { id: "M14 o imperador um nível depois (31)", de: "    when p_avatar = 'imperador'                          then 30\n", para: "    when p_avatar = 'imperador'                          then 31\n", alvos: ["H1", "H10", "H12"] },
   { id: "M4 a API passa a executar o catálogo", de: "revoke all on function king_private.nivel_do_avatar(text) from public, anon, authenticated, service_role, king_server;", para: "grant execute on function king_private.nivel_do_avatar(text) to authenticated;", alvos: ["H5"] },
   { id: "M5 a porta nova aberta para a API", de: "grant execute on function king_private.avatares_da_conta(uuid) to king_server;", para: "grant execute on function king_private.avatares_da_conta(uuid) to king_server, authenticated;", alvos: ["H5"] },
   { id: "M6 o gatilho volta a revalidar todo UPDATE (R2)", de: "if new.avatar_id is not null and (tg_op = 'INSERT' or new.avatar_id is distinct from old.avatar_id) then", para: "if new.avatar_id is not null then", alvos: ["H7"] },

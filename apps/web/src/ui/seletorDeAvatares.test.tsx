@@ -56,13 +56,14 @@ describe("as duas coleções", () => {
     expect(secoes.map((s) => s.querySelector(".sa-titulo small")!.text)).toEqual(["8/11", "0/11"]);
   });
 
-  it("o Imperador é o especial supremo da Royal, retrato próprio, no nível 25", () => {
-    const r = html({ nivel: 25, xp: null });
+  it("o Imperador é o especial supremo da Royal, retrato próprio, no nível 30 (decisão do titular, 16/12/2026)", () => {
+    const r = html({ nivel: 30, xp: null });
     const imp = r.querySelector('[data-avatar="imperador"]')!;
     expect(imp.classList.contains("raridade-supremo")).toBe(true);
     expect(imp.classList.contains("bloqueado")).toBe(false);
     expect(imp.querySelector("img.av-retrato")).not.toBeNull();
-    expect(html({ nivel: 24, xp: null }).querySelector('[data-avatar="imperador"] .sa-selo')!.text).toBe("🔒 Nível 25");
+    for (const n of [25, 26, 29]) expect(html({ nivel: n, xp: null }).querySelector('[data-avatar="imperador"] .sa-selo')!.text, `nível ${n}`).toBe("🔒 Nível 30");
+    expect(html({ nivel: 26, xp: null }).querySelector('[data-avatar="dragao"]')!.classList.contains("bloqueado")).toBe(false);
   });
 });
 
@@ -116,8 +117,10 @@ describe("bloqueado: visível, mas nunca escolhido", () => {
 describe("quanto XP falta — e de onde vem o número", () => {
   it("da CONTA: 'faltam N XP na conta'; deste APARELHO: diz que o aparelho não libera", () => {
     expect(textoDoQueFalta("escudeira", CONTA(40))).toBe("faltam 60 XP na conta");
-    expect(textoDoQueFalta("imperador", CONTA(0))).toBe(`faltam ${xpParaNivel(25)} XP na conta`);
-    expect(xpParaNivel(25)).toBe(16200);
+    expect(textoDoQueFalta("imperador", CONTA(0))).toBe(`faltam ${xpParaNivel(30)} XP na conta`);
+    expect(xpParaNivel(30)).toBe(23200);
+    expect(textoDoQueFalta("imperador", CONTA(16200))).toBe("faltam 7000 XP na conta");
+    expect(textoDoQueFalta("imperador", CONTA(23199))).toBe("faltam 1 XP na conta");
     expect(textoDoQueFalta("escudeira", { xpTotal: 40, origem: "aparelho" }))
       .toBe("Neste aparelho faltariam 60 XP — avatar só libera com o XP da conta");
     expect(textoDoQueFalta("escudeira", { xpTotal: 5000, origem: "aparelho" }))
@@ -140,15 +143,19 @@ describe("os próximos desbloqueios", () => {
     expect(proximosAvatares(1, 2)).toEqual(["escudeira", "aprendiz"]);
     expect(proximosAvatares(4, 2)).toEqual(["princesa", "bobo"]);
     expect(proximosAvatares(9, 2)).toEqual(["valete", "mestre"]);
-    expect(proximosAvatares(25, 2)).toEqual(["dragao"]);
-    expect(proximosAvatares(26, 2)).toEqual([]);
+    expect(proximosAvatares(23, 2)).toEqual(["dragao", "imperador"]);
+    expect(proximosAvatares(25, 2)).toEqual(["dragao", "imperador"]);
+    expect(proximosAvatares(26, 2)).toEqual(["imperador"]);
+    expect(proximosAvatares(29, 2)).toEqual(["imperador"]);
+    expect(proximosAvatares(30, 2)).toEqual([]);
     const r = html({ nivel: 3, xp: CONTA(xpParaNivel(3)) });
     expect(r.querySelectorAll(".sa-av.proximo").map((b) => b.getAttribute("data-avatar")).sort()).toEqual(["bobo", "princesa"]);
     expect(r.querySelectorAll(".sa-av.novo").map((b) => b.getAttribute("data-avatar"))).toEqual(["aprendiz"]);
     expect(r.querySelector(".sa-info")!.text).toBe(`Próximo: Princesa · 🔒 Nível 5 · faltam ${xpParaNivel(5) - xpParaNivel(3)} XP na conta`);
     // no nível 4 nenhum avatar libera: nada de 'Novo!'
     expect(html({ nivel: 4, xp: CONTA(xpParaNivel(4)) }).querySelectorAll(".sa-av.novo")).toHaveLength(0);
-    expect(html({ nivel: 26, xp: null }).querySelector(".sa-info")!.text).toBe("Todos os 22 avatares liberados.");
+    expect(html({ nivel: 26, xp: null }).querySelector(".sa-info")!.text).toBe("Próximo: Imperador Royal · 🔒 Nível 30");
+    expect(html({ nivel: 30, xp: null }).querySelector(".sa-info")!.text).toBe("Todos os 22 avatares liberados.");
   });
 });
 

@@ -15,7 +15,7 @@ const LIVRES = ["leao", "coruja", "panda", "sapo", "raposa", "macaco", "tucano",
 /** O nível de cada bloqueado (espelha NIVEL_DO_AVATAR e as migrações). */
 const NIVEL: Record<string, number> = {
   "leao-imperial": 20, fenix: 23, dragao: 26,
-  escudeira: 2, aprendiz: 3, princesa: 5, bobo: 6, principe: 8, duquesa: 9, valete: 12, mestre: 15, rainha: 18, rei: 21, imperador: 25,
+  escudeira: 2, aprendiz: 3, princesa: 5, bobo: 6, principe: 8, duquesa: 9, valete: 12, mestre: 15, rainha: 18, rei: 21, imperador: 30,
 };
 const av = (page: Page, id: string) => page.locator(`.hm-avdialogo .sa-av[data-avatar="${id}"]`);
 
@@ -113,7 +113,7 @@ test("os 14 bloqueados: cadeado e nível, consulta sem escolher, especiais difer
   await expect(page.locator(".hm-avdialogo .sa-info")).toContainText("Nível 26");
   await av(page, "imperador").click({ force: true });
   await expect(page.locator(".hm-avdialogo .sa-info")).toContainText("Imperador Royal");
-  await expect(page.locator(".hm-avdialogo .sa-info")).toContainText("Nível 25");
+  await expect(page.locator(".hm-avdialogo .sa-info")).toContainText("Nível 30");
   await page.waitForTimeout(600);
   await expect(page.locator(".hm-avdialogo")).toHaveCount(1);
   await expect(page.locator(".mesa")).toHaveCount(0);

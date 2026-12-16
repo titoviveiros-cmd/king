@@ -100,7 +100,7 @@ describe("R7 — o recuo 42883 de repositorioPg.avataresDoJogador", () => {
   });
 
   it("o resultado SEMPRE respeita os livres e os níveis — banco novo, banco antigo (recuo), sem conta e com falha", async () => {
-    const NIVEIS = [1, 2, 3, 4, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 100];
+    const NIVEIS = [1, 2, 3, 4, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 29, 30, 100];
     for (const n of NIVEIS) {
       // banco NOVO: exatamente os avatares até o nível da tabela nova; os oito regulares sempre
       const novo = await sala("novo", n);
