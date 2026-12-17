@@ -94,18 +94,21 @@ export async function subirSupabaseFalso(pool: pg.Pool): Promise<SupabaseFalso> 
     }).join(", ");
     const filtros: string[] = [];
     const valores: unknown[] = [];
+    let limite = "";
     for (const [chave, valor] of url.searchParams) {
       if (chave === "select") continue;
-      if (!IDENT.test(chave) || !valor.startsWith("eq.")) throw new Error(`filtro não emulado: ${chave}=${valor}`);
+      if (chave === "limit" && /^\d{1,3}$/.test(valor)) { limite = ` limit ${valor}`; continue; }
+      const operador = valor.startsWith("eq.") ? "=" : valor.startsWith("gt.") ? ">" : null;
+      if (!IDENT.test(chave) || !operador) throw new Error(`filtro não emulado: ${chave}=${valor}`);
       valores.push(valor.slice(3));
-      filtros.push(`${chave} = $${valores.length}`);
+      filtros.push(`${chave} ${operador} $${valores.length}`);
     }
     const cliente = await pool.connect();
     try {
       await cliente.query("begin");
       await cliente.query("set local role authenticated");
       await cliente.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(c)]);
-      const r = await cliente.query(`select ${colunas} from public.${tabela}${filtros.length ? ` where ${filtros.join(" and ")}` : ""}`, valores);
+      const r = await cliente.query(`select ${colunas} from public.${tabela}${filtros.length ? ` where ${filtros.join(" and ")}` : ""}${limite}`, valores);
       await cliente.query("commit");
       return r.rows;
     } catch (e) {

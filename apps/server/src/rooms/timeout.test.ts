@@ -13,7 +13,8 @@ import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { cardId, legalCardsFor, type Card, type PlayerView, type Rank, type Seat, type Suit } from "@king/engine";
 import { configurarTempos, restaurarTempos, TEMPOS, TEMPOS_PADRAO } from "../match/tempos.js";
 import { SALA_KING, servidor } from "../app.js";
-import { AVATARES } from "./identidade.js";
+// Só os LIVRES (progressão Royal, 15/12/2026): um avatar bloqueado deixa o assento pendente, sem "pronto".
+import { AVATARES_LIVRES as AVATARES } from "./identidade.js";
 import {
   PROTOCOL_VERSION,
   type AcaoAutomatica, type AcaoRecusada, type AtualizacaoDeEstado,
@@ -143,8 +144,16 @@ let seq = 0;
 async function jogarUma(room: KingRoom, todos: Cliente[]): Promise<void> {
   const c = await daVez(room, todos);
   const v = versao(room);
-  c.sdk.send("CLIENT_PLAY_CARD", { actionId: `h${++seq}`, cardId: cardId(legalCardsFor(c.view!, c.seat)[0]) });
-  await ate(() => versao(room) > v, 10_000, "jogada humana");
+  const recusasAntes = c.rejeicoes.length;
+  const carta = cardId(legalCardsFor(c.view!, c.seat)[0]);
+  const enviadaEm = Date.now();
+  c.sdk.send("CLIENT_PLAY_CARD", { actionId: `h${++seq}`, cardId: carta });
+  try {
+    await ate(() => versao(room) > v, 10_000, "jogada humana");
+  } catch (e) {
+    const r = real(room);
+    throw new Error(`${(e as Error).message} · diagnóstico: assento ${c.seat} carta ${carta} · versão ${v}→${versao(room)} (cliente ${c.versao}) · vez ${r.hand?.turn} · mão ${r.handNumber} · status ${room.state.status} · ${Date.now() - enviadaEm} ms · recusas ${JSON.stringify(c.rejeicoes.slice(recusasAntes))}`);
+  }
 }
 
 /** Termina a mão corrente PELO PROTOCOLO — é o que faz a Room registrar o fim e armar o relógio. */

@@ -1,0 +1,257 @@
+/* ══════════════════ RANKING (07/12/2026) ══════════════════
+   O cartão rola por dentro: título, abas e "Voltar" sempre à vista; a linha do próprio jogador fica fixa no
+   pé da lista. XP (progressão) em turquesa/violeta; Pontos (recordes, competitivo) em ouro. O 1º–3º em
+   ouro, prata e bronze, o 1º com coroa. */
+.ovcard.ranking{width:min(94vw,600px);text-align:left;display:flex;flex-direction:column;max-height:calc(var(--alturaUtil) - 16px);
+  padding:clamp(10px,2vh,22px) clamp(12px,2.6vw,26px);overflow:hidden;}
+.ovcard.ranking h2{text-align:center;}
+.rk-demo{margin:0 auto 6px;padding:3px 10px;border-radius:999px;background:var(--magenta);color:#fff;font-family:var(--disp);
+  font-weight:800;font-size:clamp(.6rem,1.6vh,.72rem);letter-spacing:.12em;text-align:center;}
+
+/* AS ABAS: dois grupos com rótulo, XP e Pontos */
+.rk-abas{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 10px;margin:0 0 clamp(6px,1.4vh,12px);flex:none;}
+.rk-grupo{display:inline-flex;align-items:center;border-radius:999px;overflow:hidden;flex:none;}
+.rk-grupo small{padding:0 8px;font-family:var(--disp);font-weight:800;font-size:clamp(.52rem,1.3vh,.62rem);letter-spacing:.14em;
+  text-transform:uppercase;align-self:stretch;display:grid;place-items:center;}
+.rk-grupo.xp{border:1px solid rgba(45,212,191,.5);}
+.rk-grupo.pontos{border:1px solid rgba(244,197,66,.5);}
+.rk-grupo.pontos small{background:rgba(244,197,66,.16);color:var(--gold);}
+.rk-aba{min-height:32px;min-width:44px;padding:2px clamp(7px,1.6vw,12px);border:0;background:transparent;color:var(--muted);cursor:pointer;
+  font-family:var(--disp);font-weight:800;font-size:clamp(.66rem,1.7vh,.8rem);white-space:nowrap;}
+.rk-aba:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;}
+
+.rk-painel{flex:1;min-height:0;display:flex;flex-direction:column;}
+.rk-painel.pontos{overflow:hidden;}
+.rk-painel.pontos .rec-lista{flex:1;}
+.rk-corpo{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;}
+.rk-periodo{margin:0;display:flex;justify-content:space-between;color:var(--muted);font-family:var(--disp);font-weight:800;
+  font-size:clamp(.62rem,1.6vh,.76rem);letter-spacing:.08em;flex:none;}
+.rk-total{color:var(--faint);}
+.rk-aviso{margin:0;color:var(--muted);font-size:clamp(.72rem,1.9vh,.9rem);line-height:1.4;}
+.rk-aviso b{color:#fff;}
+.rk-vazio{padding:clamp(10px,2.4vh,20px) 8px;text-align:center;color:#fff;font-family:var(--disp);font-weight:800;}
+.rk-nota{margin:0;color:var(--faint);font-size:clamp(.62rem,1.5vh,.74rem);}
+.rk-tentar{align-self:flex-start;min-height:36px;padding:4px 14px;border-radius:999px;border:1px solid var(--turq);background:transparent;
+  color:var(--turq);font-family:var(--disp);font-weight:800;cursor:pointer;}
+
+/* A LISTA */
+.rk-lista{list-style:none;margin:0;padding:0 2px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;min-height:0;flex:1;
+  overscroll-behavior:contain;}
+.rk-linha{flex:none;display:flex;align-items:center;gap:clamp(6px,1.4vw,10px);padding:4px 10px;border-radius:12px;
+  background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.06);min-height:clamp(34px,7vh,44px);}
+.rk-pos{flex:none;min-width:2.2em;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--disp);font-weight:800;color:var(--muted);
+  font-variant-numeric:tabular-nums;font-size:clamp(.74rem,1.9vh,.9rem);}
+.rk-coroa{display:block;line-height:0;margin:-2px 0 -1px;}
+.rk-rosto{flex:none;display:grid;place-items:center;width:clamp(26px,5.6vh,34px);height:clamp(26px,5.6vh,34px);border-radius:50%;
+  background:rgba(255,255,255,.08);font-size:clamp(.95rem,2.6vh,1.25rem);overflow:hidden;}
+.rk-rosto.sem{color:var(--faint);font-family:var(--disp);font-weight:800;}
+.rk-rosto .av-arte{width:100%;height:100%;object-fit:cover;}
+.rk-quem{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.15;}
+.rk-nome{font-family:var(--disp);font-weight:800;color:#fff;font-size:clamp(.74rem,2vh,.92rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rk-nome em{font-style:normal;}
+.rk-nivel,.rk-falta{color:var(--faint);font-size:clamp(.6rem,1.5vh,.72rem);}
+.rk-falta{color:var(--muted);white-space:normal;}
+.rk-xp{flex:none;margin-left:auto;font-family:var(--disp);font-weight:800;color:var(--turq);font-variant-numeric:tabular-nums;
+  font-size:clamp(.8rem,2.2vh,1rem);}
+.rk-xp small{font-size:.7em;color:var(--muted);}
+
+.rk-linha.ouro{border-color:rgba(244,197,66,.5);background:linear-gradient(90deg,rgba(244,197,66,.16),rgba(0,0,0,.15));}
+.rk-linha.prata{border-color:rgba(214,222,236,.4);background:linear-gradient(90deg,rgba(214,222,236,.1),rgba(0,0,0,.15));}
+.rk-linha.bronze{border-color:rgba(214,140,80,.45);background:linear-gradient(90deg,rgba(205,127,69,.12),rgba(0,0,0,.15));}
+.rk-linha.ouro .rk-pos{color:var(--gold);}
+.rk-linha.prata .rk-pos{color:#dfe5ef;}
+.rk-linha.bronze .rk-pos{color:#e09a64;}
+.rk-linha.ouro .rk-rosto{box-shadow:0 0 0 2px var(--gold);}
+.rk-linha.prata .rk-rosto{box-shadow:0 0 0 2px #cfd6e2;}
+.rk-linha.bronze .rk-rosto{box-shadow:0 0 0 2px #cd7f45;}
+.rk-linha.ouro .rk-coroa{animation:rkCoroa 2.8s ease-in-out infinite;}
+.rk-linha.minha{outline:2px solid var(--turq);outline-offset:-2px;}
+@keyframes rkCoroa{0%,100%{transform:translateY(0);}50%{transform:translateY(-1px);}}
+
+/* A LINHA FIXA DO PRÓPRIO JOGADOR */
+.rk-eu{flex:none;display:flex;align-items:center;gap:clamp(6px,1.4vw,10px);padding:6px 10px;border-radius:12px;
+  border:1px solid rgba(45,212,191,.55);}
+
+/* CARREGANDO: um esqueleto discreto */
+.rk-lista.esqueleto .rk-linha{background:rgba(255,255,255,.05);animation:rkPulso 1.2s ease-in-out infinite;}
+@keyframes rkPulso{0%,100%{opacity:.55;}50%{opacity:1;}}
+
+.rk-fechar{display:block;margin:clamp(6px,1.4vh,12px) auto 0;flex:none;}
+
+/* "SEU NOME NO RANKING" (opt-in) */
+.rk-meu-nome{flex:none;margin:6px 0 0;display:flex;flex-direction:column;align-items:center;gap:6px;}
+.rk-meu-nome-abrir{background:none;border:1px dashed rgba(45,212,191,.55);border-radius:999px;color:var(--turq);cursor:pointer;
+  font-family:var(--disp);font-weight:800;font-size:clamp(.66rem,1.7vh,.8rem);padding:4px 12px;}
+.rk-meu-nome.aberto{align-items:stretch;padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.22);border:1px solid rgba(45,212,191,.35);}
+.rk-meu-nome-nota{margin:0;color:var(--muted);font-size:clamp(.62rem,1.6vh,.76rem);line-height:1.3;}
+.rk-meu-nome-nota b{color:#fff;}
+.rk-meu-nome-campo{display:flex;align-items:center;gap:8px;font-size:clamp(.66rem,1.7vh,.8rem);color:var(--muted);}
+.rk-meu-nome-campo input{flex:1;min-width:0;font:inherit;font-weight:700;color:#fff;background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:5px 8px;}
+.rk-meu-nome-campo small{color:var(--faint);font-variant-numeric:tabular-nums;}
+.rk-meu-nome-avatares{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;}
+.rk-meu-nome-avatares .rk-rosto{border:0;cursor:pointer;padding:0;}
+.rk-meu-nome-avatares .rk-rosto.on{box-shadow:0 0 0 2px var(--turq);}
+.rk-meu-nome-acoes{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;}
+.rk-meu-nome-aviso{margin:0;font-size:clamp(.62rem,1.6vh,.76rem);text-align:center;}
+.rk-meu-nome-aviso.erro{color:#ff8a8a;}
+.rk-meu-nome-aviso.ok{color:var(--turq);}
+
+/* TELA BAIXA (celular deitado): tudo um pouco mais justo */
+@media (max-height:400px){
+  .ovcard.ranking h2{font-size:1rem;margin-bottom:2px;}
+  .rk-abas{margin-bottom:4px;}
+  .rk-aba{min-height:28px;}
+  .rk-linha{min-height:30px;padding:2px 8px;}
+  .rk-fechar{margin-top:6px;padding-top:.45em;padding-bottom:.45em;}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .rk-linha.ouro .rk-coroa,.rk-lista.esqueleto .rk-linha{animation:none;}
+}
+
+/* ══════════════════ v2 (08/12/2026): Online / Neste aparelho, períodos, evolução e recordes por modalidade ══════════════════ */
+/* OS PERÍODOS: um seletor compacto logo abaixo das abas (Online e Neste aparelho) */
+.rk-periodos{display:flex;justify-content:center;margin:0 0 clamp(4px,1.2vh,10px);flex:none;}
+.rk-periodo-botao{min-height:28px;min-width:44px;padding:2px clamp(8px,1.8vw,14px);border-radius:999px;border:1px solid rgba(255,255,255,.14);
+  background:transparent;color:var(--muted);cursor:pointer;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.6vh,.76rem);white-space:nowrap;}
+.rk-periodo-botao:focus-visible{outline:2px solid var(--gold);outline-offset:1px;}
+
+/* A ROLAGEM: a lista e os recordes rolam juntos; a linha fixa do jogador fica fora, no pé */
+.rk-rolagem{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;padding-right:2px;}
+.rk-rolagem .rk-lista{flex:none;overflow:visible;}
+.rk-sub{margin:0;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.6vh,.74rem);letter-spacing:.1em;color:var(--muted);text-transform:uppercase;}
+
+/* A EVOLUÇÃO (↑ ↓ = —) sob a posição do próprio jogador */
+.rk-pos-coluna{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:2.2em;}
+.rk-evol{display:block;margin-top:1px;font-family:var(--disp);font-weight:800;font-size:clamp(.58rem,1.5vh,.7rem);line-height:1;letter-spacing:.02em;font-variant-numeric:tabular-nums;}
+.rk-evol.sobe{color:var(--turq);}
+.rk-evol.desce{color:#ff8fb3;}
+.rk-evol.igual,.rk-evol.sem{color:var(--faint);}
+
+/* RECORDES POR MODALIDADE (conta e aparelho) */
+.rk-modalidades{flex:none;padding:6px 8px;border-radius:12px;border:1px dashed rgba(244,197,66,.35);}
+.rk-modalidades h3{margin:0 0 4px;font-family:var(--disp);font-weight:800;font-size:clamp(.64rem,1.7vh,.78rem);color:var(--gold);letter-spacing:.06em;}
+.rk-modalidades h3 small{color:var(--muted);font-weight:700;}
+.rk-modalidades ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;}
+.rk-modalidades li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:clamp(.6rem,1.55vh,.74rem);color:var(--muted);}
+.rk-modalidades li > b{color:#fff;font-family:var(--disp);font-weight:800;}
+.rk-mod-xp{margin-left:auto;}
+.rk-mod-xp b{color:var(--turq);}
+
+/* NESTE APARELHO: o tom "local" (sem coroa de ranking entre pessoas) */
+.rk-aparelho .rk-melhores .rk-pos{min-width:1.6em;}
+.rk-aparelho .rk-vazio small{font-family:var(--body,inherit);font-weight:600;color:var(--muted);}
+
+@media (max-height:400px){
+  .rk-periodos{margin-bottom:3px;}
+  .rk-periodo-botao{min-height:24px;}
+}
+
+/* ══════════════════ ROYAL EDITION 0.3.0 (F4): pódio, medalhas, avatares no aro do metal e destaque próprio ══════════════════
+   Só apresentação dos dados que o banco (online) e este aparelho (local) já devolvem. Tokens --rl-* de royal.css.
+   O PÓDIO é a mesma <ol class="rk-lista"> com as três primeiras linhas (1º, 2º, 3º no documento); o CSS põe o
+   1º no meio e mais alto. Animação nova só em transform/opacity e parada com movimento reduzido. */
+.ovcard.ranking .rk-cabeca{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 clamp(4px,1vh,10px);text-shadow:none;}
+.rk-cabeca-coroa{flex:none;filter:drop-shadow(0 3px 8px rgba(0,0,0,.55));}
+.rk-titulo{font-size:clamp(1.05rem,3.4vh,1.6rem);}
+
+/* fontes (Online · Neste aparelho · Meus recordes): violeta para XP, ouro para pontos */
+.rk-grupo.xp{border-color:var(--rl-borda-violeta);background:rgba(14,6,30,.55);}
+.rk-grupo.xp small{background:rgba(155,108,255,.2);color:var(--rl-violeta-claro);}
+.rk-grupo.xp .rk-aba.on{background:linear-gradient(180deg,#a67dff,#6d28d9);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.3);}
+.rk-grupo.pontos{border-color:var(--rl-borda-ouro);background:rgba(14,6,30,.55);}
+.rk-grupo.pontos .rk-aba.on{background:var(--rl-ouro-metal);color:var(--rl-tinta-ouro);}
+
+/* períodos: a pílula segmentada da referência (o escolhido em ouro com relevo) */
+.rk-periodos{align-self:center;gap:2px;padding:2px;border-radius:var(--rl-raio-pilula);border:1px solid var(--rl-borda-ouro-fina);background:rgba(12,5,26,.6);}
+.rk-periodo-botao{border-color:transparent;}
+.rk-periodo-botao.on{background:var(--rl-ouro-metal);border-color:#fff3c4;color:var(--rl-tinta-ouro);
+  box-shadow:0 2px 0 #7a5510,inset 0 1px 0 rgba(255,255,255,.6);}
+
+/* o selo da FONTE, ao lado do período: XP da conta (ouro) × Neste aparelho (violeta) */
+.rk-periodo{flex-wrap:wrap;align-items:center;gap:4px 8px;}
+.rk-periodo .rk-total{margin-left:auto;}
+.rk-selo{font-size:clamp(.5rem,1.3vh,.62rem);padding:1px 8px;}
+
+/* ── O PÓDIO ── */
+.rk-rolagem .rk-podio{flex:none;display:flex;flex-direction:row;align-items:flex-end;justify-content:center;
+  gap:clamp(6px,1.4vw,12px);padding:clamp(18px,4vh,28px) 2px 2px;}
+.rk-linha.rk-degrau{flex:1 1 0;min-width:0;max-width:170px;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;
+  position:relative;padding:clamp(6px,1.4vh,10px) 0 0;border-radius:var(--rl-raio-md) var(--rl-raio-md) var(--rl-raio-xs) var(--rl-raio-xs);
+  text-align:center;overflow:hidden;--rk-metal:#cdb2ff;--rk-base:rgba(155,108,255,.22);
+  background:linear-gradient(180deg,rgba(64,30,128,.6),rgba(18,8,38,.9));border:1px solid var(--rl-borda-violeta);
+  box-shadow:var(--rl-sombra-2),var(--rl-luz-topo);animation:rkSobe var(--rl-dur-lenta) var(--rl-curva-mola) both;}
+.rk-linha.rk-degrau.ouro{--rk-metal:#f4c542;--rk-base:rgba(244,197,66,.34);order:2;border-color:var(--rl-borda-ouro);
+  background:linear-gradient(180deg,rgba(120,72,20,.45),rgba(40,16,70,.9) 45%,rgba(18,8,38,.95));
+  box-shadow:var(--rl-sombra-2),var(--rl-luz-topo),0 0 24px -6px rgba(244,197,66,.55);animation-delay:.16s;overflow:visible;}
+.rk-linha.rk-degrau.prata{--rk-metal:#d6dce8;--rk-base:rgba(214,222,236,.24);order:1;border-color:rgba(214,222,236,.45);animation-delay:.04s;}
+.rk-linha.rk-degrau.bronze{--rk-metal:#d08a4a;--rk-base:rgba(208,138,74,.28);order:3;border-color:rgba(208,138,74,.5);animation-delay:.1s;}
+.rk-degrau .rk-coroa{order:0;display:block;line-height:0;margin:calc(-1 * clamp(26px,5.4vh,34px)) 0 -2px;position:relative;z-index:1;
+  filter:drop-shadow(0 3px 6px rgba(0,0,0,.55));}
+.rk-degrau .rk-rosto{order:1;width:clamp(36px,8.6vh,54px);height:clamp(36px,8.6vh,54px);font-size:clamp(1.1rem,3.4vh,1.7rem);
+  background:var(--rl-roxo-real);border:2.5px solid var(--rk-metal);box-shadow:0 0 0 1px rgba(0,0,0,.55),0 4px 12px -4px #000;}
+.rk-linha.rk-degrau.ouro .rk-rosto{width:clamp(44px,10.6vh,66px);height:clamp(44px,10.6vh,66px);box-shadow:0 0 0 1px var(--rl-ouro-sombra),0 0 18px rgba(244,197,66,.45);}
+.rk-degrau .rk-quem{order:2;flex:none;width:100%;align-items:center;padding:0 6px;}
+.rk-degrau .rk-nome{max-width:100%;font-size:clamp(.68rem,1.8vh,.86rem);}
+.rk-degrau .rk-nome em{display:none;}
+.rk-degrau .rk-xp{order:3;margin:0;padding:0 6px;font-size:clamp(.7rem,1.9vh,.92rem);color:#fff;white-space:nowrap;}
+.rk-degrau .rk-xp small{color:var(--rl-violeta-claro);}
+.rk-linha.rk-degrau.ouro .rk-xp{color:var(--rl-ouro);}
+/* a BASE do degrau: medalha e posição; o 1º é o mais alto, depois o 2º */
+.rk-degrau .rk-pos{order:4;width:100%;min-width:0;flex-direction:row;gap:5px;margin-top:4px;
+  padding:clamp(3px,1vh,7px) 0;color:var(--rk-metal);font-size:clamp(.8rem,2.3vh,1.1rem);
+  background:linear-gradient(180deg,var(--rk-base),rgba(0,0,0,.25));border-top:1px solid var(--rk-metal);}
+.rk-linha.rk-degrau.ouro .rk-pos{padding:clamp(8px,2.6vh,18px) 0;border-radius:0 0 var(--rl-raio-xs) var(--rl-raio-xs);}
+.rk-linha.rk-degrau.prata .rk-pos{padding:clamp(5px,1.7vh,12px) 0;}
+.rk-medalha-svg{display:block;line-height:0;}
+.rk-medalha-svg svg{width:clamp(13px,3vh,18px);height:auto;}
+/* VOCÊ no pódio */
+.rk-linha.rk-degrau.minha{outline:2px solid var(--rl-ouro);outline-offset:1px;}
+.rk-linha.rk-degrau.minha::after{content:"VOCÊ";position:absolute;top:4px;right:4px;padding:1px 5px;border-radius:var(--rl-raio-pilula);
+  font-family:var(--rl-fonte-titulo);font-weight:800;font-size:.55rem;letter-spacing:.08em;color:var(--rl-tinta-ouro);background:var(--rl-ouro-metal);}
+@keyframes rkSobe{from{opacity:0;transform:translateY(14px);}to{opacity:1;transform:none;}}
+
+/* ── DO 4º EM DIANTE: linhas roxas com o número num disco violeta ── */
+.rk-resto .rk-linha,.rk-melhores .rk-linha{background:linear-gradient(90deg,rgba(64,30,128,.45),rgba(18,8,38,.65));border-color:rgba(176,138,255,.2);
+  box-shadow:var(--rl-luz-topo);}
+.rk-resto .rk-pos{color:var(--rl-violeta-claro);}
+.rk-resto .rk-rosto{box-shadow:0 0 0 1.5px var(--rl-borda-violeta);}
+.rk-resto .rk-xp,.rk-melhores .rk-xp{color:#fff;}
+.rk-resto .rk-xp small,.rk-melhores .rk-xp small{color:var(--rl-violeta-claro);}
+.rk-melhores .rk-linha.ouro{border-color:var(--rl-borda-ouro);background:linear-gradient(90deg,rgba(244,197,66,.18),rgba(18,8,38,.65));}
+.rk-linha.minha{outline-color:var(--rl-ouro);box-shadow:0 0 16px -4px rgba(244,197,66,.6);}
+.rk-nome em{color:var(--rl-ouro);}
+
+/* ── A LINHA FIXA DO PRÓPRIO JOGADOR: o painel dourado ── */
+.rk-eu{background:linear-gradient(90deg,rgba(244,197,66,.2),rgba(64,30,128,.6));border-color:var(--rl-borda-ouro);
+  box-shadow:0 0 18px -6px rgba(244,197,66,.55),var(--rl-luz-topo);}
+.rk-eu .rk-pos{color:var(--rl-ouro);}
+.rk-eu .rk-rosto{box-shadow:0 0 0 2px var(--rl-ouro);}
+.rk-eu .rk-xp{color:var(--rl-ouro);}
+
+/* recordes por modalidade e estados vazios */
+.rk-modalidades{background:rgba(14,6,30,.5);border-color:var(--rl-borda-ouro-fina);}
+.rk-vazio-coroa{display:block;width:max-content;margin:0 auto 6px;line-height:0;opacity:.5;filter:saturate(.7);}
+
+@media (max-height:400px){
+  .ovcard.ranking .rk-cabeca{margin-bottom:2px;}
+  .rk-cabeca-coroa{width:24px;height:auto;}
+  /* celular deitado: o pódio encolhe (avatar, nome e XP numa coluna curta; base fina) para caber acima da linha fixa */
+  .rk-rolagem .rk-podio{padding-top:14px;gap:6px;}
+  .rk-linha.rk-degrau{min-height:0;gap:0;padding-top:4px;}
+  .rk-degrau .rk-coroa{margin-top:-16px;margin-bottom:-1px;}
+  .rk-degrau .rk-coroa svg{width:20px;height:auto;}
+  .rk-degrau .rk-rosto{width:24px;height:24px;font-size:.85rem;border-width:2px;}
+  .rk-linha.rk-degrau.ouro .rk-rosto{width:28px;height:28px;}
+  .rk-degrau .rk-nivel{display:none;}
+  .rk-degrau .rk-nome,.rk-degrau .rk-xp{font-size:.64rem;line-height:1.15;}
+  .rk-degrau .rk-pos{margin-top:2px;padding:1px 0;font-size:.72rem;}
+  .rk-linha.rk-degrau.ouro .rk-pos{padding:4px 0;}
+  .rk-linha.rk-degrau.prata .rk-pos{padding:2px 0;}
+  .rk-medalha-svg svg{width:11px;}
+  .rk-vazio-coroa{display:none;}
+}
+@media (prefers-reduced-motion:reduce){
+  .rk-linha.rk-degrau{animation:none;}
+}

@@ -1,0 +1,70 @@
+/* A EXPERIÊNCIA DO XP (CelebracaoDoXp.tsx): roxo e dourado, brilho curto, barra turquesa→violeta da
+   progressão. Tudo por CSS, uma passada só; com movimento reduzido, nada se mexe. */
+.xpc{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;max-width:420px;margin:0 auto;
+  padding:6px 12px 8px;border-radius:14px;text-align:center;
+  background:radial-gradient(120% 140% at 50% 0%,rgba(244,197,66,.16),rgba(40,16,70,.92) 60%);
+  border:1px solid rgba(244,197,66,.55);box-shadow:0 0 22px -10px rgba(244,197,66,.9);overflow:hidden;}
+.xpc::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(110deg,transparent 30%,rgba(255,233,168,.28) 50%,transparent 70%);
+  transform:translateX(-120%);animation:xpc-brilho 1.4s ease-out .2s 1 forwards;}
+@keyframes xpc-brilho{to{transform:translateX(120%)}}
+.xpc-rotulo{font-family:var(--disp);font-weight:800;letter-spacing:.12em;font-size:clamp(.58rem,1.8vh,.72rem);color:#e9d9ff;}
+.xpc-ganho{font-family:var(--disp);font-weight:900;font-size:clamp(1.3rem,5.2vh,2.1rem);line-height:1.05;color:#ffe38a;
+  text-shadow:0 0 14px rgba(244,197,66,.75);font-variant-numeric:tabular-nums;}
+.xpc-frase{font-size:clamp(.66rem,2vh,.82rem);color:var(--ink);}
+.xpc-nivel{display:flex;align-items:center;gap:8px;width:100%;margin-top:2px;}
+.xpc-selo{flex:none;padding:2px 9px;border-radius:999px;border:1px solid rgba(244,197,66,.6);background:rgba(244,197,66,.12);
+  color:#ffe9a8;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.9vh,.8rem);white-space:nowrap;}
+button.xpc-selo{cursor:pointer;}
+.xpc-subiu .xpc-selo{background:linear-gradient(180deg,#ffe38a,#f4c542 60%,#c98d12);color:#2a1300;border-color:#ffe9a8;}
+.xpc-subiu .xpc-selo b{color:#2a1300;}
+.xpc-barra{position:relative;flex:1 1 auto;min-width:60px;height:9px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden;}
+.xpc-barra i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;}
+.xpc-barra-antes{background:rgba(180,150,255,.35);}
+.xpc-barra-agora{background:linear-gradient(90deg,#2fd4c4,#8b5cf6);box-shadow:0 0 10px rgba(47,212,196,.6);
+  transition:width .9s cubic-bezier(.2,.8,.2,1);}
+.xpc-num{flex:none;font-size:clamp(.58rem,1.8vh,.74rem);color:#e9d9ff;font-variant-numeric:tabular-nums;white-space:nowrap;}
+
+/* A SUBIDA DE NÍVEL: um painel, coroa, brilho e o nível novo em destaque. */
+.xpc-scrim{position:fixed;inset:0;z-index:130;display:flex;align-items:center;justify-content:center;padding:12px;
+  background:rgba(10,4,20,.72);}
+.xpc-painel{position:relative;z-index:4;display:flex;flex-direction:column;align-items:center;gap:clamp(3px,1vh,8px);
+  width:min(100%,460px);max-height:100%;overflow:auto;padding:clamp(8px,2vh,16px) 14px;border-radius:18px;text-align:center;
+  background:linear-gradient(180deg,rgba(48,20,84,.98),rgba(24,8,44,.98));border:2px solid #f4c542;
+  box-shadow:0 0 40px -8px rgba(244,197,66,.85);animation:xpc-entra .35s ease-out 1;}
+@keyframes xpc-entra{from{transform:scale(.92);opacity:0}to{transform:none;opacity:1}}
+.xpc-coroa{filter:drop-shadow(0 4px 14px rgba(255,200,60,.75));animation:xpc-coroa .6s ease-out 1;}
+@keyframes xpc-coroa{from{transform:translateY(-14px) scale(.8);opacity:0}to{transform:none;opacity:1}}
+.xpc-titulo{margin:0;font-family:var(--disp);font-weight:900;letter-spacing:.06em;font-size:clamp(1rem,4vh,1.5rem);color:var(--gold);}
+.xpc-origem{margin:0;font-size:clamp(.66rem,2vh,.82rem);color:#e9d9ff;}
+.xpc-salto{margin:0;font-family:var(--disp);font-size:clamp(.9rem,3.4vh,1.3rem);color:#e9d9ff;}
+.xpc-salto b{color:#ffe38a;font-size:1.15em;}
+.xpc-itens{width:100%;font-size:clamp(.66rem,2vh,.82rem);color:var(--ink);}
+.xpc-itens ul{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;}
+.xpc-itens li{display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:10px;background:rgba(255,255,255,.05);
+  border:1px solid rgba(244,197,66,.35);}
+.xpc-mais{margin:4px 0 0;}
+.xpc-fechar{min-height:40px;}
+.xpc-fechar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+
+/* No painel, o bloco do ganho nunca é espremido (o selo do nível saía cortado em 740×320). */
+.xpc-painel > .xpc{flex:none;}
+@media (orientation:landscape) and (max-height:340px){
+  .xpc-painel .xpc-frase{display:none;}
+  .xpc-painel .xpc-coroa svg{width:26px;height:26px;}
+}
+
+/* Já celebrado: o mesmo bloco, parado. */
+.xpc-parado::after{animation:none;}
+.xpc-parado .xpc-barra-agora{transition:none;}
+
+@media (orientation:landscape) and (min-height:341px) and (max-height:420px){
+  .xpc-coroa svg{width:34px;height:34px;}
+}
+@media (orientation:landscape) and (max-height:420px){
+  .xpc-painel{gap:2px;padding:6px 12px;}
+}
+@media (prefers-reduced-motion:reduce){
+  .xpc::after,.xpc-painel,.xpc-coroa{animation:none;}
+  .xpc-barra-agora{transition:none;}
+}

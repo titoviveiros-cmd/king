@@ -94,9 +94,9 @@ describe("cada ponto de captura no lugar certo", () => {
     const f = ler("game/useKingOnline.ts");
     // Abriu de verdade, NO PRAZO, e a tentativa ainda vale (hotfix vc1): sessão que chega tarde ou
     // depois de "Sair" é fechada antes de contar.
-    const aberta = f.indexOf("const s = await abrirComPrazo(abrir, pedido);");
+    const aberta = f.indexOf("const s = await abrirComPrazo(abrirESoltar, p, undefined, largar);");
     expect(aberta).toBeGreaterThan(-1);
-    const abrir = f.indexOf("if (minha !== tentativa.current) { s.sair(); return; }", aberta);
+    const abrir = f.indexOf("if (minha !== tentativa.current) { largar(s); return; }", aberta);
     expect(abrir, "a tentativa vencida é descartada antes de medir").toBeGreaterThan(aberta);
     for (const e of ["room_created", "room_joined"]) {
       const i = f.indexOf(`analytics.track("${e}"`);
@@ -107,7 +107,10 @@ describe("cada ponto de captura no lugar certo", () => {
   });
 
   it("o fim de partida sai do Placar com modo, posição, empate e o id online", () => {
-    expect(ler("ui/PlacarFinal.tsx")).toMatch(/anunciarFimDePartida\(\{ modo, posicao: minhaPosicao, empate: meuEmpate, partidaId: mp\?\.matchId \}\)/);
+    const f = ler("ui/PlacarFinal.tsx");
+    expect(f).toMatch(/anunciarFimDePartida\(\{ modo, posicao: minhaPosicao, empate: meuEmpate, partidaId \}\)/);
+    // O id só deduplica: o da sala no online; o local da partida salva na individual (resultado recuperado).
+    expect(f).toContain("const partidaId = mp?.matchId ?? (game instanceof PartidaIndividual ? game.idDaPartida : undefined);");
   });
 
   it("result_shared só depois de compartilhar ou copiar de fato — nunca com o texto", () => {
@@ -119,10 +122,14 @@ describe("cada ponto de captura no lugar certo", () => {
 
   it("invite_code_copied só no sucesso da cópia, e sem o código", () => {
     const f = ler("ui/Sala.tsx");
-    const escrever = f.indexOf("navigator.clipboard?.writeText(codigo).then(");
-    const track = f.indexOf('analytics.track("invite_code_copied", {})');
+    expect(f).toContain('codigo={codigo} aoCopiar={() => analytics.track("invite_code_copied", {})}');
+    // quem copia só chama `aoCopiar` depois de a cópia dar certo, e sem entregar o código
+    const c = ler("ui/CopiarCodigo.tsx");
+    const escrever = c.indexOf("await copiarTexto(codigo,");
+    const avisar = c.indexOf('if (r !== "falhou") aoCopiar?.();');
     expect(escrever).toBeGreaterThan(-1);
-    expect(track).toBeGreaterThan(escrever);
+    expect(avisar).toBeGreaterThan(escrever);
+    expect(c).not.toContain("analytics.track");
   });
 });
 

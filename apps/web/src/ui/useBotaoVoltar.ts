@@ -28,3 +28,32 @@ export function useBotaoVoltar(naMesa: boolean, sair: () => void): void {
     };
   }, [naMesa]);
 }
+
+/**
+ * VOLTAR DE UMA TELA INTEIRA (02/12/2026; hoje, a do torneio online fora da Mesa: chave, lobby, entrada).
+ * Antes, o VOLTAR do aparelho nessas telas não tinha dono e tirava a pessoa do site.
+ *
+ * Diferente do `useBotaoVoltar`, a entrada no histórico é empurrada UMA vez, ao montar a tela, e fica
+ * por baixo da entrada da Mesa quando ela abre. Assim, quando a Mesa desfaz a dela (a limpeza chama
+ * `history.back()`), o `popstate` cai na NOSSA entrada — e isso não é um VOLTAR desta tela: é
+ * ignorado. Só o `popstate` que tira a nossa entrada é um VOLTAR de verdade. `acao` devolve `true`
+ * quando a pessoa continua nesta tela (a entrada é reposta) e `false` quando ela sai dela.
+ */
+export function useVoltarDaTela(marca: string, acao: () => boolean): void {
+  const ref = useRef(acao);
+  ref.current = acao;
+
+  useEffect(() => {
+    const nossa = () => (window.history.state as { king?: string } | null)?.king === marca;
+    window.history.pushState({ king: marca }, "");
+    const onPop = () => {
+      if (nossa()) return; // uma sub-tela (a Mesa) desfez a própria entrada
+      if (ref.current()) window.history.pushState({ king: marca }, "");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if (nossa()) window.history.back();
+    };
+  }, [marca]);
+}

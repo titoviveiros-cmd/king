@@ -17,18 +17,71 @@
 //
 // ⚠ A ARTE FINAL AINDA NÃO EXISTE. Estas são as ETIQUETAS, que é o que o servidor precisa saber;
 // o desenho vive no cliente e hoje é provisório. Trocar o desenho depois não toca aqui.
-export const AVATARES = [
-  "leao",     // O Soberano — a juba é a coroa; o padrão da casa
-  "coruja",   // A Paciente — espera doze vazas para dar o bote
-  "raposa",   // A Calculista — conta cartas e sorri quando você erra
-  "macaco",   // O Bagunceiro — manda "Essa doeu" antes de todo mundo
-  "panda",    // O Tranquilo — leva -160 e ri
-  "tucano",   // O Anunciador — fala primeiro, pensa depois
-  "unicornio",// O Sonhador — joga pelo espetáculo, não pelo placar
-  "sapo",     // O Malandro — a ponte com o Verbete, em interpretação própria
+// ONZE AVATARES (decisão do dono, 01/12/2026), na ordem da vitrine. DESDE 15/12/2026 (decisão definitiva do titular,
+// KING 0.3.0) os OITO bichos regulares são LIVRES (nível 1), de todo mundo, convidado incluído: raposa, macaco, tucano
+// e unicórnio deixaram de ser recompensa dos níveis 3, 6, 9 e 12. Os três especiais continuam por nível (20, 23, 26).
+// Os níveis são os de `king_private.nivel_do_avatar` (migração 20261214200000_avatares_humanos.sql). A publicada
+// 20261202120000_avatares.sql ainda diz 3/6/9/12 para os quatro: com ela, o servidor novo os libera sozinho
+// (`avatarLivre`), sem perguntar ao banco.
+export const BICHOS = [
+  "leao",     // O Soberano — a juba é a coroa; o padrão da casa          (livre)
+  "coruja",   // A Paciente — espera doze vazas para dar o bote           (livre)
+  "panda",    // O Tranquilo — leva -160 e ri                             (livre)
+  "sapo",     // O Malandro — a ponte com o Verbete, em interpretação própria (livre)
+  "raposa",   // A Calculista — conta cartas e sorri quando você erra     (livre; era nível 3)
+  "macaco",   // O Bagunceiro — manda "Essa doeu" antes de todo mundo     (livre; era nível 6)
+  "tucano",   // O Anunciador — fala primeiro, pensa depois               (livre; era nível 9)
+  "unicornio",// O Sonhador — joga pelo espetáculo, não pelo placar       (livre; era nível 12)
+  "leao-imperial", // Leão Imperial — épico                                 (nível 20)
+  "fenix",    // Fênix Dourada — lendário                                 (nível 23)
+  "dragao",   // Dragão Real — supremo                                     (nível 26)
 ] as const;
 
+// A COLEÇÃO ROYAL (KING 0.3.0): ONZE PERSONAGENS HUMANOS estilizados — oito regulares e três especiais —,
+// DESBLOQUEÁVEIS POR NÍVEL (progressão do titular, 15/12/2026; Valete 12 e Mestre 15 pela análise da rodada C). Nenhum
+// é livre: a sala pergunta ao banco por eles exatamente como pergunta pelos especiais (`avatarLivre` é falso), pela
+// porta `king_private.avatares_da_conta`. Entram DEPOIS dos bichos: nenhum id ou posição muda. 'vovo' e
+// 'conselheira' saíram da coleção antes de qualquer publicação (não existem em d7c11b8/681bec6): para o servidor são
+// ids desconhecidos, recusados como qualquer outro. Os bots NÃO os recebem (`AVATARES_DE_BOT` = os oito bichos comuns).
+// Os níveis são os de `king_private.nivel_do_avatar` (migração 20261214200000_avatares_humanos.sql).
+export const HUMANOS = [
+  "escudeira",   // Escudeira — a destemida                       (nível 2)
+  "aprendiz",    // Aprendiz — o curioso                          (nível 3)
+  "princesa",    // Princesa — a prodígio                         (nível 5)
+  "bobo",        // Bobo da Corte — o brincalhão                  (nível 6)
+  "principe",    // Príncipe — o charmoso                         (nível 8)
+  "duquesa",     // Duquesa — a elegante                          (nível 9)
+  "valete",      // Valete de Espadas — o ousado                  (nível 12)
+  "mestre",      // Mestre do Baralho — o contador de histórias   (nível 15)
+  "rainha",      // Rainha de Copas — a estrategista   · especial (nível 18)
+  "rei",         // Rei de Ouros — o veterano          · especial (nível 21)
+  "imperador",   // Imperador Royal — o soberano       · especial máximo (nível 30; era 25 até 16/12/2026)
+] as const;
+
+/** O conjunto fechado: os bichos, depois os personagens. */
+export const AVATARES = [...BICHOS, ...HUMANOS] as const;
+
 export type Avatar = (typeof AVATARES)[number];
+
+/** O nível em que cada avatar libera. Espelho de `king_private.nivel_do_avatar` (teste de contrato). */
+export const NIVEL_DO_AVATAR: Readonly<Record<Avatar, number>> = {
+  leao: 1, coruja: 1, panda: 1, sapo: 1, raposa: 1, macaco: 1, tucano: 1, unicornio: 1, "leao-imperial": 20, fenix: 23, dragao: 26,
+  escudeira: 2, aprendiz: 3, princesa: 5, bobo: 6, principe: 8, duquesa: 9, valete: 12, mestre: 15, rainha: 18, rei: 21, imperador: 30,
+};
+/**
+ * De todo mundo, com ou sem conta: é o que vale quando o progresso não pode ser verificado (convidado, banco fora,
+ * prazo, disjuntor aberto, banco sem a migração). Os OITO bichos regulares; nenhum especial, nenhum personagem Royal.
+ */
+export const AVATARES_LIVRES: readonly Avatar[] = AVATARES.filter((a) => NIVEL_DO_AVATAR[a] === 1);
+/** Os três especiais dos bichos. Nunca vão para um bot: são conquista de quem joga. */
+export const AVATARES_ESPECIAIS: readonly Avatar[] = ["leao-imperial", "fenix", "dragao"];
+/** Os três especiais da coleção Royal (nenhum personagem vai para bot, especial ou não). */
+export const ESPECIAIS_ROYAL: readonly Avatar[] = ["rainha", "rei", "imperador"];
+/** Os que um bot pode receber: os OITO bichos comuns, como sempre (os personagens são de quem joga). */
+export const AVATARES_DE_BOT: readonly Avatar[] = BICHOS.filter((a) => !AVATARES_ESPECIAIS.includes(a));
+/** Livre = nível 1. `Object.hasOwn`: `__proto__`, `constructor` e afins nunca chegam ao protótipo. */
+export const avatarLivre = (a: string): boolean =>
+  typeof a === "string" && Object.hasOwn(NIVEL_DO_AVATAR, a) && NIVEL_DO_AVATAR[a as Avatar] === 1;
 
 // ═══════════════════════════════ TEMA DA MESA ═══════════════════════════════
 //
@@ -142,8 +195,9 @@ export function nomeDeBotLivre(ocupados: readonly string[], rnd: () => number = 
  * de verdade. Então o determinismo cede quando há colisão, e só então.
  */
 export function avatarDeBot(seat: number, ocupados: readonly string[] = []): Avatar {
-  const preferido = AVATARES[((seat % AVATARES.length) + AVATARES.length) % AVATARES.length];
+  const lista = AVATARES_DE_BOT;
+  const preferido = lista[((seat % lista.length) + lista.length) % lista.length];
   const usados = new Set(ocupados);
   if (!usados.has(preferido)) return preferido;
-  return AVATARES.find((a) => !usados.has(a)) ?? preferido;
+  return lista.find((a) => !usados.has(a)) ?? preferido;
 }

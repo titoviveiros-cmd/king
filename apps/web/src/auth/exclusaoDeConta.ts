@@ -16,6 +16,7 @@
 //      servidor? Nada é limpo: a conta continua inteira e o jogador tenta de novo.
 //
 // Nenhum token sai daqui para outro lugar que não o próprio projeto do Supabase.
+import { idDoToken } from "../game/donoDosSaves.js";
 import type { PortaDeAutenticacao } from "./clienteSupabase.js";
 import type { FonteDeCredencialNativa } from "./credencialNativa.js";
 
@@ -40,8 +41,8 @@ export interface DependenciasDaExclusao {
   /** A fonte nativa, quando há (é ela que reabre a tela da Apple). */
   fonte: () => FonteDeCredencialNativa | null;
   novoNonce: () => Promise<{ bruto: string; hash: string }>;
-  /** Limpa o aparelho depois da exclusão confirmada pelo servidor. */
-  limparAparelho: () => Promise<void>;
+  /** Limpa o aparelho depois da exclusão. `conta`: a excluída (do token enviado), ou `null` se não havia sessão. */
+  limparAparelho: (conta: string | null) => Promise<void>;
 }
 
 export const CONFIRMACAO_DA_EXCLUSAO = "EXCLUIR";
@@ -76,7 +77,7 @@ export function criarExclusaoDeConta(d: DependenciasDaExclusao) {
       return { tipo: "falhou", motivo: "rede" };
     }
     if (!token) {
-      await d.limparAparelho().catch(() => undefined);
+      await d.limparAparelho(null).catch(() => undefined);
       return { tipo: "sem-conta" };
     }
 
@@ -113,7 +114,8 @@ export function criarExclusaoDeConta(d: DependenciasDaExclusao) {
     if (corpo.estado !== "excluida" && corpo.estado !== "ja-excluida") return { tipo: "falhou", motivo: "servidor" };
 
     // O SERVIDOR CONFIRMOU: agora, e só agora, o aparelho esquece a conta.
-    await d.limparAparelho().catch(() => undefined);
+    // A conta é a do token: a sessão pode ter sumido do aparelho enquanto o servidor respondia.
+    await d.limparAparelho(idDoToken(token)).catch(() => undefined);
     const apple = REVOGACOES.has(corpo.apple as RevogacaoApple) ? (corpo.apple as RevogacaoApple) : "nao-se-aplica";
     return { tipo: "excluida", apple };
   }

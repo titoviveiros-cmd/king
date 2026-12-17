@@ -1585,9 +1585,21 @@ const TESTES = [
     // Revisado na Entrega C (S19 conferido): 20261121120000 cria a porta v2 (penalidade do Rei) — o MESMO
     // motivo 'partida_concluida', o MESMO papel (king_server), a mesma partida online com 2+ humanos em
     // `partidas`; o XP continua > 0 para quem participa (mínimo 10), então a sequência não muda de regra.
-    afirmar(insercoes.join() === "20260925120000_progresso.sql,20261025130000_credito_com_conta_excluida.sql,20261121120000_xp_penalidade_rei.sql", `INSERT no ledger nas migrações: ${insercoes.join(", ")}`);
+    // Revisado no PR #20 (S19 conferido, 24/11/2026): 20261124120000 cria a porta do TORNEIO
+    // (creditar_torneio_v1, só king_server, nasce DESLIGADA) com o motivo NOVO 'torneio_concluido' e
+    // torneio_id no lugar de partida_id. Pelo discriminador da sequência (S19), XP com motivo que não é
+    // 'partida_concluida' NÃO qualifica dia — logo, XP de torneio não mantém sequência. Coerente e seguro;
+    // se o dono quiser que conte, é mudança da sequência com teste próprio (decisão D6, pendente).
+    // A migração é exercitada em PostgreSQL real por scripts/testar-xp-torneio-sql.mjs.
+    // Revisado no FECHAMENTO DO XP (S19 conferido, 08/12/2026): 20261207120000 (regra 3) recria a porta
+    // creditar_v3 (só king_server) com os motivos 'partida_v3' e 'mesa_torneio_v3', e sequencia_de passa a
+    // contar 'partida_v3' (a tradicional online da regra 3, mesmos 2+ humanos). 20261208120000 recria a MESMA
+    // porta (só king_server) e acrescenta o motivo 'individual_v3' (1 humano + 3 bots), que sequencia_de NÃO
+    // conta — partida solo não qualifica dia, como o S19 exige. Exercitadas em PostgreSQL real por
+    // scripts/testar-xp-regra3-sql.mjs e scripts/testar-xp-fechamento-sql.mjs.
+    afirmar(insercoes.join() === "20260925120000_progresso.sql,20261025130000_credito_com_conta_excluida.sql,20261121120000_xp_penalidade_rei.sql,20261124120000_xp_torneio.sql,20261207120000_xp_regra3.sql,20261208120000_xp_fechamento.sql", `INSERT no ledger nas migrações: ${insercoes.join(", ")}`);
     afirmar(grants.length === 0, `GRANT de escrita no ledger em: ${grants.join(", ")}`);
-    afirmar(motivos.join() === "20260925120000_progresso.sql", `o conjunto de motivos do ledger mudou em: ${motivos.join(", ")}`);
+    afirmar(motivos.join() === "20260925120000_progresso.sql,20261124120000_xp_torneio.sql,20261124120000_xp_torneio.sql,20261207120000_xp_regra3.sql,20261207120000_xp_regra3.sql,20261207120000_xp_regra3.sql,20261208120000_xp_fechamento.sql,20261208120000_xp_fechamento.sql,20261208120000_xp_fechamento.sql", `o conjunto de motivos do ledger mudou em: ${motivos.join(", ")}`);
   } },
   { id: "S19", nome: "origem: XP que não é de partida online (bônus futuro, partida solo de um escritor futuro) não qualifica dia", async fn(b) {
     const [a, x, w] = await b.jogadores(3);

@@ -91,10 +91,21 @@ export function resolverIdentidade(env: AmbienteDeIdentidade): ResultadoDaIdenti
   }
   // Um `https://` é exigido porque o token viaja nele. Aceitar `http://` aqui deixaria a
   // credencial em texto claro na rede de quem estiver no mesmo Wi-Fi.
-  if (!/^https:\/\//i.test(url)) {
+  //
+  // A ÚNICA EXCEÇÃO é o próprio aparelho (`127.0.0.1` e `localhost`), para a homologação local com contas
+  // fictícias (30/11/2026): nada sai da máquina. É a mesma exceção do servidor (`config/ambiente.ts`).
+  if (!/^https:\/\//i.test(url) && !noProprioAparelho(url)) {
     return { configurado: false, motivo: "VITE_SUPABASE_URL precisa ser https://" };
   }
   return { configurado: true, url, anonKey };
+}
+
+/** `http://` só para este aparelho. Confere o HOST já interpretado, e não o começo do texto. */
+function noProprioAparelho(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+  } catch { return false; }
 }
 
 /** Leitura do ambiente real do Vite. */

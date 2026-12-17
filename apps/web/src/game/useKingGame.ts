@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Card, Trump } from "@king/engine";
-import { KingGame } from "./kingGame.js";
-import { NOMES_DA_MESA_LOCAL } from "./adversarios.js";
+import type { KingGame } from "./kingGame.js";
+import { PartidaIndividual } from "./partidaIndividual.js";
 import { useApresentacao } from "./useApresentacao.js";
 import { useSonsDeTransicao } from "./useSonsDeTransicao.js";
 import { TEMPOS } from "./timings.js";
@@ -51,7 +51,19 @@ function maoDaUrl(): number | null {
  * O modo multiplayer é um hook irmão (`useKingOnline`) com a MESMA forma de retorno; a Mesa não
  * sabe qual dos dois a está alimentando.
  */
-export function useKingGame() {
+export function useKingGame(opcoes: {
+  passoDoBot?: number;
+  /** Uma partida individual NOVA acabou de nascer ("Jogar agora" ou "Jogar novamente"): quem a salva a liga aqui. */
+  aoComecar?: (p: PartidaIndividual) => void;
+  /** Com a tela apagada ou o app em segundo plano, os bots esperam (só a partida individual pede). */
+  pararOculto?: boolean;
+} = {}) {
+  const passoDoBot = opcoes.passoDoBot ?? TEMPOS.botPasso;
+  const ops = useRef(opcoes);
+  ops.current = opcoes;
+  /** PAUSADA: uma pergunta está por cima da Mesa, e nenhum bot anda. Separada do `suspender`, que é do anúncio da mão 10. */
+  const pausada = useRef(false);
+  const pausar = useCallback((v: boolean) => { pausada.current = v; }, []);
   const ref = useRef<KingGame | null>(null);
   const [screen, setScreen] = useState<"home" | "mesa">("home");
   const ap = useApresentacao();
@@ -68,6 +80,7 @@ export function useKingGame() {
 
   const start = useCallback((avatar?: string, preparada?: () => KingGame) => {
     if (avatar) avatarDoHumano.current = avatar;
+    pausada.current = false;
     if (preparada) {
       // UMA PARTIDA JÁ MONTADA POR OUTRO MODO (o mini-torneio): mesa, semente e adversários vêm de
       // quem a montou, e a URL não manda em nada aqui. Sem anúncio de início: a medição conhece
@@ -85,15 +98,15 @@ export function useKingGame() {
     audio.unlock(); // 1º gesto real do usuário: iOS só libera áudio aqui
     const seed = seedDaUrl();
     const mao = maoDaUrl();
-    ref.current = new KingGame(
-      NOMES_DA_MESA_LOCAL,
-      seed ?? Math.floor(Math.random() * 1e9),
-      0,
-      mao ?? 1,
-      avatarDoHumano.current,
+    const nova = new PartidaIndividual({
+      semente: seed ?? Math.floor(Math.random() * 1e9),
+      maoInicial: mao ?? 1,
+      avatar: avatarDoHumano.current,
       // RECORDES: partida de depuração (semente ou mão fixada pela URL) não entra no Top 3 Solo.
-      { recordes: seed === null && mao === null },
-    );
+      recordes: seed === null && mao === null,
+    });
+    ref.current = nova;
+    ops.current.aoComecar?.(nova);
     limpar();
     setScreen("mesa");
     bump();
@@ -107,6 +120,7 @@ export function useKingGame() {
    */
   const goHome = useCallback(() => {
     avatarDoHumano.current = undefined;
+    pausada.current = false;
     setScreen("home");
   }, []);
 
@@ -115,6 +129,7 @@ export function useKingGame() {
     const id = setInterval(() => {
       const g = ref.current;
       if (!g) return;
+      if (pausada.current || (ops.current.pararOculto && document.visibilityState === "hidden")) return;
       // Pausa de apresentação: a leitura da vaza que fechou, ou o anúncio da última mão
       // por cima da Mesa. Nos dois casos os bots esperam — a mão não anda atrás de uma tela.
       if (emPausa()) { bump(); return; }
@@ -127,9 +142,9 @@ export function useKingGame() {
         return;
       }
       // handEnd / matchEnd / vez do humano → aguarda clique
-    }, TEMPOS.botPasso);
+    }, passoDoBot);
     return () => clearInterval(id);
-  }, [screen, afterPlay, bump, emPausa]);
+  }, [screen, afterPlay, bump, emPausa, passoDoBot]);
 
   useSonsDeTransicao(ref.current, screen === "mesa");
 
@@ -162,6 +177,6 @@ export function useKingGame() {
     shake: ap.shake,
     castigo: ap.castigo,
     start, goHome, playCard, chooseTrump, advanceHand,
-    suspender,
+    suspender, pausar,
   };
 }

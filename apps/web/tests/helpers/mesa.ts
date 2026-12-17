@@ -47,9 +47,12 @@ export const SEL = {
  */
 export async function iniciarPartidaLocal(page: Page, avatar = "Sapo"): Promise<void> {
   await page.locator(SEL.startBtn).click();
+  // Uma partida anterior do MESMO navegador ficou salva (29/11/2026): começar outra pede confirmação.
+  const trocar = page.getByRole("button", { name: "Começar nova partida" });
+  if (await trocar.count()) await trocar.click();
   const seletor = page.locator(".hm-avdialogo");
   if (await seletor.count()) {
-    await page.locator(`.hm-avdialogo .hm-av[aria-label="${avatar}"]`).click();
+    await page.locator(`.hm-avdialogo .sa-av[aria-label="${avatar}"]`).click();
     await expect(seletor).toHaveCount(0, { timeout: 10_000 });
   }
 }

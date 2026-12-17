@@ -40,18 +40,32 @@
 // do que está em aberto; (3) o banco tira só o que tem mais de 720 h e não está no retrato. Dúvida
 // sobre o outbox (ausente, ilegível, arquivo que não valida, marcador trocado) = nada sai. Quem liga
 // isto é o boot de produção (`index.ts`); a sonda, nunca.
+import { join } from "node:path";
+import { creditoValido, OutboxDeTorneios, type CreditoDoTorneio } from "./creditoDoTorneio.js";
 import { classificarFalha, resumoSeguro } from "./falhas.js";
 import type { InventarioDoOutbox, OutboxDeProgresso } from "./outbox.js";
 import type { RepositorioDeProgresso } from "./repositorio.js";
 import { resultadoParaCredito, type PartidaEncerrada } from "./resultado.js";
 import { jogadoresEmSalasVivas } from "./salasVivas.js";
 import { mascarar, UUID, type ResultadoDaPartida } from "./tipos.js";
+import { OutboxV3 } from "./outboxV3.js";
+import { lancamentoDaPartidaV3, lancamentoIndividualV3, regraXp3Ativa, validarLancamentoV3, type LancamentoV3 } from "./regra3.js";
 
 export type EstadoDoProgresso = "disabled" | "probing" | "closed" | "open_auth" | "open_circuit";
 
 /** O que a sala conhece do progresso: um verbo, síncrono, que nunca lança. */
 export interface RegistradorDeProgresso {
   partidaEncerrada(p: PartidaEncerrada): void;
+  /**
+   * O fim oficial de um torneio, com a política de XP por modalidade LIGADA. Síncrono, nunca lança.
+   * `false` = o crédito NÃO ficou guardado em disco: quem chama não pode apagar o torneio.
+   */
+  torneioEncerrado?(c: CreditoDoTorneio): boolean | void;
+  /**
+   * REGRA 3 (`KING_XP_REGRA=3`): uma MESA de torneio concluída, com o lançamento já montado pelo servidor
+   * (`torneio/xpDaMesa.ts`). Síncrono, nunca lança. `false` = não ficou guardado em disco.
+   */
+  mesaDeTorneioConcluida?(l: LancamentoV3): boolean | void;
   readonly estado: EstadoDoProgresso;
 }
 
@@ -102,6 +116,9 @@ const agendarDeVerdade = (fn: () => void, ms: number) => { setTimeout(fn, ms).un
 
 export class ServicoDeProgresso implements RegistradorDeProgresso {
   readonly #outbox: OutboxDeProgresso;
+  readonly #outboxDeTorneios: OutboxDeTorneios;
+  /** REGRA 3: pendências da regra 3 (tradicional e mesas), em `<outbox>/v3`. */
+  readonly #outboxV3: OutboxV3;
   readonly #repositorio: RepositorioDeProgresso;
   readonly #esperas: number[];
   readonly #log: (m: string) => void;
@@ -121,6 +138,8 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
 
   constructor(outbox: OutboxDeProgresso, repositorio: RepositorioDeProgresso, opcoes: OpcoesDoServico = {}) {
     this.#outbox = outbox;
+    this.#outboxDeTorneios = new OutboxDeTorneios(join(outbox.diretorio, "torneios"));
+    this.#outboxV3 = new OutboxV3(join(outbox.diretorio, "v3"));
     this.#repositorio = repositorio;
     this.#esperas = opcoes.esperas ?? [2_000, 10_000, 30_000];
     this.#log = opcoes.log ?? ((m) => console.log(m));
@@ -148,7 +167,73 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
     return { estado: this.estado, balanco };
   }
 
+  /**
+   * O CRÉDITO DE UM TORNEIO — trilho próprio, para não tocar no da partida (v2). Grava no outbox de
+   * torneios e, em `closed`, entrega. Idempotente no banco por (torneio, conta): reenviar é seguro.
+   */
+  torneioEncerrado(c: CreditoDoTorneio): boolean {
+    if (!creditoValido(c)) {
+      this.#log("[progresso] crédito de torneio inválido descartado");
+      return false;
+    }
+    let guardado = true;
+    try {
+      this.#outboxDeTorneios.gravar(c);
+    } catch (e) {
+      guardado = false;
+      this.#log(`[progresso] outbox de torneios indisponível para ${mascarar(c.torneioId)}: ${resumoSeguro(e)}`);
+    }
+    if (this.#estado === "closed") this.#acompanhar(this.#entregarTorneio(c));
+    return guardado;
+  }
+
+  async #entregarTorneio(c: CreditoDoTorneio, esperas = this.#esperas): Promise<boolean> {
+    // REGRA 3 (F1, 08/12/2026): o torneio é creditado mesa a mesa, e o EXECUTE de `creditar_torneio_v1` foi
+    // revogado. Uma pendência antiga da política proporcional fica no disco — nunca chama a porta revogada.
+    if (regraXp3Ativa()) return false;
+    const creditar = this.#repositorio.creditarTorneio?.bind(this.#repositorio);
+    if (!creditar) return false; // sem a porta (sem migration): fica pendente no disco
+    const emVoo = Symbol(c.torneioId);
+    this.#creditosEmVoo.set(emVoo, c.contas.map((k) => k.playerId));
+    try {
+      for (let tentativa = 0; tentativa <= esperas.length; tentativa++) {
+        if (this.#estado !== "closed") return false;
+        try {
+          await creditar(c);
+        } catch (e) {
+          const classe = classificarFalha(e);
+          if (classe === "autenticacao") { this.#abrirAutenticacao(e); return false; }
+          if (classe === "disjuntor") { this.#abrirCircuito(e); return false; }
+          this.#log(`[progresso] crédito do torneio ${mascarar(c.torneioId)} falhou (tentativa ${tentativa + 1}): ${resumoSeguro(e)}`);
+          if (tentativa < esperas.length) await this.#esperar(esperas[tentativa]);
+          continue;
+        }
+        try { this.#outboxDeTorneios.remover(c.torneioId); } catch (e) {
+          this.#log(`[progresso] torneio ${mascarar(c.torneioId)} creditado, pendência não removida: ${resumoSeguro(e)}`);
+        }
+        return true;
+      }
+      return false;
+    } finally {
+      this.#creditosEmVoo.delete(emVoo);
+    }
+  }
+
   partidaEncerrada(p: PartidaEncerrada): void {
+    // SALA SOLO: só existe com a regra 3 (a criação é recusada sem ela) e só credita como `individual_v3`.
+    // Nunca cai na regra 2 nem na tradicional online: sem a flag, não há lançamento nenhum.
+    if (p.solo === true) {
+      if (!regraXp3Ativa()) return;
+      const l = lancamentoIndividualV3(p);
+      if (l) this.#registrarV3(l);
+      return;
+    }
+    // REGRA 3 só com `KING_XP_REGRA=3`. Sem ela, o caminho abaixo é o de sempre, intocado.
+    if (regraXp3Ativa()) {
+      const l = lancamentoDaPartidaV3(p);
+      if (l) this.#registrarV3(l);
+      return;
+    }
     const r = resultadoParaCredito(p);
     if (!r) return; // identidade sorteada ou mesa sem humanos suficientes: não há de quem gravar
     try {
@@ -161,6 +246,80 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
     // para `closed` (sonda do disjuntor) ou o próximo boot.
     if (this.#estado !== "closed") return;
     this.#acompanhar(this.#entregar(r));
+  }
+
+  /** REGRA 3: uma mesa de torneio concluída. Validada, gravada no outbox e, em `closed`, entregue. */
+  mesaDeTorneioConcluida(l: LancamentoV3): boolean {
+    try {
+      validarLancamentoV3(l);
+    } catch (e) {
+      this.#log(`[progresso] lançamento de mesa inválido descartado: ${(e as Error).message}`);
+      return false;
+    }
+    if (l.motivo !== "mesa_torneio_v3") return false;
+    return this.#registrarV3(l);
+  }
+
+  /** Outbox ANTES do banco, como na partida. Devolve se ficou guardado em disco. */
+  #registrarV3(l: LancamentoV3): boolean {
+    let guardado = true;
+    try {
+      this.#outboxV3.gravar(l);
+    } catch (e) {
+      guardado = false;
+      this.#log(`[progresso] outbox v3 indisponível para ${mascarar(l.partidaId)}: ${resumoSeguro(e)}`);
+    }
+    if (this.#estado === "closed") this.#acompanhar(this.#entregarV3(l));
+    return guardado;
+  }
+
+  async #entregarV3(l: LancamentoV3, esperas = this.#esperas): Promise<boolean> {
+    const creditar = this.#repositorio.creditarV3?.bind(this.#repositorio);
+    if (!creditar) return false; // sem a porta: fica pendente no disco
+    const emVoo = Symbol(l.partidaId);
+    this.#creditosEmVoo.set(emVoo, l.humanos.map((h) => h.playerId));
+    try {
+      for (let tentativa = 0; tentativa <= esperas.length; tentativa++) {
+        if (this.#estado !== "closed") return false;
+        try {
+          await creditar(l);
+        } catch (e) {
+          // Banco sem a regra 3 (migration não aplicada): fica no outbox, sem martelar. Nunca vira "credita
+          // pela regra 2" — trocar de regra por causa de uma falha não é decisão do servidor.
+          const codigo = (e as { code?: unknown })?.code;
+          if (codigo === "42883") {
+            this.#log(`[progresso] banco sem a regra de XP 3: ${mascarar(l.partidaId)} fica pendente no outbox`);
+            return false;
+          }
+          // ECONOMIA DO BANCO (F1, 08/12/2026): KXE01 = calculado com a economia anterior; KXE02 = sem economia
+          // vigente. Também não se conserta repetindo agora: fica no outbox, sem martelar (como o 42883).
+          if (codigo === "KXE01" || codigo === "KXE02") {
+            this.#log(`[progresso] economia de XP do banco (${codigo}): ${mascarar(l.partidaId)} fica pendente no outbox`);
+            return false;
+          }
+          // 22023 = o banco RECUSOU o lançamento (composição divergente, 2ª mesa na fase, modalidade trocada no
+          // torneio…). Repetir dá a mesma recusa: NÃO repete. Fica no disco para auditoria (nunca é apagado aqui).
+          if (codigo === "22023") {
+            this.#log(`[progresso] lançamento v3 ${mascarar(l.partidaId)} recusado pelo banco (22023): sem nova tentativa`);
+            return false;
+          }
+          const classe = classificarFalha(e);
+          if (classe === "autenticacao") { this.#abrirAutenticacao(e); return false; }
+          if (classe === "disjuntor") { this.#abrirCircuito(e); return false; }
+          this.#log(`[progresso] crédito v3 ${mascarar(l.partidaId)} falhou (tentativa ${tentativa + 1}): ${resumoSeguro(e)}`);
+          if (tentativa < esperas.length) await this.#esperar(esperas[tentativa]);
+          continue;
+        }
+        // COMMIT confirmado. Se a remoção falhar, o reenvio repete — e o banco devolve o mesmo.
+        try { this.#outboxV3.remover(l.partidaId); } catch (e) {
+          this.#log(`[progresso] ${mascarar(l.partidaId)} creditado, pendência v3 não removida: ${resumoSeguro(e)}`);
+        }
+        return true;
+      }
+      return false;
+    } finally {
+      this.#creditosEmVoo.delete(emVoo);
+    }
   }
 
   /**
@@ -176,7 +335,43 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
       if (this.#estado !== "closed") break;
       if (await this.#entregar(r, umaTentativa ? [] : this.#esperas)) entregues += 1;
     }
-    return { entregues, pendentes: validas.length - entregues, corrompidas };
+    const pendentesDePartida = validas.length - entregues;
+    // Torneios pendentes (trilho próprio). Mesmo critério: só em `closed`, para no disjuntor.
+    let torneiosPendentes = 0;
+    let torneiosCorrompidos: string[] = [];
+    try {
+      const t = this.#outboxDeTorneios.pendentes();
+      torneiosCorrompidos = t.corrompidas;
+      for (const nome of t.corrompidas) this.#log(`[progresso] crédito de torneio ilegível mantido para análise: ${nome}`);
+      for (const c of t.validos) {
+        if (this.#estado !== "closed") { torneiosPendentes += 1; continue; }
+        if (await this.#entregarTorneio(c, umaTentativa ? [] : this.#esperas)) entregues += 1;
+        else torneiosPendentes += 1;
+      }
+    } catch (e) {
+      this.#log(`[progresso] outbox de torneios não pôde ser lido: ${resumoSeguro(e)}`);
+    }
+    // REGRA 3 (pasta própria). Lida mesmo com a flag desligada: o que já foi gravado sob a regra 3 é
+    // entregue pela regra 3 — desligar a flag não perde nem troca de regra um lançamento pendente.
+    let v3Pendentes = 0;
+    let v3Corrompidas: string[] = [];
+    try {
+      const v = this.#outboxV3.pendentes();
+      v3Corrompidas = v.corrompidas;
+      for (const nome of v.corrompidas) this.#log(`[progresso] lançamento v3 ilegível mantido para análise: ${nome}`);
+      for (const l of v.validos) {
+        if (this.#estado !== "closed") { v3Pendentes += 1; continue; }
+        if (await this.#entregarV3(l, umaTentativa ? [] : this.#esperas)) entregues += 1;
+        else v3Pendentes += 1;
+      }
+    } catch (e) {
+      this.#log(`[progresso] outbox v3 não pôde ser lido: ${resumoSeguro(e)}`);
+    }
+    return {
+      entregues,
+      pendentes: pendentesDePartida + torneiosPendentes + v3Pendentes,
+      corrompidas: [...corrompidas, ...torneiosCorrompidos, ...v3Corrompidas],
+    };
   }
 
   /** Liga o expurgo das lápides: uma rodada agora e uma a cada hora. Chamar de novo não duplica. */
@@ -334,13 +529,36 @@ export class ServicoDeProgresso implements RegistradorDeProgresso {
     if (inventario.duvidosos.length) {
       return this.#adiarExpurgo(`${inventario.duvidosos.length} pendência(s) ilegível(is) no outbox`);
     }
+    // A fila de TORNEIOS é outro diretório e também protege: sem isto, um crédito parado além do prazo
+    // perderia a lápide da conta excluída e o banco passaria a recusar (23503) o torneio inteiro.
+    let torneios: ReturnType<OutboxDeTorneios["pendentes"]>;
+    try {
+      torneios = this.#outboxDeTorneios.pendentes();
+    } catch (e) {
+      return this.#adiarExpurgo(`a fila de torneios não pôde ser lida (${resumoSeguro(e)})`);
+    }
+    if (torneios.corrompidas.length) {
+      return this.#adiarExpurgo(`${torneios.corrompidas.length} pendência(s) de torneio ilegível(is)`);
+    }
+    // REGRA 3: a fila v3 também protege (mesmo motivo da de torneios).
+    let v3: ReturnType<OutboxV3["pendentes"]>;
+    try {
+      v3 = this.#outboxV3.pendentes();
+    } catch (e) {
+      return this.#adiarExpurgo(`a fila v3 não pôde ser lida (${resumoSeguro(e)})`);
+    }
+    if (v3.corrompidas.length) {
+      return this.#adiarExpurgo(`${v3.corrompidas.length} pendência(s) v3 ilegível(is)`);
+    }
     try {
       naSala = [...this.#salasVivas()];
     } catch (e) {
       return this.#adiarExpurgo(`as salas vivas não puderam ser lidas (${resumoSeguro(e)})`);
     }
     const ids = new Set<string>();
-    for (const id of [...inventario.jogadores, ...[...this.#creditosEmVoo.values()].flat(), ...naSala]) {
+    const nosTorneios = torneios.validos.flatMap((c) => c.contas.map((k) => k.playerId));
+    const naV3 = v3.validos.flatMap((l) => l.humanos.map((h) => h.playerId));
+    for (const id of [...inventario.jogadores, ...nosTorneios, ...naV3, ...[...this.#creditosEmVoo.values()].flat(), ...naSala]) {
       const normal = String(id).toLowerCase();
       if (UUID.test(normal)) ids.add(normal); // bot e id sorteado não têm lápide
     }

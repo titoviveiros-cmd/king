@@ -210,7 +210,7 @@ export function Tutorial({
               <i>{PEDIDO[passo.acao as Exclude<Passo["acao"], "toque">]}</i>
             </span>
           ) : (
-            <button className="btn gold tut-ok" autoFocus onClick={avancar}>
+            <button data-enter="" className="btn gold tut-ok" autoFocus onClick={avancar}>
               {ultimo ? "Jogar!" : "Avançar"}
             </button>
           )}

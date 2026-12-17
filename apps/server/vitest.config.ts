@@ -19,5 +19,7 @@ export default defineConfig({
     // arquivos em paralelo faz dois servidores disputarem a mesma porta (EADDRINUSE) e derruba
     // a suíte de forma intermitente. Sequencial é o correto aqui, e o custo é baixo.
     fileParallelism: false,
+    // A suíte anterior ao intervalo entre fases roda SEM ele (ver `definirBaseDosLimitesParaTestes`).
+    setupFiles: ["src/testes/semIntervalo.ts"],
   },
 });

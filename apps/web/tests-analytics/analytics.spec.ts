@@ -305,8 +305,9 @@ test("online, 2 humanos + 2 bots: sala, convite, partida — e o reload NÃO con
   // RELOAD NO MEIO DA PARTIDA: a Home oferece voltar, a Mesa remonta, o servidor manda o estado
   // de novo — e a partida continua sendo UMA.
   await b.reload();
-  await b.getByRole("button", { name: "Jogar com amigos" }).click();
-  await b.getByRole("button", { name: /voltar para a minha sala/i }).click();
+  // Desde 01/12/2026 (5903fcb) a volta fica direto na Home, embaixo de "Jogar com amigos" — sem abrir
+  // o painel — e se chama "↩ Voltar à sala" (o "Voltar para a minha sala" do painel deixou de existir).
+  await b.getByRole("button", { name: "Voltar à sala" }).click({ timeout: 15_000 });
   await expect(b.locator(".mesa")).toBeVisible({ timeout: 30_000 });
   await b.waitForTimeout(2500);
   expect(contar(redeB, "match_started"), "a mesma partida não conta duas vezes").toBe(1);
@@ -450,7 +451,7 @@ async function guardadoPeloAnalytics(page: Page): Promise<Array<[string, unknown
 const entrarComAvatar = async (page: Page, apelido: string) => {
   await page.locator(".hm-online input").first().fill(apelido);
   await page.getByRole("button", { name: "Entrar na sala" }).click();
-  await page.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
+  await page.locator('.hm-avdialogo .sa-av[aria-label="Panda"]').click();
 };
 
 test("convite por link: o convidado abre o link, NADA entra sozinho, e o código não vai para o PostHog", async ({ browser }) => {
@@ -576,7 +577,9 @@ test("convite por link: link malformado, sala que enche no caminho e sala encerr
   await expect(a.getByRole("button", { name: "Jogar com amigos" })).toBeVisible({ timeout: 15_000 });
   await a.waitForTimeout(1000);
   await b.getByRole("button", { name: "Entrar na sala" }).click();
-  await b.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
+  // O Panda escolhido na tentativa da sala cheia continua valendo (Home.tsx, comAvatarDosAmigos): o
+  // seletor NÃO reabre — a nova tentativa sai direto com ele.
+  await expect(b.locator(".hm-avdialogo"), "o avatar já escolhido não é pedido de novo").toHaveCount(0);
   await expect(b.locator(".hm-aviso-convite")).toHaveText("Sala não encontrada. Confira o código.", { timeout: 20_000 });
   await expect(b.locator(".hm-online input").first()).toHaveValue("Raiza");
   await ctxA.close();
@@ -616,14 +619,14 @@ test("regra dos 2 humanos: 1 humano + 3 bots não se monta, 2 + 2 começa, a 5ª
   await expect(b.locator(".hm-online input").last()).toHaveValue(codigo);
   await b.locator(".hm-online input").first().fill("Raiza");
   await b.getByRole("button", { name: "Entrar na sala" }).click();
-  await b.locator('.hm-avdialogo .hm-av[aria-label="Panda"]').click();
+  await b.locator('.hm-avdialogo .sa-av[aria-label="Panda"]').click();
   await expect(b.locator(".sl-lugares")).toBeVisible({ timeout: 20_000 });
   await expect(a.locator(".sl-lugar:not(.vago)"), "4 assentos ocupados: 2 humanos + 2 bots").toHaveCount(4, { timeout: 20_000 });
   await expect(a.locator(".sl-regra")).toHaveCount(0, { timeout: 15_000 });
   // bicho já usado por um bot deixa a pessoa pendente: escolhe outro, como faria no aparelho
   await b.waitForTimeout(500);
   if (await b.locator(".sl-pendente").count()) {
-    await b.locator(".sl-avop:not([disabled])").first().click();
+    await b.locator(".sa-av:not([disabled])").first().click();
     await expect(b.locator(".sl-pendente")).toHaveCount(0, { timeout: 10_000 });
   }
 
@@ -633,7 +636,7 @@ test("regra dos 2 humanos: 1 humano + 3 bots não se monta, 2 + 2 começa, a 5ª
   await c.locator(".hm-online input").first().fill("Bia");
   await c.locator(".hm-online input").last().fill(codigo);
   await c.getByRole("button", { name: "Entrar na sala" }).click();
-  await c.locator('.hm-avdialogo .hm-av[aria-label="Coruja"]').click();
+  await c.locator('.hm-avdialogo .sa-av[aria-label="Coruja"]').click();
   await expect(c.locator(".hm-aviso-convite")).toHaveText("Essa sala já tem quatro jogadores.", { timeout: 20_000 });
   await expect(c.locator(".hm-online input").first()).toHaveValue("Bia");
   await expect(c.getByRole("button", { name: "Entrar na sala" })).toBeEnabled();

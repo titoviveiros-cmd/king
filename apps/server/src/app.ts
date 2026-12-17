@@ -5,9 +5,11 @@
 // que roda em produção é o que os testes exercitam, sem duplicar configuração.
 import { defineRoom, defineServer } from "colyseus";
 import { KingRoom } from "./rooms/KingRoom.js";
+import { TorneioRoom } from "./rooms/TorneioRoom.js";
+import { SALA_KING, SALA_TORNEIO } from "./rooms/nomesDasSalas.js";
 
 /** Nome da sala no matchmaking. */
-export const SALA_KING = "king";
+export { SALA_KING, SALA_TORNEIO };
 
 /** Porta local de desenvolvimento (padrão do Colyseus). */
 export const PORTA_PADRAO = 2567;
@@ -15,5 +17,7 @@ export const PORTA_PADRAO = 2567;
 export const servidor = defineServer({
   rooms: {
     [SALA_KING]: defineRoom(KingRoom),
+    // O mini-torneio online: lobby, chave e coordenação. As mesas dele são KingRooms.
+    [SALA_TORNEIO]: defineRoom(TorneioRoom),
   },
 });

@@ -707,45 +707,12 @@ export function limparDadosSensiveis(texto: string): string {
 
 // ───────────────────────── exportar: copiar, compartilhar, ou o texto na tela ─────────────────────────
 
-export type ResultadoDaCopia = "copiado" | "copiado-alternativo" | "falhou";
+export { copiarTexto, type ResultadoDaCopia } from "../net/copiar.js";
 export type ResultadoDoCompartilhar = "compartilhado" | "cancelado" | "indisponivel" | "falhou";
 
 interface NavegadorParaExportar {
   clipboard?: { writeText(t: string): Promise<void> };
   share?: (d: { title?: string; text?: string }) => Promise<void>;
-}
-interface DocumentoParaExportar {
-  body: { appendChild(n: unknown): unknown; removeChild(n: unknown): unknown } | null;
-  createElement(tag: "textarea"): { value: string; setAttribute(k: string, v: string): void; style: Record<string, string>; select(): void };
-  execCommand?(cmd: string): boolean;
-}
-
-/** Copiar: a API moderna (com prazo — há WebView que nunca responde), depois o caminho antigo. */
-export async function copiarTexto(texto: string, nav: NavegadorParaExportar | undefined, doc: DocumentoParaExportar | undefined, prazoMs = 1500): Promise<ResultadoDaCopia> {
-  try {
-    if (nav?.clipboard?.writeText) {
-      const ok = await Promise.race([
-        nav.clipboard.writeText(texto).then(() => true),
-        new Promise<boolean>((r) => setTimeout(() => r(false), prazoMs)),
-      ]);
-      if (ok) return "copiado";
-    }
-  } catch { /* WebView sem permissão: tenta o caminho antigo */ }
-  try {
-    if (!doc?.body || typeof doc.execCommand !== "function") return "falhou";
-    const ta = doc.createElement("textarea");
-    ta.value = texto;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    doc.body.appendChild(ta);
-    ta.select();
-    const ok = doc.execCommand("copy");
-    doc.body.removeChild(ta);
-    return ok ? "copiado-alternativo" : "falhou";
-  } catch {
-    return "falhou";
-  }
 }
 
 export const podeCompartilhar = (nav: NavegadorParaExportar | undefined): boolean => typeof nav?.share === "function";

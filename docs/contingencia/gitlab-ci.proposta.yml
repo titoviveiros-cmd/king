@@ -1,0 +1,85 @@
+# PROPOSTA — o mesmo pipeline do KING em GitLab CI/CD com RUNNER PRÓPRIO (NÃO ATIVO).
+# Nenhuma conta foi criada, nenhum serviço contratado, nenhum código transferido. A plataforma final é
+# decisão da Contingência Tecnológica. Para usar: copiar para a raiz como .gitlab-ci.yml.
+#
+# Equivalências com a proposta GitHub (docs/contingencia/ci.github.proposta.yml):
+#   • sem duplicidade branch × merge request: `workflow:rules` abaixo (padrão documentado do GitLab);
+#   • obsoleto cancelado: `interruptible: true` + "Auto-cancel redundant pipelines" no projeto;
+#   • rascunho (Draft:) = só o rápido; e2e/pesados na branch padrão, MR pronta ou variável manual;
+#   • runner próprio: jobs com `tags: [king-proprio]` (máquina do dono ou VPS de CI SEPARADA da de
+#     produção — nunca o servidor do jogo); Postgres descartável é o embedded-postgres do próprio teste.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+default:
+  image: mcr.microsoft.com/playwright:v1.62.1-noble   # Node + Chromium prontos: sem instalar navegador a cada job
+  tags: [king-proprio]
+  interruptible: true
+  cache:
+    key: { files: [package-lock.json] }
+    paths: [.npm/]
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+
+stages: [rapido, pesados, e2e]
+
+.pronta_ou_main: &pronta_ou_main
+  - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  - if: $CI_MERGE_REQUEST_DRAFT == "false"
+  - if: $KING_E2E == "1"
+
+rapido:
+  stage: rapido
+  timeout: 30m
+  variables: { KING_SEM_PESADOS: "1" }
+  script:
+    - npm test
+    - npm run build
+    - npm run smoke:server
+    - node scripts/montar-rollout-xp-torneio.mjs --conferir
+    - node scripts/testar-xp-torneio-sql.mjs
+
+pesados:
+  stage: pesados
+  timeout: 40m
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $KING_PESADOS == "1"
+  script:
+    - npm run build --workspace packages/engine
+    - cd apps/server && npx vitest run --dir src src/rooms/torneioCarga.test.ts src/rooms/torneioRecuperacao.test.ts
+    - KING_BENCH=1 KING_BENCH_SAIDA=bench.json npx vitest run src/rooms/torneioBenchmark.test.ts
+  artifacts: { paths: [apps/server/bench.json], expire_in: 30 days }
+
+e2e:
+  stage: e2e
+  timeout: 35m
+  rules: *pronta_ou_main
+  parallel:
+    matrix:
+      - SELECAO: ["--grep-invert @aparelho-real --shard=1/6", "--grep-invert @aparelho-real --shard=2/6",
+                  "--grep-invert @aparelho-real --shard=3/6", "--grep-invert @aparelho-real --shard=4/6",
+                  "--grep-invert @aparelho-real --shard=5/6", "--grep-invert @aparelho-real --shard=6/6",
+                  "--grep @aparelho-real --shard=1/3", "--grep @aparelho-real --shard=2/3", "--grep @aparelho-real --shard=3/3"]
+  script:
+    - npm run build:server
+    - cd apps/web && npm run build:e2e && npx playwright test $SELECAO
+  artifacts:
+    when: on_failure
+    paths: [apps/web/playwright-report/, apps/web/test-results/]
+    expire_in: 7 days
+
+e2e-extras:
+  stage: e2e
+  timeout: 35m
+  rules: *pronta_ou_main
+  parallel:
+    matrix:
+      - SUITE: ["test:e2e:progresso", "test:e2e:analytics", "test:e2e:nativo", "test:e2e:torneio"]
+  script:
+    - npm run build:server
+    - cd apps/web && npm run $SUITE

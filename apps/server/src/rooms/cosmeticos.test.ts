@@ -565,6 +565,7 @@ describe("a TOALHA na sala: a mesa é do anfitrião, e só o que ELE liberou", (
     const todos = await mesaDeQuatro([REAL, NADA, MOLDURA, OUTRO]);
     await ate(() => tema(todos[1]) === "esmeralda", 8000, "toalha inicial");
     await comecar(todos);
+    todos[0].sdk.send("CLIENT_ABANDON", {});
     await todos[0].sdk.leave(true);
     await ate(() => assentos(todos[1])[1].host === true, 8000, "novo anfitrião");
     await ate(() => perguntasDaMesa.includes(NADA), 8000, "a mesa do novo anfitrião ser lida");

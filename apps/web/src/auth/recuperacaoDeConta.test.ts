@@ -94,7 +94,6 @@ function montar(provedor: "google" | "apple", o: Opcoes = {}) {
   };
 
   const desfeitas: string[] = [];
-  let esquecidos = 0;
   const rec = criarRecuperacao({
     principal: async () => principal,
     isolada: async () => { isoladas++; return isolada(); },
@@ -105,13 +104,11 @@ function montar(provedor: "google" | "apple", o: Opcoes = {}) {
       return o.progresso === undefined ? { nivel: 4, xpTotal: 900 } : o.progresso;
     },
     desfazerContaRecemCriada: async (t) => { desfeitas.push(t); return true; },
-    esquecerJogadorAnterior: () => { esquecidos++; },
   });
   return {
     rec, log, desfeitas,
     pedidos: () => pedidos,
     isoladas: () => isoladas,
-    esquecidos: () => esquecidos,
     soltar: (r: ResultadoDaCredencial) => segurar?.(r),
     sessaoAtual: () => sessaoAtualId,
   };
@@ -133,7 +130,6 @@ for (const provedor of PROVEDORES) {
       expect(await r.confirmar()).toEqual({ tipo: "recuperada", userId: ANTIGA });
       expect(m.log).toContain("principal.setSession:jwt-antiga:rt-antiga");
       expect(m.sessaoAtual()).toBe(ANTIGA);
-      expect(m.esquecidos()).toBe(1);
       expect(m.log).toContain(`isolada.signInWithIdToken:${provedor}:com-nonce`);
     });
 
@@ -201,7 +197,6 @@ for (const provedor of PROVEDORES) {
       expect(await r.confirmar()).toEqual({ tipo: "falhou", motivo: "erro-de-rede" });
       expect(m.log).toContain("isolada.signOut:local");
       expect(m.sessaoAtual()).toBe(CONVIDADO);
-      expect(m.esquecidos()).toBe(0);
     });
 
     it("troca que o SDK diz feita mas não aparece na sessão: NÃO é sucesso (a prova é a sessão)", async () => {
@@ -209,7 +204,6 @@ for (const provedor of PROVEDORES) {
       const r = await m.rec.recuperar(provedor);
       if (r.tipo !== "confirmar") throw new Error(r.tipo);
       expect(await r.confirmar()).toEqual({ tipo: "falhou", motivo: "provedor-recusou" });
-      expect(m.esquecidos()).toBe(0);
     });
 
     it("toque duplo: a segunda tentativa não abre outra tela", async () => {

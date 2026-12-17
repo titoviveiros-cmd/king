@@ -40,7 +40,7 @@ describe("o que a Google Play pede da página", () => {
   });
 
   it("diz o que fica POR TEMPO LIMITADO (E-2): pseudônimo, 30 dias com a exceção da pendência, sem acesso público", () => {
-    const item = TEXTO.slice(TEXTO.indexOf("Por um prazo normal de 30 dias"), TEXTO.indexOf("A medição de uso anônima"));
+    const item = TEXTO.slice(TEXTO.indexOf("Por um prazo normal de 30 dias"), TEXTO.indexOf("A medição de uso da versão web"));
     for (const t of ["identificador técnico da conta excluída", "a data e a hora da exclusão", "partidas dos outros jogadores",
       "prestes a começar", "crédito de XP pendente", "registro técnico", "se participou", "Nada disso fica acessível ao público",
       "só se estende enquanto", "não puder ser confirmado com segurança", "pendência técnica ser resolvida", "são eliminadas"]) {
@@ -80,7 +80,7 @@ describe("a lápide (E-2): a tela do app e as duas páginas dizem a MESMA coisa"
     .replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
   const i = PRIVACIDADE.indexOf('id="depois-da-exclusao"');
   const NA_POLITICA = texto(PRIVACIDADE.slice(PRIVACIDADE.indexOf(">", i) + 1, PRIVACIDADE.indexOf("</p>", i)));
-  const NA_PAGINA = TEXTO.slice(TEXTO.indexOf("Por um prazo normal de 30 dias"), TEXTO.indexOf("A medição de uso anônima"));
+  const NA_PAGINA = TEXTO.slice(TEXTO.indexOf("Por um prazo normal de 30 dias"), TEXTO.indexOf("A medição de uso da versão web"));
   const NO_APP = RETENCAO_DA_EXCLUSAO;
 
   it("o quê: identificador TÉCNICO (nunca anônimo) e a data e a hora da exclusão", () => {

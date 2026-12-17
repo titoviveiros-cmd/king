@@ -3,6 +3,7 @@
 // Cada tela se lê PARADA: o que muda o jogo (quem passou, por qual critério, em que fase você
 // caiu) está em texto, com papéis e rótulos. A animação (entrada, brilho, avanço no trilho) é
 // enfeite por cima, e some com `prefers-reduced-motion`.
+import { RostoDoAvatar } from "../ui/RostoDoAvatar.js";
 import type { ReactNode } from "react";
 import { desenhoDoAvatar } from "../ui/avatares.js";
 import { sfxTap } from "../audio/sounds.js";
@@ -12,6 +13,7 @@ import {
   ID_DO_HUMANO, caminhoDoHumano, classificou, mesasDaFase, temHumano, type MesaDoTorneio, type Torneio,
 } from "./orquestrador.js";
 import { Chave, nomeDaMesa } from "./Chave.js";
+import { ConquistaFinal, type LugarFinal } from "./ConquistaFinal.js";
 
 const toque = (f: () => void) => () => { sfxTap(); f(); };
 
@@ -51,7 +53,7 @@ function Pessoa({ torneio: t, id, extra }: { torneio: Torneio; id: number; extra
   const d = desenhoDoAvatar(p.avatar);
   return (
     <span className={`tn-pessoa ${p.humano ? "tn-eu" : ""}`}>
-      <span className="tn-av" role="img" aria-label={d.rotulo}>{d.glifo}</span>
+      <span className="tn-av" role="img" aria-label={d.rotulo}><RostoDoAvatar d={d} /></span>
       <span className="tn-nome">{p.nome}{!p.humano && <span className="tn-bot"> bot</span>}</span>
       {extra}
     </span>
@@ -109,7 +111,7 @@ export function TelaApresentacao({ torneio: t, onComecar, onSair }: { torneio: T
         ))}
       </ul>
       <div className="tn-acoes">
-        <button className="btn gold" autoFocus onClick={toque(onComecar)}>Sortear as mesas</button>
+        <button data-enter="" className="btn gold" autoFocus onClick={toque(onComecar)}>Sortear as mesas</button>
       </div>
     </Moldura>
   );
@@ -126,7 +128,7 @@ export function TelaChave({ torneio: t, aviso, acao, onSair }: {
       <Chave torneio={t} />
       {acao && (
         <div className="tn-acoes">
-          <button className="btn gold" autoFocus onClick={toque(acao.onClick)}>{acao.rotulo}</button>
+          <button data-enter="" className="btn gold" autoFocus onClick={toque(acao.onClick)}>{acao.rotulo}</button>
         </div>
       )}
     </Moldura>
@@ -169,7 +171,7 @@ export function TelaConfronto({ torneio: t, mesa, aviso, onJogar, onChave, onSai
         </ul>
         <p className="tn-sub">{final ? "Quem terminar em 1º é o campeão." : `Os ${CLASSIFICADOS_POR_MESA} primeiros avançam.`}</p>
         <div className="tn-acoes">
-          <button className="btn gold" autoFocus onClick={toque(onJogar)}>▶ Jogar</button>
+          <button data-enter="" className="btn gold" autoFocus onClick={toque(onJogar)}>▶ Jogar</button>
           <button className="btn violet" onClick={toque(onChave)}>Ver a chave</button>
         </div>
       </div>
@@ -179,8 +181,8 @@ export function TelaConfronto({ torneio: t, mesa, aviso, onJogar, onChave, onSai
 
 // ───────────────────────────── classificação ─────────────────────────────
 
-export function TelaClassificacao({ torneio: t, mesa, onContinuar, onSair }: {
-  torneio: Torneio; mesa: MesaDoTorneio; onContinuar: () => void; onSair: () => void;
+export function TelaClassificacao({ torneio: t, mesa, aviso, onContinuar, onSair }: {
+  torneio: Torneio; mesa: MesaDoTorneio; aviso?: string | null; onContinuar: () => void; onSair: () => void;
 }) {
   const r = mesa.resultado!;
   const final = mesasNaFase(FORMATOS[t.formato], mesa.fase) === 1;
@@ -193,6 +195,7 @@ export function TelaClassificacao({ torneio: t, mesa, onContinuar, onSair }: {
   return (
     <Moldura torneio={t} titulo="Classificação da mesa" onSair={onSair}>
       <h1 className="tn-h1">{final ? "Final" : nomeDaMesa(t, mesa)} · classificação</h1>
+      {aviso && <p className="tn-aviso" role="status">{aviso}</p>}
       <p className="tn-sub" role="status">
         {eu === 0 && final ? "Você venceu a final!" : eu < CLASSIFICADOS_POR_MESA ? `Você terminou em ${eu + 1}º e avança.` : `Você terminou em ${eu + 1}º.`}
       </p>
@@ -230,7 +233,7 @@ export function TelaClassificacao({ torneio: t, mesa, onContinuar, onSair }: {
         </div>
       )}
       <div className="tn-acoes">
-        <button className="btn gold" autoFocus onClick={toque(onContinuar)}>Continuar</button>
+        <button data-enter="" className="btn gold" autoFocus onClick={toque(onContinuar)}>Continuar</button>
       </div>
     </Moldura>
   );
@@ -265,7 +268,7 @@ export function TelaAvanco({ torneio: t, fase, onContinuar, onSair }: { torneio:
         <h1 className="tn-h1 tn-h1-grande">{final ? "Você está na FINAL!" : `Rumo ${contracao("a", f.fases[fase])}`}</h1>
         <Trilho torneio={t} faseAtual={fase} />
         <div className="tn-acoes">
-          <button className="btn gold" autoFocus onClick={toque(onContinuar)}>Continuar</button>
+          <button data-enter="" className="btn gold" autoFocus onClick={toque(onContinuar)}>Continuar</button>
         </div>
       </div>
     </Moldura>
@@ -286,7 +289,7 @@ export function TelaEliminado({ torneio: t, onVerResto, onNovo, onSair }: {
         <p className="tn-sub" role="status">Terminou em {pos}º em {nomeDaMesa(t, ultima)}. Só os {CLASSIFICADOS_POR_MESA} primeiros avançavam.</p>
         <Trilho torneio={t} faseAtual={ultima.fase} caiu />
         <div className="tn-acoes">
-          {onVerResto && <button className="btn gold" autoFocus onClick={toque(onVerResto)}>Ver quem será o campeão</button>}
+          {onVerResto && <button data-enter="" className="btn gold" autoFocus onClick={toque(onVerResto)}>Ver quem será o campeão</button>}
           <button className="btn violet" onClick={toque(onNovo)}>Novo mini-torneio</button>
         </div>
       </div>
@@ -296,35 +299,65 @@ export function TelaEliminado({ torneio: t, onVerResto, onNovo, onSair }: {
 
 // ───────────────────────────── fim (estático) ─────────────────────────────
 
-export function TelaFim({ torneio: t, campeaoId, onNovo, onChave, onSair }: {
-  torneio: Torneio; campeaoId: number; onNovo: () => void; onChave: () => void; onSair: () => void;
+/**
+ * OS QUATRO DA MESA FINAL, na ordem OFICIAL (a classificação registrada) e com os pontos registrados —
+ * o pódio da conquista. Vazio se a final ainda não tem resultado (nunca se inventa campeão).
+ */
+export function podioDoTorneio(t: Torneio): LugarFinal[] {
+  const f = FORMATOS[t.formato];
+  const final = mesasDaFase(t, f.fases.length - 1)[0];
+  const r = final?.resultado;
+  if (!final || !r) return [];
+  return r.classificacao.ordem.slice(0, 4).map((id, i) => {
+    const p = t.participantes[id];
+    const pts = r.fatos.pontos[final.assentos.indexOf(id)];
+    const posicao = (i + 1) as LugarFinal["posicao"];
+    const bot = id !== ID_DO_HUMANO;
+    const eu = id === ID_DO_HUMANO;
+    return {
+      posicao, nome: p.nome, avatar: p.avatar, pontos: pts, bot, eu,
+      rotulo: `${posicao}º lugar${posicao === 1 ? ", campeão" : ""}: ${p.nome}${bot ? " (bot)" : ""}${eu ? " — você" : ""}, ${pts} pontos na final`,
+    };
+  });
+}
+
+/**
+ * A TELA FINAL = a CONQUISTA (referência aprovada em 27/11/2026): a chave em modo de consulta, a taça,
+ * a placa do campeão e o pódio dos quatro — com os dados oficiais. Venceu a pessoa: "Parabéns" e a
+ * frase da vitória. Venceu outro: o verdadeiro campeão é celebrado e a pessoa lê o próprio resultado.
+ * `festa` (confetes) só na primeira vez — quem chama controla.
+ */
+export function TelaFim({ torneio: t, campeaoId, onNovo, onChave, onSair, festa = false }: {
+  torneio: Torneio; campeaoId: number; onNovo: () => void; onChave: () => void; onSair: () => void; festa?: boolean;
 }) {
   const f = FORMATOS[t.formato];
   const p = t.participantes[campeaoId];
-  const d = desenhoDoAvatar(p.avatar);
   const venci = campeaoId === ID_DO_HUMANO;
   const minha = caminhoDoHumano(t).slice(-1)[0] as MesaDoTorneio | undefined;
+  const meuResultado = !venci && minha?.resultado
+    ? (minha.fase === f.fases.length - 1 && classificou(minha, ID_DO_HUMANO)
+      ? "Você foi vice-campeão."
+      : `Você parou ${contracao("em", f.fases[minha.fase])} (${minha.resultado.classificacao.ordem.indexOf(ID_DO_HUMANO) + 1}º).`)
+    : null;
   return (
     <Moldura torneio={t} titulo="Resultado do torneio" onSair={onSair}>
       <div className={`tn-fim ${venci ? "tn-fim-venci" : ""}`}>
-        <span className="tn-trofeu" aria-hidden>🏆</span>
-        <h1 className={`tn-h1 tn-h1-grande ${venci ? "tn-caixa-alta" : ""}`}>{venci ? f.tituloDoCampeao : `Campeão: ${p.nome}`}</h1>
-        {venci && <p className="tn-sub tn-vitoria">{f.fraseDaVitoria}</p>}
-        <p className="tn-campeao-linha">
-          <span className="tn-av" role="img" aria-label={d.rotulo}>{d.glifo}</span> {p.nome}
-        </p>
-        {!venci && minha?.resultado && (
-          <p className="tn-sub">
-            {minha.fase === f.fases.length - 1 && classificou(minha, ID_DO_HUMANO)
-              ? "Você foi vice-campeão."
-              : `Você parou ${contracao("em", f.fases[minha.fase])} (${minha.resultado.classificacao.ordem.indexOf(ID_DO_HUMANO) + 1}º).`}
-          </p>
-        )}
-        <div className="tn-acoes">
-          <button className="btn gold" autoFocus onClick={toque(onNovo)}>Começar outro mini-torneio</button>
-          <button className="btn violet" onClick={toque(onChave)}>Ver a chave</button>
-          <button className="btn violet" onClick={toque(onSair)}>Home</button>
-        </div>
+        <h1 className={`tn-h1 tn-fim-titulo ${venci ? "tn-caixa-alta" : ""}`}>{venci ? f.tituloDoCampeao : `Campeão: ${p.nome}`}</h1>
+        <ConquistaFinal
+          chave={<Chave torneio={t} />}
+          campeao={{ nome: p.nome, avatar: p.avatar, bot: !venci }}
+          lugares={podioDoTorneio(t)}
+          venci={venci}
+          festa={festa}
+          mensagem={venci
+            ? <><b>Parabéns!</b> <span className="tn-sub tn-vitoria">{f.fraseDaVitoria}</span></>
+            : <span className="tn-sub">{meuResultado}</span>}
+          acoes={<>
+            <button className="btn gold" autoFocus onClick={toque(onNovo)}>Começar outro mini-torneio</button>
+            <button className="btn violet" onClick={toque(onChave)}>Ver a chave</button>
+            <button className="btn violet" onClick={toque(onSair)}>Home</button>
+          </>}
+        />
       </div>
     </Moldura>
   );

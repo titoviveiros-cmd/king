@@ -6,6 +6,23 @@
 .btn.tn-home:active{box-shadow:0 2px 0 0 #2a0f52;}
 .tn-continuar{font-family:var(--disp);font-weight:800;font-size:clamp(.72rem,2vh,.9rem);letter-spacing:.04em;
   text-transform:uppercase;color:var(--gold);background:rgba(244,197,66,.1);border:1.5px solid rgba(244,197,66,.55);
-  border-radius:999px;padding:6px 16px;cursor:pointer;}
+  border-radius:999px;padding:6px 14px;min-height:36px;white-space:nowrap;cursor:pointer;}
+/* POR MODALIDADE: "Jogar" em cima, "↩ Continuar" embaixo. Com algum jogo salvo, os botões cheios alinham
+   pelo topo e os "↩ Continuar" pela base; o espaço (14px) passa da sombra do botão dourado, e os ícones
+   trocam de linha JUNTOS. Sem jogo salvo, a fileira é a de sempre. */
+.home .hm-modalidade{display:flex;flex-direction:column;align-items:center;gap:14px;}
+/* O jogo salvo SEM CONTA: tracejado, porque ainda não é de ninguém (e recuperar pede confirmação). */
+.home .tn-continuar.hm-recuperar{border-style:dashed;}
+/* AS VOLTAS ONLINE (01/12/2026): até duas, uma embaixo da outra. */
+.home .hm-voltas{display:flex;flex-direction:column;align-items:center;gap:8px;}
+.home .hm-utilidades{display:contents;}
+.home .row.hm-com-salvos{align-items:flex-start;row-gap:12px;}
+.home .row.hm-com-salvos .hm-modalidade{align-self:stretch;justify-content:space-between;}
+.home .row.hm-com-salvos .hm-utilidades{display:flex;gap:10px;align-items:center;}
+/* Com as duas voltas online, as outras colunas da MESMA linha guardam o espaço da segunda (36px + 8px): a
+   primeira volta de cada modalidade fica logo embaixo do botão dela, e todas na mesma altura. */
+@media (min-width:660px){.home .row.hm-duas-voltas .hm-modalidade>.tn-continuar{margin-bottom:44px;}}
 .tn-continuar:focus-visible,.tn-voltar:focus-visible,.tn-formato:focus-visible{outline:2px solid var(--gold);outline-offset:3px;}
 
+/* Aviso DISCRETO do prazo: o torneio salvo expirou (mais de 3 min sem ninguém). Texto pequeno, sem cor de alerta. */
+.tn-prazo{margin:.35rem auto 0;max-width:30rem;font-size:clamp(.66rem,1.7vh,.78rem);line-height:1.35;text-align:center;color:var(--muted,rgba(255,255,255,.62));}

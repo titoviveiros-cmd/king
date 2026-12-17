@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import type { LeituraDaPartida } from "./leituraDaPartida.js";
 import { KingGame } from "./kingGame.js";
 import type { XpDaPartida } from "./xpDaPartida.js";
-import { jaCelebrado, marcarCelebrado, registrarSolo, type LeitorDeRecordes, type Modalidade } from "../auth/recordes.js";
+import { jaCelebrado, marcarCelebrado, registrarSolo, topSolo, type LeitorDeRecordes, type Modalidade } from "../auth/recordes.js";
 
 export interface NovoRecordeDaPartida {
   id: string;
@@ -33,7 +33,10 @@ export function useNovoRecorde(
     if (online || !fim || !(game instanceof KingGame) || !game.contaParaRecordes) return;
     const id = game.idDaPartida;
     const pontos = game.cumulative()[game.humanSeat];
-    const posicao = registrarSolo(id, pontos, new Date().toISOString());
+    // Já registrada (o app fechou antes de celebrar, e o resultado foi recuperado): vale a posição que ela
+    // tem no Top 3. Nunca um segundo registro, e a celebração segue uma vez só.
+    const i = topSolo().findIndex((r) => r.id === id);
+    const posicao = registrarSolo(id, pontos, new Date().toISOString()) ?? (i >= 0 ? ((i + 1) as 1 | 2 | 3) : null);
     if (posicao && !jaCelebrado(id)) setNovo({ id, posicao, pontos, modo: "solo" });
   }, [game, fim, online]);
 

@@ -8,7 +8,7 @@
 // `PlayerView`. Ele transporta.
 import type { ProvedorDeIdentidade } from "../auth/identidade.js";
 import { Client, type Room } from "@colyseus/sdk";
-import { PROTOCOL_VERSION } from "./protocolo.js";
+import { FECHAMENTO_POR_AUSENCIA, PROTOCOL_VERSION } from "./protocolo.js";
 import type {
   ClienteParaServidor, MensagemDoCliente, MensagemDoServidor, ServidorParaCliente, StatusDaSala,
 } from "./protocolo.js";
@@ -84,12 +84,26 @@ export interface SessaoKing {
   aoSair(fn: (codigo: number, motivo?: string) => void): void;
   aoErro(fn: (codigo: number, motivo?: string) => void): void;
   enviar<T extends MensagemDoCliente>(tipo: T, payload: ClienteParaServidor[T]): void;
+  /**
+   * Sai sem esperar resposta. No lobby e no fim, libera o assento. Com a partida em curso, NÃO é abandono: o
+   * servidor guarda o lugar da conta. Abandonar de verdade é só `abandonar()`.
+   */
   sair(): void;
+  /**
+   * AUSENTAR-SE (30/11/2026): fecha a conexão SEM sair da partida e sem tentar voltar sozinha. Para o
+   * servidor é uma queda de propósito: o assento fica reservado, ele joga pela pessoa e a credencial traz ela de volta.
+   * Termina quando nada mais vai acontecer nesta conexão, e devolve a credencial FINAL (ela pode trocar aqui).
+   */
+  ausentar(): Promise<string | null>;
+  /** ABANDONO, já confirmado pela pessoa: `true` só quando o servidor fechou a conexão por este pedido. */
+  abandonar(prazoMs?: number): Promise<boolean>;
+  /** A credencial de retorno atual (`sala:token`), ou `null`. Ela troca a cada volta. */
+  credencial(): string | null;
   estado(): EstadoDaSalaLido | null;
 }
 
 export type Pedido =
-  | { tipo: "criar"; nick: string; avatar: string }
+  | { tipo: "criar"; nick: string; avatar: string; solo?: true }
   | { tipo: "entrar"; codigo: string; nick: string; avatar: string }
   | { tipo: "voltar"; recoveryToken: string };
 
@@ -151,6 +165,18 @@ export function lerEstadoDaSala(bruto: unknown): EstadoDaSalaLido | null {
 
 // ───────────────────────── implementação Colyseus ─────────────────────────
 
+/** A credencial atual da sala, se tiver a forma certa. */
+function credencialDe(sala: Room): string | null {
+  const c: unknown = sala.reconnectionToken;
+  return typeof c === "string" && c.includes(":") ? c : null;
+}
+
+/** Há um socket conectando (0) ou aberto (1)? Sem conseguir ler, supõe que sim: esperar nunca custa o lugar. */
+function tentativaNoAr(sala: Room): boolean {
+  const estado = (sala.connection as unknown as { transport?: { ws?: { readyState?: unknown } } } | undefined)?.transport?.ws?.readyState;
+  return typeof estado !== "number" || estado <= 1;
+}
+
 /** Exportado para teste: liga um objeto com a forma de `Room` à interface `SessaoKing`. */
 export function envolverSala(sala: Room): SessaoKing {
   let ultimo: EstadoDaSalaLido | null = lerEstadoDaSala(sala.state);
@@ -168,6 +194,49 @@ export function envolverSala(sala: Room): SessaoKing {
     aoErro(fn) { sala.onError((codigo, motivo) => fn(codigo, motivo)); },
     enviar(tipo, payload) { sala.send(tipo as string, payload); },
     sair() { void sala.leave(true); },
+    ausentar() {
+      // Sem isto, o SDK trataria o próprio fechamento como queda e traria a pessoa de volta sozinho.
+      sala.reconnection.enabled = false;
+      // O código diz ao servidor que foi de propósito, e mais nada: para ele continua sendo uma queda.
+      const fechar = () => sala.connection.close(FECHAMENTO_POR_AUSENCIA);
+      return new Promise<string | null>((ok) => {
+        let acabou = false;
+        const acabar = () => {
+          if (acabou) return;
+          acabou = true;
+          clearTimeout(limite);
+          ok(credencialDe(sala));
+        };
+        const limite = setTimeout(() => { if (!acabou) fechar(); acabar(); }, PRAZO_DA_AUSENCIA_MS);
+        sala.onLeave(acabar);
+        if (!sala.reconnection.isReconnecting) {
+          if (sala.connection?.isOpen) fechar(); else acabar();
+          return;
+        }
+        // A VOLTA AUTOMÁTICA ESTÁ EM ANDAMENTO. Fechar agora poderia custar o LUGAR: se o servidor já aceitou a
+        // volta, ele trocou a credencial e espera a confirmação (ACK). Sem ela, desiste da reserva.
+        //  • tentativa só agendada: não sai mais, e a credencial guardada continua valendo;
+        //  • tentativa no ar: espera o resultado. Se voltou, o SDK grava a credencial nova e confirma logo DEPOIS
+        //    deste aviso, por isso o fechamento espera um passo. Se falhou, ele encerra (a volta está desligada).
+        sala.connection.reconnect = () => {};
+        if (!tentativaNoAr(sala)) { acabar(); return; }
+        sala.onReconnect(() => { setTimeout(fechar, 0); });
+      });
+    },
+    abandonar(prazoMs = PRAZO_DO_ABANDONO_MS) {
+      // Sem conexão, o pedido não chega, e o assento continuaria reservado: não dá para dizer "saiu".
+      // No meio de uma volta, o socket pode estar aberto sem o servidor ainda escutar: também não chega.
+      if (!sala.connection?.isOpen || sala.reconnection.isReconnecting) return Promise.resolve(false);
+      return new Promise<boolean>((ok) => {
+        const id = setTimeout(() => ok(false), prazoMs);
+        sala.onLeave((codigo) => { clearTimeout(id); ok(codigo === SAIDA_PEDIDA); });
+        // O PEDIDO EXPLÍCITO, antes da saída: sem ele, o servidor só guarda o lugar. Um servidor anterior não o
+        // conhece (e derrubaria a conexão): nele, sair já libera o lugar.
+        if ((sala.state as { abandonoExplicito?: unknown } | null)?.abandonoExplicito === true) sala.send("CLIENT_ABANDON", {});
+        void sala.leave(true);
+      });
+    },
+    credencial() { return credencialDe(sala); },
     estado() { return ultimo; },
   };
 }
@@ -178,6 +247,13 @@ function vazio(): EstadoDaSalaLido {
     status: "lobby", tableTheme: "imperial", seats: [],
   };
 }
+
+/** O código com que o servidor fecha a conexão de quem pediu para sair (Colyseus: `CloseCode.CONSENTED`). */
+export const SAIDA_PEDIDA = 4000;
+/** Quanto se espera uma volta em andamento terminar antes de fechar assim mesmo. A tela não espera por isso. */
+export const PRAZO_DA_AUSENCIA_MS = 15_000;
+/** Quanto a pessoa espera a confirmação do abandono. */
+export const PRAZO_DO_ABANDONO_MS = 5_000;
 
 /**
  * OS PRAZOS DA ENTRADA (hotfix do AAB 0.1.0 vc1). No Android, "Criar sala" ficou em "Conectando…"
@@ -233,13 +309,15 @@ export async function credencialPara(
  */
 export function abrirComPrazo(
   abrir: AbridorDeSessao, pedido: Pedido, prazoMs = PRAZO_DA_ENTRADA_MS,
+  /** O que fazer com a sessão que chegou tarde. Na VOLTA, sair de vez custaria o lugar da pessoa. */
+  largar: (s: SessaoKing) => void = (s) => s.sair(),
 ): Promise<SessaoKing> {
   return new Promise((ok, falha) => {
     let esgotou = false;
     const id = setTimeout(() => { esgotou = true; falha(new PrazoDaEntradaEsgotado()); }, prazoMs);
     abrir(pedido).then(
       (s) => {
-        if (esgotou) { s.sair(); return; }
+        if (esgotou) { largar(s); return; }
         clearTimeout(id);
         ok(s);
       },
@@ -258,7 +336,7 @@ export function abrirComPrazo(
  * como campo presente e vazio, e o que se quer é o campo AUSENTE.
  */
 export function opcoesDeEntrada(
-  pedido: { nick: string; avatar: string }, accessToken?: string,
+  pedido: { nick: string; avatar: string; solo?: true }, accessToken?: string,
 ) {
   return {
     protocolVersion: PROTOCOL_VERSION, nick: pedido.nick, avatar: pedido.avatar,
@@ -266,7 +344,44 @@ export function opcoesDeEntrada(
     // tocaria o som social sem mostrar balão nenhum).
     recursos: RECURSOS_DO_CLIENTE,
     ...(accessToken ? { accessToken } : {}),
+    // Só presente quando pedido: a criação comum continua com as mesmas opções de sempre.
+    ...(pedido.solo === true ? { solo: true } : {}),
   };
+}
+
+/** O servidor não confirmou a sala solo (recusa ou servidor anterior a ela). Mesmo código da recusa do servidor. */
+export const SOLO_INDISPONIVEL = 4017;
+
+/** Quanto se espera o estado dizer `solo: true` depois de criar. O servidor o marca antes da primeira entrada. */
+export const PRAZO_DA_CONFIRMACAO_SOLO_MS = 5_000;
+
+/**
+ * A SALA SOLO É MESMO SOLO? Um servidor ANTERIOR à sala solo ignora a opção e abriria uma sala COMUM (lobby, código
+ * para amigos): sem esta confirmação, a pessoa que pediu "valendo XP na conta" cairia num lobby esperando gente.
+ * Só passa com `solo === true` no estado sincronizado; sem isso no prazo, SAI da sala e falha com 4017 — a tela
+ * mostra a frase curta e volta para o jogo neste aparelho.
+ */
+export function confirmarSalaSolo(
+  sala: { state: unknown; onStateChange(fn: (s: unknown) => void): unknown; leave(consentido?: boolean): unknown },
+  prazoMs = PRAZO_DA_CONFIRMACAO_SOLO_MS,
+): Promise<void> {
+  const ehSolo = (s: unknown) => (s as { solo?: unknown } | null)?.solo === true;
+  if (ehSolo(sala.state)) return Promise.resolve();
+  return new Promise((ok, falha) => {
+    let feito = false;
+    const id = setTimeout(() => {
+      if (feito) return;
+      feito = true;
+      void sala.leave(true);
+      falha(Object.assign(new Error("sala solo não confirmada"), { code: SOLO_INDISPONIVEL }));
+    }, prazoMs);
+    sala.onStateChange((s) => {
+      if (feito || !ehSolo(s)) return;
+      feito = true;
+      clearTimeout(id);
+      ok();
+    });
+  });
 }
 
 /** O que este cliente sabe mostrar além do conjunto original: as reações. Igual a `REACOES` do servidor. */
@@ -292,6 +407,9 @@ export function abridorColyseus(url: string, identidade?: ProvedorDeIdentidade |
     const sala = pedido.tipo === "criar"
       ? await client.create(SALA_KING, opcoes)
       : await client.joinById(pedido.codigo, opcoes);
-    return envolverSala(sala);
+    // Envolvida ANTES da confirmação: o primeiro estado (o que traz `solo`) não se perde para a sessão.
+    const sessao = envolverSala(sala);
+    if (pedido.tipo === "criar" && pedido.solo === true) await confirmarSalaSolo(sala);
+    return sessao;
   };
 }

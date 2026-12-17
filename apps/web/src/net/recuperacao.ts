@@ -9,32 +9,59 @@
 // Nível de segurança: credencial *bearer* de MVP. Quem tiver a string, tem o assento. É coerente
 // com o estágio do produto (sala privada entre amigos, código de 4 dígitos) e está registrado
 // como dívida — não como descuido.
-import { CHAVE_RECUPERACAO } from "./constantes.js";
+//
+// CADA CONTA TEM A SUA (01/12/2026): o padrão é o armazenamento da conta em uso (`cofreDaVolta`). Quem joga passa
+// o que capturou ao entrar, do começo ao fim.
+import { CHAVE_RECUPERACAO, CHAVE_RECUPERACAO_CONFERIVEL } from "./constantes.js";
+import { cofreDaVolta, type Armazenamento } from "../game/donoDosSaves.js";
 
-/** `localStorage` pode lançar (Safari privado, storage cheio). Nunca derrubar o jogo por isso. */
-function cofre(): Storage | null {
+// `localStorage` pode lançar (Safari privado, storage cheio). Nunca derrubar o jogo por isso.
+
+export function guardarRecuperacao(token: string, cofre: Armazenamento | null = cofreDaVolta()): void {
   try {
-    return typeof localStorage === "undefined" ? null : localStorage;
-  } catch {
-    return null;
-  }
+    cofre?.setItem(CHAVE_RECUPERACAO, token);
+    cofre?.setItem(CHAVE_RECUPERACAO_CONFERIVEL, token);
+  } catch { /* sem persistência: só perde o retorno automático */ }
 }
 
-export function guardarRecuperacao(token: string): void {
-  try { cofre()?.setItem(CHAVE_RECUPERACAO, token); } catch { /* sem persistência: só perde o retorno automático */ }
-}
-
-export function lerRecuperacao(): string | null {
+export function lerRecuperacao(cofre: Pick<Armazenamento, "getItem"> | null = cofreDaVolta()): string | null {
   try {
-    const v = cofre()?.getItem(CHAVE_RECUPERACAO);
+    const v = cofre?.getItem(CHAVE_RECUPERACAO);
     return v && v.includes(":") ? v : null;
   } catch {
     return null;
   }
 }
 
-export function esquecerRecuperacao(): void {
-  try { cofre()?.removeItem(CHAVE_RECUPERACAO); } catch { /* idem */ }
+export function esquecerRecuperacao(cofre: Armazenamento | null = cofreDaVolta()): void {
+  try {
+    cofre?.removeItem(CHAVE_RECUPERACAO);
+    cofre?.removeItem(CHAVE_RECUPERACAO_CONFERIVEL);
+  } catch { /* idem */ }
+}
+
+/**
+ * Esta credencial foi gravada por uma versão que segura a TRAVA da sala? (30/11/2026) Uma aba aberta na versão
+ * anterior grava só a chave principal e joga sem a trava: conferir a credencial dela derrubaria a partida.
+ */
+export function recuperacaoConferivel(cofre: Armazenamento | null = cofreDaVolta()): boolean {
+  const atual = lerRecuperacao(cofre);
+  try { return atual !== null && cofre?.getItem(CHAVE_RECUPERACAO_CONFERIVEL) === atual; } catch { return false; }
+}
+
+/**
+ * Troca `de` por `para` SÓ se `de` ainda for a guardada. Outra aba pode ter assumido o lugar, ou outra sala
+ * ter entrado: a credencial delas nunca é sobrescrita por uma sessão mais velha.
+ */
+export function trocarRecuperacao(de: string | null, para: string, cofre: Armazenamento | null = cofreDaVolta()): boolean {
+  if (de === null || lerRecuperacao(cofre) !== de) return false;
+  guardarRecuperacao(para, cofre);
+  return true;
+}
+
+/** Apaga SÓ se for esta. */
+export function esquecerSeFor(credencial: string | null, cofre: Armazenamento | null = cofreDaVolta()): void {
+  if (credencial !== null && lerRecuperacao(cofre) === credencial) esquecerRecuperacao(cofre);
 }
 
 /**

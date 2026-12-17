@@ -11,8 +11,15 @@
 import {
   SUITS, buildBotView, cardId, chooseNormalCard, chooseNormalTrump, createMatch, legalCardsFor,
   playCard, redactFor, selectTrump, startNextHand,
-  type Card, type MatchState, type PlayerView, type Seat, type Trump,
+  type Card, type FonteDeBaralhos, type MatchState, type PlayerView, type Seat, type Trump,
 } from "@king/engine";
+import { baralhoSeguro } from "./baralho.js";
+
+/** Teto do `actionId`: o cliente usa um UUID (36). Cada id aceito fica na memória até o fim da partida. */
+export const TAMANHO_DO_ACTION_ID = 64;
+/** O `actionId` é um texto curto? Qualquer outra coisa é recusada e nunca é devolvida. */
+export const actionIdValido = (v: unknown): v is string =>
+  typeof v === "string" && v.length > 0 && v.length <= TAMANHO_DO_ACTION_ID;
 
 /** Códigos estáveis. O cliente recebe o código; a mensagem é humana e **nunca** carrega stack. */
 export const ERRO = {
@@ -69,10 +76,12 @@ export interface Intencao {
 
 export class AutoridadeDaPartida {
   /**
-   * SERVER-ONLY. Carrega mãos completas e a semente (que sozinha reconstrói o baralho).
+   * SERVER-ONLY. Carrega as mãos completas.
    * Privado de verdade: nada fora desta classe alcança o objeto — só `visaoDe()`, que redige.
    */
   #match: MatchState | null = null;
+  /** De onde vem o baralho de cada mão. Fixada no início: uma partida nunca troca de origem. */
+  #novoBaralho: FonteDeBaralhos = baralhoSeguro;
   #matchId = "";
   #stateVersion = 0;
   /** `playerId:actionId` → versão em que foi aplicada. Base da idempotência. */
@@ -100,14 +109,17 @@ export class AutoridadeDaPartida {
   estadoAutoritativo(): MatchState | null { return this.#match; }
 
   /**
-   * Cria a partida. A **semente é do servidor**: nunca vem do cliente nem das opções da sala.
-   * Um cliente que pudesse escolher a semente escolheria a distribuição.
+   * Cria a partida. **Quem distribui é o servidor**, com um baralho novo a cada mão
+   * (`match/baralho.ts`): nada do cliente nem das opções da sala influi nas cartas.
+   * `novoBaralho` existe para os testes montarem mãos conhecidas; a sala nunca o passa.
    */
-  iniciar(jogadores: string[], matchId: string, seed: number): Resultado {
+  iniciar(jogadores: string[], matchId: string, novoBaralho: FonteDeBaralhos = baralhoSeguro): Resultado {
     if (this.#match !== null) return falha(ERRO.MATCH_ALREADY_STARTED, "A partida já começou");
     if (jogadores.length !== 4) return falha(ERRO.ROOM_NOT_FULL, "KING exige quatro jogadores");
-    this.#match = createMatch(jogadores, seed);
-    startNextHand(this.#match);
+    const partida = createMatch(jogadores, null);
+    startNextHand(partida, novoBaralho());
+    this.#match = partida;
+    this.#novoBaralho = novoBaralho;
     this.#matchId = matchId;
     this.#stateVersion = 1;
     return { ok: true, duplicada: false, stateVersion: this.#stateVersion };
@@ -116,7 +128,7 @@ export class AutoridadeDaPartida {
   jogarCarta(seat: Seat, playerId: string, acao: Intencao & { cardId: string }): Resultado {
     const m = this.#match;
     if (m === null) return falha(ERRO.MATCH_NOT_STARTED, "A partida ainda não começou");
-    if (typeof acao?.actionId !== "string" || !acao.actionId) {
+    if (!actionIdValido(acao?.actionId)) {
       return falha(ERRO.INVALID_PAYLOAD, "actionId ausente");
     }
     if (typeof acao.cardId !== "string" || !acao.cardId) {
@@ -150,7 +162,7 @@ export class AutoridadeDaPartida {
   escolherTrunfo(seat: Seat, playerId: string, acao: Intencao & { trump: Trump }): Resultado {
     const m = this.#match;
     if (m === null) return falha(ERRO.MATCH_NOT_STARTED, "A partida ainda não começou");
-    if (typeof acao?.actionId !== "string" || !acao.actionId) {
+    if (!actionIdValido(acao?.actionId)) {
       return falha(ERRO.INVALID_PAYLOAD, "actionId ausente");
     }
     if (!trumpValido(acao.trump)) return falha(ERRO.INVALID_TRUMP, "Trunfo fora do domínio oficial");
@@ -181,7 +193,7 @@ export class AutoridadeDaPartida {
   marcarPronto(seat: Seat, playerId: string, acao: Intencao): ResultadoPronto {
     const m = this.#match;
     if (m === null) return falha(ERRO.MATCH_NOT_STARTED, "A partida ainda não começou");
-    if (typeof acao?.actionId !== "string" || !acao.actionId) {
+    if (!actionIdValido(acao?.actionId)) {
       return falha(ERRO.INVALID_PAYLOAD, "actionId ausente");
     }
 
@@ -238,7 +250,7 @@ export class AutoridadeDaPartida {
     if (!m.hand || m.hand.handScores === null) return falha(ERRO.HAND_NOT_OVER, "A mão ainda não acabou");
     if (this.#prontos.size < 4) return falha(ERRO.WRONG_PHASE, "Ainda falta gente pedir a próxima");
 
-    startNextHand(m);
+    startNextHand(m, this.#novoBaralho());
     this.#stateVersion += 1;
     this.#prontos.clear();
     this.#maoDoConsenso = 0;

@@ -1,6 +1,7 @@
 import type { ComposicaoDoXp, ProgressoDoJogador, SequenciaDoJogador } from "../auth/progresso.js";
 import { sequenciaDaPartida, type FaseDoXp, type XpDaPartida } from "../game/xpDaPartida.js";
 import { sfxTap } from "../audio/sounds.js";
+import "./evolucao.css";
 
 /**
  * A PROGRESSÃO DO JOGADOR, como o Design System a define: orgânica, NÃO dashboard — badge de
@@ -15,11 +16,30 @@ function percentual(p: ProgressoDoJogador): number {
   return Math.max(0, Math.min(100, Math.round((p.xpNoNivel / p.xpDoNivel) * 100)));
 }
 
-function Barra({ p }: { p: ProgressoDoJogador }) {
+export function Barra({ p }: { p: ProgressoDoJogador }) {
   return <span className="pg-barra" aria-hidden><i style={{ width: `${percentual(p)}%` }} /></span>;
 }
 
 export const dias = (n: number) => `${n} ${n === 1 ? "dia" : "dias"}`;
+
+/**
+ * DE ONDE VEM ESTE XP (Royal 0.3.0) — o selo único das telas de evolução e ranking. "Valendo XP na conta" = o XP
+ * que o SERVIDOR confirmou e lançou na conta; "Neste aparelho" = o progresso local, que não vai para a conta, nem
+ * para o ranking online, e não libera itens. Os dois nomes são os mesmos da escolha da Home.
+ */
+export type OrigemDoXp = "conta" | "aparelho";
+export const ROTULO_DA_ORIGEM: Readonly<Record<OrigemDoXp, string>> = { conta: "Valendo XP na conta", aparelho: "Neste aparelho" };
+const EXPLICACAO_DA_ORIGEM: Readonly<Record<OrigemDoXp, string>> = {
+  conta: "XP confirmado pelo servidor e lançado na sua conta",
+  aparelho: "XP só deste aparelho: não vai para a conta nem para o ranking online, e não libera itens",
+};
+export function SeloDaOrigem({ origem, className = "" }: { origem: OrigemDoXp; className?: string }) {
+  return (
+    <span className={`rl-selo selo-origem ${origem} ${className}`.trim()} data-origem={origem} title={EXPLICACAO_DA_ORIGEM[origem]}>
+      {ROTULO_DA_ORIGEM[origem]}
+    </span>
+  );
+}
 
 /** O recorde só aparece quando diz algo que a sequência atual não diz. */
 const recordeVisivel = (s: SequenciaDoJogador) => s.recorde > s.atual && s.recorde >= 2;
@@ -136,6 +156,28 @@ export function XpNoFim({ xp, matchId }: { xp: XpDaPartida; matchId?: string }) 
 }
 
 /**
+ * O que acompanha a EXPERIÊNCIA CONQUISTADA animada (28/11/2026): a conta do XP (penalidade do Rei,
+ * redução diária) e a sequência — as mesmas regras de `XpNoFim`, sem repetir o "+N" nem a barra.
+ */
+export function XpDetalhes({ xp, matchId }: { xp: XpDaPartida; matchId?: string }) {
+  const seq = sequenciaDaPartida(xp, matchId);
+  const conta = contaDoXp(xp.credito.composicao);
+  if (!conta && seq === null) return null;
+  return (
+    <div className="fimxp fimxp-detalhes" role="note" aria-label={`${conta ? descreverConta(conta) : ""}${conta && seq !== null ? "; " : ""}${seq !== null ? `sequência de ${dias(seq)}` : ""}`}>
+      {conta && (
+        <span className="fimxp-conta" aria-hidden>
+          <span className="fimxp-bruto">{conta.bruto}</span>
+          {conta.rei > 0 && <span className="fimxp-rei">−{conta.rei} Rei de Copas</span>}
+          {conta.diaria > 0 && <span className="fimxp-diaria">−{conta.diaria} redução diária</span>}
+        </span>
+      )}
+      {seq !== null && <span className="fimxp-seq" aria-hidden>🔥 Sequência: {dias(seq)}</span>}
+    </div>
+  );
+}
+
+/**
  * O XP AINDA NÃO CONFIRMADO (Entrega C). O crédito é gravado pelo servidor segundos depois do fim; até
  * o banco confirmar, a tela diz que está confirmando — e NENHUM número: nem bruto, nem penalidade do
  * Rei, nem redução, nem líquido. Se as tentativas acabarem sem crédito, diz que segue em confirmação
@@ -144,8 +186,8 @@ export function XpNoFim({ xp, matchId }: { xp: XpDaPartida; matchId?: string }) 
  */
 export function XpPendente({ fase }: { fase: FaseDoXp }) {
   if (fase !== "buscando" && fase !== "nao-confirmado") return null;
-  const texto = fase === "buscando" ? "Confirmando o XP…" : "XP em confirmação · aparece na Home";
-  const rotulo = fase === "buscando" ? "Confirmando o XP desta partida" : "O XP desta partida ainda está em confirmação; ele aparece na Home";
+  const texto = fase === "buscando" ? "Confirmando o XP…" : "XP a confirmar · aparece na Home";
+  const rotulo = fase === "buscando" ? "Confirmando o XP desta partida" : "O XP desta partida ainda está a confirmar; ele aparece na Home";
   return (
     <div className="fimxp fimxp-pendente" role="status" aria-label={rotulo}>
       <span className="fimxp-espera">{texto}</span>

@@ -7,12 +7,14 @@
 // com o banco fora, diz que está indisponível — nunca inventa um zero.
 import { useEffect, useRef, useState } from "react";
 import { sfxTap } from "../audio/sounds.js";
-import { Crown } from "./Crown.js";
+import { CoroaReal } from "./Royal.js";
+import { SeloDaOrigem } from "./Progresso.js";
 import { AmostraDoItem } from "./Cosmeticos.js";
 import { proximoDesbloqueio } from "../auth/cosmeticos.js";
 import { dataBr, topSolo, type LeitorDeRecordes, type Modalidade, type PartidaRecente, type Recorde } from "../auth/recordes.js";
 import type { ProgressoDoJogador } from "../auth/progresso.js";
 import type { NovoRecordeDaPartida } from "../game/useNovoRecorde.js";
+import { verboFaltar } from "./faltaXp.js";
 
 const NUM = new Intl.NumberFormat("pt-BR");
 /** A pontuação com sinal, como no placar: +320, −45, 0. */
@@ -57,6 +59,25 @@ export function MeusRecordes({ progresso, leitor, onFechar }: {
   leitor: LeitorDeRecordes | null;
   onFechar: () => void;
 }) {
+  return (
+    <div className="ov" onClick={onFechar}>
+      <div className="ovcard recordes" role="dialog" aria-modal="true" aria-labelledby="rec-titulo" onClick={(e) => e.stopPropagation()}>
+        <h2 id="rec-titulo"><span aria-hidden>🏆</span> Meus Recordes</h2>
+        <ConteudoDosRecordes progresso={progresso} leitor={leitor} />
+        <button className="btn gold rec-fechar" onClick={() => { sfxTap(); onFechar(); }}>Voltar</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * O CORPO de "Meus recordes" — evolução, próximo desbloqueio, Top 3 Solo/Online (com o Top 3 "neste aparelho")
+ * e últimas partidas — sem moldura. É o mesmo na tela própria (🏆) e na aba "Meus recordes" do Ranking.
+ */
+export function ConteudoDosRecordes({ progresso, leitor }: {
+  progresso: ProgressoDoJogador | null;
+  leitor: LeitorDeRecordes | null;
+}) {
   const [aba, setAba] = useState<Modalidade>("solo");
   const [solo] = useState<Recorde[]>(() => topSolo());
   const [online, setOnline] = useState<DadosOnline | null>(null);
@@ -79,13 +100,13 @@ export function MeusRecordes({ progresso, leitor, onFechar }: {
   const fracaoDoNivel = progresso && progresso.xpDoNivel > 0 ? Math.min(1, progresso.xpNoNivel / progresso.xpDoNivel) : 0;
 
   return (
-    <div className="ov" onClick={onFechar}>
-      <div className="ovcard recordes" role="dialog" aria-modal="true" aria-labelledby="rec-titulo" onClick={(e) => e.stopPropagation()}>
-        <h2 id="rec-titulo"><span aria-hidden>🏆</span> Meus Recordes</h2>
         <div className="rec-lista">
           {/* ── MINHA EVOLUÇÃO ── */}
           <section className="rec-secao rec-evolucao" aria-labelledby="rec-evo">
-            <h3 id="rec-evo" className="rec-titulo">Minha evolução</h3>
+            <div className="rec-cabeca">
+              <h3 id="rec-evo" className="rec-titulo">Minha evolução</h3>
+              {progresso && <SeloDaOrigem origem="conta" />}
+            </div>
             {progresso ? (
               <>
                 <div className="rec-nivel"><span>Nível</span><b>{progresso.nivel}</b><span className="rec-total">{NUM.format(progresso.xpTotal)} XP no total</span></div>
@@ -94,14 +115,14 @@ export function MeusRecordes({ progresso, leitor, onFechar }: {
                   <i style={{ width: `${Math.round(fracaoDoNivel * 100)}%` }} />
                 </div>
                 <p className="rec-linha-txt">
-                  <b>{NUM.format(progresso.xpNoNivel)}</b> / {NUM.format(progresso.xpDoNivel)} XP neste nível · faltam{" "}
+                  <b>{NUM.format(progresso.xpNoNivel)}</b> / {NUM.format(progresso.xpDoNivel)} XP neste nível · {verboFaltar(Math.max(0, progresso.xpDoNivel - progresso.xpNoNivel))}{" "}
                   <b>{NUM.format(Math.max(0, progresso.xpDoNivel - progresso.xpNoNivel))} XP</b> para o nível {progresso.nivel + 1}
                 </p>
                 {progresso.sequencia && progresso.sequencia.recorde > 0 && (
                   <p className="rec-linha-txt">🔥 Recorde de sequência: <b>{progresso.sequencia.recorde} {progresso.sequencia.recorde === 1 ? "dia" : "dias"}</b></p>
                 )}
               </>
-            ) : <p className="rec-vazio">O XP vem das partidas online com outras pessoas. Jogue uma para começar a evoluir.</p>}
+            ) : <p className="rec-vazio">O XP da conta vem das partidas online com outras pessoas e das partidas contra os bots valendo XP na conta. Jogue uma para começar a evoluir.</p>}
           </section>
 
           {/* ── PRÓXIMO DESBLOQUEIO ── */}
@@ -113,7 +134,7 @@ export function MeusRecordes({ progresso, leitor, onFechar }: {
                   <AmostraDoItem id={proximo.id} />
                   <div className="rec-item-txt">
                     <b>{proximo.nome}</b>
-                    <span>no nível {proximo.nivel}{alvo !== null && progresso.xpTotal < alvo ? ` · faltam ${NUM.format(alvo - progresso.xpTotal)} XP` : ""}</span>
+                    <span>no nível {proximo.nivel}{alvo !== null && progresso.xpTotal < alvo ? ` · ${verboFaltar(alvo - progresso.xpTotal)} ${NUM.format(alvo - progresso.xpTotal)} XP` : ""}</span>
                     {fracaoAteOItem !== null && (
                       <div className="rec-barra fina" role="progressbar" aria-label={`Progresso até o nível ${proximo.nivel}`}
                         aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fracaoAteOItem * 100)}>
@@ -173,9 +194,6 @@ export function MeusRecordes({ progresso, leitor, onFechar }: {
             </section>
           )}
         </div>
-        <button className="btn gold rec-fechar" onClick={() => { sfxTap(); onFechar(); }}>Voltar</button>
-      </div>
-    </div>
   );
 }
 
@@ -204,7 +222,7 @@ export function NovoRecorde({ recorde, onFechar }: { recorde: NovoRecordeDaParti
     <div className={`novorecorde${saindo ? " saindo" : ""}`} role="status" aria-live="polite"
       onClick={(e) => { e.stopPropagation(); setSaindo(true); }}>
       <div className={`nr-cartao ${medalha}`}>
-        <span className="nr-coroa" aria-hidden><Crown size={52} /></span>
+        <span className="nr-coroa" aria-hidden><CoroaReal size={60} /></span>
         <span className="nr-brilho" aria-hidden />
         <b className="nr-titulo">NOVO RECORDE!</b>
         <span className="nr-posicao">{ORDINAL[recorde.posicao - 1]} do seu Top 3 · {recorde.modo === "solo" ? "Solo" : "Online"}</span>

@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:e2e": "npm run build:e2e && playwright test && npm run test:e2e:progresso && npm run test:e2e:analytics && npm run test:e2e:nativo",
+    "test:e2e": "npm run build:e2e && playwright test && npm run test:e2e:progresso && npm run test:e2e:analytics && npm run test:e2e:nativo && npm run test:e2e:torneio",
     "build:e2e": "vite build --mode e2e",
     "build:e2e-progresso": "vite build --mode e2e-progresso --outDir dist-e2e-progresso",
     "test:e2e:progresso": "npm run build:e2e-progresso && playwright test -c playwright.progresso.config.ts",
@@ -18,7 +18,15 @@
     "build:e2e-nativo": "vite build --mode e2e-nativo --outDir dist-e2e-nativo",
     "test:e2e:nativo": "npm run build:e2e-nativo && playwright test -c playwright.nativo.config.ts",
     "test:e2e:sequencia": "npm run build:e2e-sequencia && playwright test -c playwright.sequencia.config.ts",
-    "test:e2e:sequencia:compat": "npm run build:e2e-sequencia && playwright test -c playwright.sequencia-compat.config.ts"
+    "test:e2e:sequencia:compat": "npm run build:e2e-sequencia && playwright test -c playwright.sequencia-compat.config.ts",
+    "build:e2e-xp-recompensa": "vite build --mode e2e-xp-recompensa --outDir dist-e2e-xp-recompensa",
+    "test:e2e:xp-recompensa": "npm run build:e2e-xp-recompensa && playwright test -c playwright.xp-recompensa.config.ts",
+    "build:e2e-xp-torneio": "vite build --mode e2e-xp-torneio --outDir dist-e2e-xp-torneio",
+    "test:e2e:xp-torneio": "npm run build:e2e-xp-torneio && playwright test -c playwright.xp-torneio.config.ts",
+    "build:e2e-torneio": "vite build --mode e2e-torneio --outDir dist-e2e-torneio",
+    "test:e2e:torneio": "npm run build:e2e-torneio && playwright test -c playwright.torneio.config.ts",
+    "build:e2e-ranking": "vite build --mode e2e-ranking --outDir dist-e2e-ranking",
+    "test:e2e:ranking": "npm run build:e2e-ranking && playwright test -c playwright.ranking.config.ts"
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

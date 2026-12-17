@@ -13,9 +13,15 @@ import { anunciarFimDePartida } from "../analytics/partida.js";
 import { InsigniaEmLinha, etiquetaDoAvatar } from "./Insignia.js";
 import { BalaoSocial, BotaoSocial, reacoesDaMesa, type MesaMultiplayer } from "./MesaOnline.js";
 import { useXpDaPartida, xpParaExibir } from "../game/xpDaPartida.js";
-import { XpNoFim, XpPendente } from "./Progresso.js";
+import { XpDetalhes, XpNoFim, XpPendente } from "./Progresso.js";
+import { useCelebracaoDoXp } from "../game/useCelebracaoDoXp.js";
+import { SubidaDeNivel, XpConquistado } from "./CelebracaoDoXp.js";
+import { RecompensaDaPartidaTela } from "./RecompensaDaPartida.js";
+import { recompensaDaConta } from "../game/recompensaDoXp.js";
+import { useRecompensaLocalDaPartida } from "../game/useRecompensaLocal.js";
 import { NovoRecorde } from "./Recordes.js";
 import { useNovoRecorde } from "../game/useNovoRecorde.js";
+import { PartidaIndividual } from "../game/partidaIndividual.js";
 import { leitorDeRecordesConfigurado, marcarCelebrado } from "../auth/recordes.js";
 
 /**
@@ -36,11 +42,13 @@ const MARCOS: Record<Etapa, number> = {
 const DUR_CONTAGEM = TEMPOS.fim.duracaoContagem;
 
 export function PlacarFinal({
-  game, onRestart, onHome, mp,
+  game, onRestart, onHome, mp, onResultadoVisto,
 }: {
   game: LeituraDaPartida;
   onRestart: () => void;
   onHome: () => void;
+  /** Só na partida individual: o resultado apareceu INTEIRO, e o jogo salvo pode sair. */
+  onResultadoVisto?: () => void;
   /** Presente só no multiplayer: resolve o avatar de cada assento e abre a conversa do fim. */
   mp?: MesaMultiplayer;
 }) {
@@ -70,6 +78,22 @@ export function PlacarFinal({
     mp ? leitorDeRecordesConfigurado() : null);
   const [recordeFechado, setRecordeFechado] = useState(false);
 
+  // A EXPERIÊNCIA DO XP (28/11/2026): animada só na PRIMEIRA vez deste lançamento nesta conta e neste
+  // aparelho; a subida de nível abre depois da encenação e do "novo recorde", uma vez, e se fecha com
+  // um toque. Sem crédito confirmado, nada é celebrado (e a partida fica pendente para a Home).
+  // REGRA 3: crédito com composição nova abre a SEQUÊNCIA DE RECOMPENSA (no lugar do painel antigo da subida);
+  // o painel só abre quando a sequência pode abrir (a tela terminou a encenação).
+  const ehRegra3 = !!xp?.credito.composicaoV3;
+  const cel = useCelebracaoDoXp(xp, mp?.matchId, buscaDoXp.fase, !ehRegra3 || etapa === "completo");
+  const recompensaDaConta3 = useMemo(
+    () => (ehRegra3 && cel.resultado ? recompensaDaConta(xp, cel.resultado.referencia) : null),
+    [ehRegra3, xp, cel.resultado],
+  );
+  const [sequenciaFechada, setSequenciaFechada] = useState(false);
+  // XP LOCAL (partida individual): a sequência de "neste aparelho", uma vez por partida.
+  const recompensaDoAparelho = useRecompensaLocalDaPartida(game, etapa === "completo" && !mp);
+  const [localFechada, setLocalFechada] = useState(false);
+
   // PARA A MEDIÇÃO: a MINHA posição e se ela é dividida com alguém. Não o placar bruto — só o
   // resultado que responde "quem termina em que lugar volta a jogar?".
   const modo = mp ? "online" : "local";
@@ -83,8 +107,18 @@ export function PlacarFinal({
   useEffect(() => {
     if (fimAnunciado.current) return;
     fimAnunciado.current = true;
-    anunciarFimDePartida({ modo, posicao: minhaPosicao, empate: meuEmpate, partidaId: mp?.matchId });
-  }, [modo, minhaPosicao, meuEmpate, mp?.matchId]);
+    // Na individual, o id local também deduplica: um resultado recuperado não conta o fim outra vez.
+    const partidaId = mp?.matchId ?? (game instanceof PartidaIndividual ? game.idDaPartida : undefined);
+    anunciarFimDePartida({ modo, posicao: minhaPosicao, empate: meuEmpate, partidaId });
+  }, [modo, minhaPosicao, meuEmpate, mp?.matchId, game]);
+
+  const jogarDeNovo = () => {
+    analytics.track("rematch_clicked", minhaPosicao === undefined ? { modo } : { modo, posicao: minhaPosicao });
+    onRestart();
+  };
+
+  const resultadoInteiro = etapa === "completo";
+  useEffect(() => { if (resultadoInteiro) onResultadoVisto?.(); }, [resultadoInteiro, onResultadoVisto]);
 
   // ---- encenação ----
   //
@@ -206,11 +240,7 @@ export function PlacarFinal({
               <button
                 className="btn gold"
                 autoFocus
-                onClick={() => {
-                  sfxTap();
-                  analytics.track("rematch_clicked", minhaPosicao === undefined ? { modo } : { modo, posicao: minhaPosicao });
-                  onRestart();
-                }}
+                onClick={() => { sfxTap(); jogarDeNovo(); }}
               >
                 {venci ? "Jogar novamente" : "Revanche"}
               </button>
@@ -299,7 +329,7 @@ export function PlacarFinal({
                   "entra na Fase 7" — promessa de algo que o jogo não entregava. Agora é o crédito
                   que o banco confirmou para ESTA partida, e o nível relido depois dele. Por último
                   na coluna e em tom menor: quem venceu continua sendo o assunto desta tela. */}
-              {xp ? <XpNoFim xp={xp} matchId={mp?.matchId} /> : <XpPendente fase={buscaDoXp.fase} />}
+              {xp && cel.resultado && cel.animar ? <XpAnimado xp={xp} cel={cel} matchId={mp?.matchId} /> : xp ? <XpNoFim xp={xp} matchId={mp?.matchId} /> : <XpPendente fase={buscaDoXp.fase} />}
             </>
           )}
         </div>
@@ -309,6 +339,36 @@ export function PlacarFinal({
       {completo && novoRecorde && !recordeFechado && (
         <NovoRecordeUmaVez recorde={novoRecorde} onFechar={() => setRecordeFechado(true)} />
       )}
+      {completo && !(novoRecorde && !recordeFechado) && cel.resultado && cel.subidaAberta && !ehRegra3 && (
+        <SubidaDeNivel r={cel.resultado} onFechar={cel.fecharSubida} />
+      )}
+      {completo && !(novoRecorde && !recordeFechado) && recompensaDaConta3 && cel.animar && !sequenciaFechada && (
+        <RecompensaDaPartidaTela
+          r={recompensaDaConta3}
+          rotuloContinuar="Jogar novamente"
+          onContinuar={() => { setSequenciaFechada(true); cel.fecharSubida(); jogarDeNovo(); }}
+          onFechar={() => { setSequenciaFechada(true); cel.fecharSubida(); }}
+        />
+      )}
+      {completo && !(novoRecorde && !recordeFechado) && recompensaDoAparelho && !localFechada && (
+        <RecompensaDaPartidaTela
+          r={recompensaDoAparelho}
+          rotuloContinuar="Jogar novamente"
+          onContinuar={() => { setLocalFechada(true); jogarDeNovo(); }}
+          onFechar={() => setLocalFechada(true)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A EXPERIÊNCIA CONQUISTADA animada (primeira vez deste lançamento) + a conta e a sequência de sempre. */
+function XpAnimado({ xp, cel, matchId }: { xp: NonNullable<ReturnType<typeof xpParaExibir>>; cel: ReturnType<typeof useCelebracaoDoXp>; matchId?: string }) {
+  if (!cel.resultado) return null;
+  return (
+    <div className="fimxp-animado">
+      <XpConquistado r={cel.resultado} posicao={xp.credito.posicao} onVerSubida={cel.subiu ? cel.abrirSubida : undefined} />
+      <XpDetalhes xp={xp} matchId={matchId} />
     </div>
   );
 }

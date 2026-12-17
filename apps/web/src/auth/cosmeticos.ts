@@ -11,6 +11,7 @@
 //
 // FALHA NUNCA ATRAPALHA: sem sessão, sem a migração aplicada, banco fora ou resposta estranha, a
 // vitrine some (`null`) e o jogo é o de sempre.
+import { NIVEL_DO_AVATAR, type Avatar } from "../ui/avatares.js";
 import { clienteCompartilhado } from "./clienteSupabase.js";
 import { identidadeConfigurada } from "./identidade.js";
 import { chaveDaSessao } from "./progresso.js";
@@ -22,7 +23,8 @@ import { marcadorDeSessao } from "./sessaoNativa.js";
 // uma linha em `CATEGORIAS` e os itens dela no `CATALOGO` — mais a coluna e a porta no banco, com o
 // nível conferido lá. A vitrine, a celebração e o contador da Home já leem tudo daqui.
 //
-// Hoje existem as quatro abaixo. "avatar" está no tipo para marcar o lugar, e NÃO tem item.
+// Desde 01/12/2026, os AVATARES também: só os desbloqueáveis por nível (os livres não são conquista). Desde 15/12/2026
+// os oito bichos regulares são livres: raposa, macaco, tucano e unicórnio saíram daqui (deixaram de ser recompensa).
 export type Categoria = "moldura" | "baralho" | "mesa" | "reacao" | "avatar";
 
 export interface DescricaoDaCategoria {
@@ -37,6 +39,7 @@ export interface DescricaoDaCategoria {
 
 /** As categorias com item, NA ORDEM da vitrine. */
 export const CATEGORIAS: readonly DescricaoDaCategoria[] = [
+  { id: "avatar", nome: "Avatares", exclusiva: false },
   { id: "moldura", nome: "Molduras", exclusiva: false },
   { id: "baralho", nome: "Baralhos", exclusiva: false },
   { id: "mesa", nome: "Mesas", exclusiva: true },
@@ -64,6 +67,7 @@ export type Reacao = (typeof REACOES)[number];
 export const REACOES_LIVRES: readonly Reacao[] = ["risada", "choro"];
 
 export type ItemId =
+  | `avatar-${Avatar}`
   | `moldura-${EstiloDeMoldura}` | `baralho-${EstiloDeBaralho}` | `mesa-${Toalha}` | `reacao-${Reacao}`;
 
 export interface ItemDoCatalogo {
@@ -79,7 +83,7 @@ export interface ItemDoCatalogo {
   toalha?: Toalha;
 }
 
-const item = (categoria: Exclude<Categoria, "avatar">, valor: string, nivel: number, nome: string, descricao: string): ItemDoCatalogo => ({
+const item = (categoria: Categoria, valor: string, nivel: number, nome: string, descricao: string): ItemDoCatalogo => ({
   id: `${categoria}-${valor}` as ItemId, categoria, nivel, nome, descricao, valor,
   ...(categoria === "mesa" ? { toalha: valor as Toalha } : {}),
 });
@@ -112,6 +116,22 @@ export const CATALOGO: readonly ItemDoCatalogo[] = [
   item("reacao", "coroa", 6, "Coroa", "“Viva o Rei! 👑” no balão de ouro. Uma por mão."),
   item("reacao", "caveira", 10, "Caveira / Azar", "💀 “Que azar!” no balão grande. Uma por mão."),
   item("reacao", "aplauso", 14, "Aplauso", "👏 “Aplausos!” no balão grande. Uma por mão."),
+  // os avatares não se equipam: ficam disponíveis na escolha de avatar de todas as modalidades
+  item("avatar", "leao-imperial", NIVEL_DO_AVATAR["leao-imperial"], "Leão Imperial", "Épico. Juba de fogo e coroa de ouro cravejada. Os quatro da mesa veem."),
+  item("avatar", "fenix", NIVEL_DO_AVATAR.fenix, "Fênix Dourada", "Lendário. Asas em chamas e penacho de ouro. Os quatro da mesa veem."),
+  item("avatar", "dragao", NIVEL_DO_AVATAR.dragao, "Dragão Real", "Supremo. Chifres de ouro e a coroa do KING com os naipes. Os quatro da mesa veem."),
+  // A COLEÇÃO ROYAL (15/12/2026): onze personagens, todos por nível (nenhum livre). Também não se equipam.
+  item("avatar", "escudeira", NIVEL_DO_AVATAR.escudeira, "Escudeira", "A Destemida. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "aprendiz", NIVEL_DO_AVATAR.aprendiz, "Aprendiz", "O Curioso. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "princesa", NIVEL_DO_AVATAR.princesa, "Princesa", "A Prodígio. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "bobo", NIVEL_DO_AVATAR.bobo, "Bobo da Corte", "O Brincalhão. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "principe", NIVEL_DO_AVATAR.principe, "Príncipe", "O Charmoso. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "duquesa", NIVEL_DO_AVATAR.duquesa, "Duquesa", "A Elegante. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "valete", NIVEL_DO_AVATAR.valete, "Valete de Espadas", "O Ousado. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "mestre", NIVEL_DO_AVATAR.mestre, "Mestre do Baralho", "O Contador de Histórias. Coleção Royal, na escolha de avatar de todas as modalidades."),
+  item("avatar", "rainha", NIVEL_DO_AVATAR.rainha, "Rainha de Copas", "Especial Royal, épico. Tiara de ouro com a gema de copas. Os quatro da mesa veem."),
+  item("avatar", "rei", NIVEL_DO_AVATAR.rei, "Rei de Ouros", "Especial Royal, lendário. A coroa grande e a barba do veterano. Os quatro da mesa veem."),
+  item("avatar", "imperador", NIVEL_DO_AVATAR.imperador, "Imperador Royal", "Especial Royal máximo. Coroa imperial com os quatro naipes, manto de arminho e resplendor de ouro. Os quatro da mesa veem."),
 ];
 
 /** O item de uma toalha. */
@@ -161,8 +181,15 @@ export const proximoDesbloqueio = (nivel: number): ItemDoCatalogo | null => DESB
 // é o último lido de `meu_progresso` nesta sessão do app (memória, nunca disco). Quem decide é o
 // servidor, que pergunta ao banco; isto é apresentação. Sem leitura, só as livres aparecem abertas.
 let nivelConhecido: number | null = null;
-export function lembrarNivel(n: number | null): void { nivelConhecido = n; }
+let xpConhecido: number | null = null;
+/** Guarda o nível (e o XP total, para o seletor dizer "faltam N XP") lidos do banco. Memória, nunca disco. */
+export function lembrarNivel(n: number | null, xpTotal: number | null = null): void {
+  nivelConhecido = n;
+  xpConhecido = n === null ? null : xpTotal;
+}
 export function nivelLembrado(): number | null { return nivelConhecido; }
+/** O XP total da CONTA lido nesta execução, ou `null`. Só apresentação ("faltam N XP"). */
+export function xpLembrado(): number | null { return xpConhecido; }
 
 // ───────────────────────── leitura e escrita no banco ─────────────────────────
 

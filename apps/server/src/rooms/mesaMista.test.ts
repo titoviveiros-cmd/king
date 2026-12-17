@@ -21,7 +21,7 @@ import {
   type AcaoRecusada, type AtualizacaoDeEstado, type BoasVindas, type MensagemSocialDifundida,
 } from "../protocol/index.js";
 import { ASSENTOS, MIN_HUMANOS } from "./KingRoom.js";
-import { AVATAR_PADRAO, AVATARES, NOMES_DE_BOT } from "./identidade.js";
+import { AVATAR_PADRAO, AVATARES, AVATARES_LIVRES, NOMES_DE_BOT } from "./identidade.js";
 import { COOLDOWN_MS, MENSAGENS_SOCIAIS } from "./social.js";
 
 let colyseus: ColyseusTestServer;
@@ -104,7 +104,8 @@ function escutar(sdk: SdkRoom): Cliente {
  * quer exercitar o conflito passa o avatar explicitamente.
  */
 let proximoAvatar = 0;
-const avatarDeTeste = () => AVATARES[proximoAvatar++ % AVATARES.length];
+// Só os livres (os oito bichos regulares desde 15/12/2026): os outros exigem conta com nível e ficariam pendentes.
+const avatarDeTeste = () => AVATARES_LIVRES[proximoAvatar++ % AVATARES_LIVRES.length];
 
 const opcoes = (nick: string, avatar?: unknown) =>
   ({ protocolVersion: PROTOCOL_VERSION, nick, avatar: avatar ?? avatarDeTeste() });
@@ -279,7 +280,7 @@ describe("2 · composições oficiais da mesa", () => {
     dono.sdk.send("CLIENT_REMOVE_BOT", { seat: 3 });
     await ate(() => bots(dono) === 2, 8000, "bot removido");
     // um bicho livre: o padrão pode estar com um bot, e quem entra com bicho em uso fica pendente
-    const livre = AVATARES.find((av) => !assentosDe(dono).some((a) => a.avatar === av));
+    const livre = AVATARES_LIVRES.find((av) => !assentosDe(dono).some((a) => a.avatar === av));
     const raiza = await entrar(codigo, "Raiza", livre);
     await ate(() => ocupados(dono) === 4, 8000, "quatro assentos");
     dono.sdk.send("CLIENT_SET_READY", { ready: true });
@@ -663,13 +664,13 @@ describe("7 · reconnect com bots na mesa", () => {
 
 describe("8 · avatar viaja pelo protocolo e vale para todos", () => {
   it("o avatar escolhido entra no estado autoritativo e o OUTRO cliente vê o mesmo", async () => {
-    const { dono, codigo } = await criarSala("Tito", "raposa");
+    const { dono, codigo } = await criarSala("Tito", "panda");
     const raiza = await entrar(codigo, "Raiza", "sapo");
     await ate(() => ocupados(dono) === 2, 8000, "dois sentados");
 
     // cada um vê os DOIS avatares, iguais nos dois aparelhos
     for (const c of [dono, raiza]) {
-      expect(assentosDe(c)[0].avatar).toBe("raposa");
+      expect(assentosDe(c)[0].avatar).toBe("panda");
       expect(assentosDe(c)[1].avatar).toBe("sapo");
     }
   });
@@ -709,7 +710,7 @@ describe("8 · avatar viaja pelo protocolo e vale para todos", () => {
   });
 
   it("o avatar SOBREVIVE ao reconnect, e continua igual para quem ficou", async () => {
-    const { dono, codigo } = await criarSala("Tito", "unicornio");
+    const { dono, codigo } = await criarSala("Tito", "panda");
     const raiza = await entrar(codigo, "Raiza", "coruja");
     await ate(() => ocupados(dono) === 2, 8000, "dois sentados");
     await addBot(dono, 2);
@@ -730,12 +731,12 @@ describe("8 · avatar viaja pelo protocolo e vale para todos", () => {
     await ate(() => assentosDe(dono)[dela].connected, 8000, "reconectada");
     expect(assentosDe(dono)[dela].avatar).toBe("coruja");
     expect(assentosDe(volta)[dela].avatar).toBe("coruja");
-    expect(assentosDe(volta)[0].avatar).toBe("unicornio");
+    expect(assentosDe(volta)[0].avatar).toBe("panda");
   }, 30_000);
 
   it("o assento liberado volta ao padrão — o avatar não fica de herança para o próximo", async () => {
     const { dono, codigo } = await criarSala("Tito", "panda");
-    const raiza = await entrar(codigo, "Raiza", "unicornio");
+    const raiza = await entrar(codigo, "Raiza", "coruja");
     await ate(() => ocupados(dono) === 2, 8000, "dois sentados");
     const dela = raiza.boasVindas!.you.seat;
 
@@ -751,21 +752,21 @@ describe("8 · avatar viaja pelo protocolo e vale para todos", () => {
   // envelhecido no caminho. Estes testes exercitam justamente o que o frontend não alcança.
 
   it("quem pede um avatar já ocupado ENTRA MESMO ASSIM, mas sem avatar", async () => {
-    const { dono, codigo } = await criarSala("Tito", "unicornio");
-    const raiza = await entrar(codigo, "Raiza", "unicornio");
+    const { dono, codigo } = await criarSala("Tito", "coruja");
+    const raiza = await entrar(codigo, "Raiza", "coruja");
     await ate(() => ocupados(dono) === 2, 8000, "dois sentados");
     const dela = raiza.boasVindas!.you.seat;
 
     // Recusar a ENTRADA por causa de um desenho seria desproporcional: ela entra, senta, vê a
     // sala. O que ela não faz é ganhar um bicho que não pediu.
-    expect(assentosDe(dono)[0].avatar).toBe("unicornio");
+    expect(assentosDe(dono)[0].avatar).toBe("coruja");
     expect(assentosDe(dono)[dela].avatar).toBe("");
     expect(raiza.boasVindas).not.toBeNull();
   });
 
   it("PENDENTE não fica pronta, e a mesa não começa sem ela resolver", async () => {
-    const { dono, codigo } = await criarSala("Tito", "unicornio");
-    const raiza = await entrar(codigo, "Raiza", "unicornio");
+    const { dono, codigo } = await criarSala("Tito", "coruja");
+    const raiza = await entrar(codigo, "Raiza", "coruja");
     await ate(() => ocupados(dono) === 2, 8000, "dois sentados");
     await addBot(dono, 2);
     await addBot(dono, 3);
@@ -783,8 +784,8 @@ describe("8 · avatar viaja pelo protocolo e vale para todos", () => {
     expect(sala(dono).status).toBe("lobby");
 
     // 3 · Resolvida a identidade, o caminho destrava — e só então.
-    raiza.sdk.send("CLIENT_SET_AVATAR", { avatar: "sapo" });
-    await ate(() => assentosDe(dono)[dela].avatar === "sapo", 8000, "escolha aceita");
+    raiza.sdk.send("CLIENT_SET_AVATAR", { avatar: "leao" }); // o único livre que sobrou (os bots têm Panda e Sapo)
+    await ate(() => assentosDe(dono)[dela].avatar === "leao", 8000, "escolha aceita");
     raiza.sdk.send("CLIENT_SET_READY", { ready: true });
     await ate(() => sala(dono).status === "playing", 10_000, "iniciou depois da escolha");
   }, 30_000);
@@ -810,13 +811,13 @@ describe("8 · avatar viaja pelo protocolo e vale para todos", () => {
     // Sem espera entre os dois envios: é o mais perto de "ao mesmo tempo" que se consegue montar,
     // e é o suficiente — a sala processa mensagens em fila, então o desempate acontece aqui
     // dentro, não no relógio de quem clicou.
-    dono.sdk.send("CLIENT_SET_AVATAR", { avatar: "unicornio" });
-    raiza.sdk.send("CLIENT_SET_AVATAR", { avatar: "unicornio" });
+    dono.sdk.send("CLIENT_SET_AVATAR", { avatar: "coruja" });
+    raiza.sdk.send("CLIENT_SET_AVATAR", { avatar: "coruja" });
     await ate(() => dono.rejeicoes.length + raiza.rejeicoes.length > 0, 8000, "a recusa do segundo");
     // A recusa chega por mensagem direta; a troca do vencedor chega pelo patch do Schema, que é
     // outro canal. Esperar só a recusa leria o estado meio passo antes de ele existir.
-    await ate(() => assentosDe(dono).some((x) => x.avatar === "unicornio"), 8000, "o unicornio do vencedor");
-    await ate(() => assentosDe(raiza).some((x) => x.avatar === "unicornio"), 8000, "e no outro aparelho");
+    await ate(() => assentosDe(dono).some((x) => x.avatar === "coruja"), 8000, "a coruja do vencedor");
+    await ate(() => assentosDe(raiza).some((x) => x.avatar === "coruja"), 8000, "e no outro aparelho");
 
     // QUEM ganha não se afirma aqui, e essa omissão é o teste: são dois sockets, e a ordem em que
     // o servidor recebe é do sistema operacional, não do roteiro. O que a regra promete não é
@@ -828,7 +829,7 @@ describe("8 · avatar viaja pelo protocolo e vale para todos", () => {
 
     expect(perdedor.rejeicoes.at(-1)!.code).toBe("AVATAR_TAKEN");
     expect(vencedor.rejeicoes).toHaveLength(0);
-    expect(assentosDe(dono)[dele].avatar).toBe("unicornio");
+    expect(assentosDe(dono)[dele].avatar).toBe("coruja");
     // O RECUSADO FICA COM O QUE TINHA. Não vira padrão, não vira "outro qualquer": ele pediu uma
     // coisa, não conseguiu, e nada mais muda.
     expect(assentosDe(dono)[dele2].avatar).toBe(dele2 === 0 ? "leao" : "coruja");
@@ -1033,9 +1034,9 @@ describe("9 · mensagem social chega igual para todos", () => {
 
 describe("9 · o bot não copia o avatar de quem já está na mesa", () => {
   it("humano escolhe a dama; o bot do assento 2 pega outra coisa", async () => {
-    // O assento 2 preferiria "raposa" — é o determinismo. Mas a Raiza chegou primeiro.
+    // O assento 2 preferiria "panda" (determinismo, só entre os avatares de bot). Mas a Raiza chegou primeiro.
     const { dono, codigo } = await criarSala("Tito", "leao");
-    await entrar(codigo, "Raiza", "raposa");
+    await entrar(codigo, "Raiza", "panda");
     await ate(() => ocupados(dono) === 2, 8000, "dois sentados");
     await addBot(dono, 2);
 
@@ -1045,7 +1046,7 @@ describe("9 · o bot não copia o avatar de quem já está na mesa", () => {
   });
 
   it("mesa cheia: quatro identidades, quatro desenhos diferentes", async () => {
-    const { dono, codigo } = await criarSala("Tito", "tucano");
+    const { dono, codigo } = await criarSala("Tito", "coruja");
     await entrar(codigo, "Raiza", "sapo");
     await ate(() => ocupados(dono) === 2, 8000, "dois sentados");
     await addBot(dono, 2);

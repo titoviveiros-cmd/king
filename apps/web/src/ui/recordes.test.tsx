@@ -85,7 +85,7 @@ describe("Top 3 SOLO, neste aparelho", () => {
     expect(a.idDaPartida).not.toBe(b.idDaPartida);
     // e a Home exclui a depuração pela URL (?seed= / ?mao=)
     const hook = readFileSync(new URL("../game/useKingGame.ts", import.meta.url), "utf8");
-    expect(hook).toContain("{ recordes: seed === null && mao === null }");
+    expect(hook).toContain("recordes: seed === null && mao === null,");
   });
 });
 
@@ -160,6 +160,11 @@ describe("a TELA Meus Recordes", () => {
   const tela = (p: ProgressoDoJogador | null, comLeitor = true) => parse(renderToStaticMarkup(
     <MeusRecordes progresso={p} leitor={comLeitor ? criarLeitorDeRecordes(async () => null) : null} onFechar={noop} />));
 
+  it("CONCORDÂNCIA do que falta: 'falta 1 XP' e 'faltam 2 XP'", () => {
+    expect(tela({ ...progresso!, xpNoNivel: 399 }).querySelector(".rec-evolucao")!.text).toContain("falta 1 XP para o nível 8");
+    expect(tela({ ...progresso!, xpNoNivel: 398 }).querySelector(".rec-evolucao")!.text).toContain("faltam 2 XP para o nível 8");
+  });
+
   it("MINHA EVOLUÇÃO com os números do banco: nível, XP total, XP do nível, quanto falta, recorde de sequência", () => {
     const r = tela(progresso);
     expect(r.querySelector(".rec-nivel b")!.text).toBe("7");
@@ -175,7 +180,9 @@ describe("a TELA Meus Recordes", () => {
     expect(r.querySelector(".rec-item-txt b")!.text).toBe("Mesa Azul Royal".replace("Mesa ", ""));
     expect(r.querySelector(".rec-item-txt")!.text).toContain("no nível 8");
     expect(r.querySelector(".rec-item .tema-amostra")!.getAttribute("data-tema")).toBe("azul");
-    expect(tela({ ...progresso, nivel: 18 }).querySelector(".rec-proximo")!.text).toContain("Todos os itens da Coroa desbloqueados");
+    expect(tela({ ...progresso, nivel: 18 }).querySelector(".rec-proximo")!.text).toContain("Leão Imperial");
+    expect(tela({ ...progresso, nivel: 26 }).querySelector(".rec-proximo")!.text).toContain("Imperador Royal");
+    expect(tela({ ...progresso, nivel: 30 }).querySelector(".rec-proximo")!.text).toContain("Todos os itens da Coroa desbloqueados");
   });
 
   it("TOP 3: vazio honesto antes do 1º jogo; com recordes, ouro/prata/bronze, sinal, data brasileira e modalidade", () => {

@@ -1,0 +1,128 @@
+/* A SEQUÊNCIA DE RECOMPENSA (RecompensaDaPartida.tsx): roxo e dourado, coroa, brilho curto. Tudo por CSS, uma
+   passada só; com movimento reduzido nada se mexe. Cabe em 320×568 (retrato), 568×320, 667×375 e 852×393: o corpo
+   rola se faltar altura, mas o botão de continuar NUNCA sai da tela. */
+.rc-scrim{position:fixed;inset:0;z-index:140;display:flex;align-items:center;justify-content:center;
+  height:var(--alturaUtil,100vh);padding:max(6px,var(--st)) max(6px,var(--sr)) max(6px,var(--sb)) max(6px,var(--sl));
+  background:radial-gradient(120% 90% at 50% 0%,rgba(110,60,200,.55),rgba(10,4,20,.88) 70%);}
+.rc-painel{position:relative;z-index:4;display:flex;flex-direction:column;gap:clamp(4px,1.2vh,10px);
+  width:min(100%,780px);max-height:100%;padding:clamp(8px,1.8vh,16px) clamp(10px,2.4vw,18px);border-radius:18px;
+  background:linear-gradient(180deg,rgba(52,22,92,.98),rgba(22,8,42,.98));border:2px solid #f4c542;
+  box-shadow:0 0 44px -8px rgba(244,197,66,.8),inset 0 0 40px -20px rgba(155,108,255,.8);animation:rc-entra .38s ease-out 1;}
+@keyframes rc-entra{from{transform:scale(.94) translateY(8px);opacity:0}to{transform:none;opacity:1}}
+.rc-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);border:0;white-space:nowrap;}
+.rc-aviso{margin:0;padding:3px 10px;border-radius:10px;background:#5b1020;border:1px dashed #ffb3a8;color:#ffe9e4;font-weight:800;
+  font-size:clamp(.6rem,1.9vh,.78rem);text-align:center;}
+
+/* A — classificação */
+.rc-topo{position:relative;display:flex;align-items:center;gap:clamp(8px,2vw,14px);padding:clamp(4px,1vh,8px) clamp(8px,2vw,12px);
+  border-radius:14px;background:linear-gradient(90deg,rgba(244,197,66,.2),rgba(155,108,255,.14));border:1px solid rgba(244,197,66,.5);}
+.rc-coroa{flex:none;display:grid;place-items:center;width:clamp(36px,9vh,56px);filter:drop-shadow(0 3px 10px rgba(255,200,60,.7));
+  animation:rc-coroa .6s ease-out 1;}
+@keyframes rc-coroa{from{transform:translateY(-12px) scale(.8);opacity:0}to{transform:none;opacity:1}}
+.rc-medalha{display:grid;place-items:center;width:clamp(30px,7.5vh,44px);height:clamp(30px,7.5vh,44px);border-radius:50%;
+  font-family:var(--disp);font-weight:900;font-size:clamp(1rem,3.4vh,1.4rem);color:#1d0f33;
+  background:radial-gradient(circle at 35% 30%,#fff,var(--cor,#cfc3f0) 55%,#6a5a96);}
+.pos-prata{--cor:#dfe4ee}.pos-bronze{--cor:#e0a068}.pos-violeta{--cor:#b79cff}
+.rc-lugar{display:flex;flex-direction:column;min-width:0;flex:1 1 auto;line-height:1.1;}
+.rc-rotulo{font-family:var(--disp);font-weight:800;letter-spacing:.12em;font-size:clamp(.5rem,1.6vh,.66rem);color:#d9c7ff;}
+.rc-posicao{font-family:var(--disp);font-weight:900;font-size:clamp(1.15rem,4.6vh,1.9rem);color:#ffe38a;text-shadow:0 0 14px rgba(244,197,66,.6);}
+.rc-disputa{font-size:clamp(.62rem,2vh,.86rem);color:var(--ink);overflow-wrap:anywhere;}
+.rc-disputa .pos{color:#7ff0d2}.rc-disputa .neg{color:#ff9db5}
+.rc-pular{flex:none;align-self:flex-start;min-height:30px;padding:2px 12px;border-radius:999px;border:1px solid rgba(244,197,66,.6);
+  background:rgba(244,197,66,.12);color:#ffe9a8;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.9vh,.8rem);cursor:pointer;}
+.rc-pular:focus-visible,.rc-continuar:focus-visible,.rc-fechar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+
+/* corpo: duas colunas na paisagem, uma no retrato; rola se faltar altura */
+.rc-corpo{display:grid;grid-template-columns:1fr;gap:clamp(6px,1.4vh,12px);min-height:0;overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain;padding:2px;}
+@media (orientation:landscape){.rc-corpo{grid-template-columns:1.05fr .95fr;align-items:start;}}
+.rc-col{display:flex;flex-direction:column;gap:clamp(4px,1vh,8px);min-width:0;}
+
+/* B — contagem */
+.rc-xp{display:flex;flex-direction:column;align-items:center;opacity:0;transform:translateY(6px);}
+.rc-xp.on{opacity:1;transform:none;transition:opacity .3s,transform .3s;}
+.rc-ganho{font-family:var(--disp);font-weight:900;font-size:clamp(1.7rem,8.4vh,3rem);line-height:1;color:#ffe38a;
+  text-shadow:0 0 18px rgba(244,197,66,.75);font-variant-numeric:tabular-nums;}
+
+/* C — decomposição */
+.rc-decomp{list-style:none;margin:0;padding:clamp(3px,.9vh,7px) clamp(8px,2vw,12px);border-radius:12px;background:rgba(255,255,255,.05);
+  border:1px solid rgba(180,150,255,.22);display:flex;flex-direction:column;gap:clamp(1px,.5vh,4px);}
+.rc-decomp li{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:clamp(.62rem,2vh,.84rem);color:var(--ink);
+  animation:rc-linha .35s ease-out both;}
+.rc-decomp li small{margin-left:6px;color:#bfb0e6;font-size:.82em;}
+.rc-decomp li b{font-variant-numeric:tabular-nums;font-family:var(--disp);white-space:nowrap;}
+.rc-decomp li.pos b{color:#7ff0d2}.rc-decomp li.neg b{color:#ff9db5}
+.rc-decomp li.rc-total-linha{margin-top:2px;padding-top:3px;border-top:1px solid rgba(244,197,66,.5);font-weight:800;color:#ffe9a8;}
+.rc-decomp li.rc-total-linha b{color:#ffe38a;font-size:1.15em;}
+@keyframes rc-linha{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
+
+/* D/E — barra e nível */
+.rc-nivel{display:flex;flex-direction:column;gap:2px;padding:clamp(4px,1vh,8px) clamp(8px,2vw,12px);border-radius:12px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(180,150,255,.22);animation:rc-linha .4s ease-out both;}
+.rc-nivel-rotulo{font-family:var(--disp);font-weight:800;letter-spacing:.1em;text-transform:uppercase;font-size:clamp(.5rem,1.6vh,.66rem);color:#d9c7ff;}
+.rc-nivel-linha{display:flex;align-items:center;gap:8px;}
+.rc-selo{flex:none;padding:2px 10px;border-radius:999px;border:1px solid rgba(244,197,66,.6);background:rgba(244,197,66,.12);
+  color:#ffe9a8;font-family:var(--disp);font-weight:800;font-size:clamp(.74rem,2.5vh,1.05rem);white-space:nowrap;}
+.rc-selo b{color:#ffe38a;font-size:1.12em;}
+.rc-nivel.subiu .rc-selo{background:linear-gradient(180deg,#ffe38a,#f4c542 60%,#c98d12);color:#2a1300;border-color:#ffe9a8;}
+.rc-nivel.subiu .rc-selo b{color:#2a1300;}
+.rc-barra{position:relative;flex:1 1 auto;min-width:60px;height:clamp(8px,1.8vh,12px);border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;}
+.rc-barra i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;}
+.rc-barra-antes{background:rgba(180,150,255,.35);}
+.rc-barra-agora{background:linear-gradient(90deg,#2fd4c4,#8b5cf6);box-shadow:0 0 10px rgba(47,212,196,.6);
+  transition:width 1s cubic-bezier(.2,.8,.2,1);}
+.rc-nivel-num{font-size:clamp(.58rem,1.8vh,.76rem);color:#e9d9ff;font-variant-numeric:tabular-nums;}
+
+/* F — subida de nível */
+.rc-subida{margin:0;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:10px;align-items:center;
+  padding:clamp(3px,.9vh,8px) 10px;border-radius:12px;background:linear-gradient(90deg,rgba(244,197,66,.28),rgba(155,108,255,.2));
+  border:1px solid #f4c542;box-shadow:0 0 22px -8px rgba(244,197,66,.9);animation:rc-sobe .6s cubic-bezier(.2,1.2,.3,1) both;}
+.rc-subida .rc-coroa-sobe{grid-row:1 / span 2;filter:drop-shadow(0 3px 10px rgba(255,200,60,.8));}
+.rc-subida b{font-family:var(--disp);font-weight:900;letter-spacing:.05em;color:var(--gold);font-size:clamp(.85rem,3vh,1.2rem);}
+.rc-subida span:last-child{font-size:clamp(.6rem,1.9vh,.8rem);color:#e9d9ff;}
+@keyframes rc-sobe{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
+
+/* G/H/I — itens, próxima recompensa, ranking */
+.rc-extras{display:flex;flex-direction:column;gap:clamp(2px,.8vh,6px);animation:rc-linha .4s ease-out both;}
+.rc-itens{font-size:clamp(.62rem,2vh,.82rem);color:var(--ink);}
+.rc-itens ul{list-style:none;margin:3px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:5px;}
+.rc-itens li{display:flex;align-items:center;gap:6px;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid rgba(244,197,66,.4);}
+.rc-itens small{color:#bfb0e6;}
+.rc-proxima,.rc-ranking,.rc-nota{margin:0;font-size:clamp(.6rem,1.9vh,.8rem);color:#e9d9ff;}
+.rc-proxima b,.rc-ranking b{color:#ffe38a;}
+.rc-nota{color:#bfb0e6;font-style:italic;}
+
+/* pendente */
+.rc-corpo-pendente{display:flex;align-items:center;justify-content:center;}
+.rc-pendente{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:clamp(8px,2vh,16px);border-radius:14px;text-align:center;
+  background:rgba(155,108,255,.12);border:1px dashed rgba(244,197,66,.6);max-width:520px;}
+.rc-pendente b{font-family:var(--disp);font-weight:900;font-size:clamp(1rem,3.6vh,1.5rem);color:#ffe38a;letter-spacing:.04em;}
+.rc-pendente span{font-size:clamp(.64rem,2vh,.86rem);color:var(--ink);}
+
+/* J — botões */
+.rc-rodape{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding-top:2px;}
+.rc-continuar{min-height:clamp(38px,8vh,48px);padding:0 clamp(18px,5vw,34px);font-size:clamp(.8rem,2.6vh,1.05rem);
+  box-shadow:0 0 22px -4px rgba(244,197,66,.9);animation:rc-pulso 2.2s ease-in-out 2;}
+@keyframes rc-pulso{50%{transform:scale(1.04)}}
+.rc-fechar{min-height:clamp(34px,7vh,42px);padding:0 16px;font-size:clamp(.7rem,2.2vh,.9rem);}
+
+/* telas baixas: aperta o que dá, o resto rola */
+@media (orientation:landscape) and (max-height:420px){
+  .rc-painel{gap:3px;padding:6px 12px;}
+  .rc-ganho{font-size:clamp(1.5rem,9vh,2.2rem);}
+  .rc-coroa svg{width:34px;height:auto;}
+}
+@media (max-height:340px){
+  .rc-topo{padding:2px 8px;}
+  .rc-rotulo{display:none;}
+  .rc-nivel-rotulo{display:none;}
+}
+
+/* movimento reduzido: tudo aparece de uma vez, parado */
+@media (prefers-reduced-motion:reduce){
+  .rc-painel,.rc-coroa,.rc-decomp li,.rc-nivel,.rc-subida,.rc-extras,.rc-continuar{animation:none;}
+  .rc-barra-agora,.rc-xp.on{transition:none;}
+}
+.rc-scrim.sem-movimento .rc-painel,.rc-scrim.sem-movimento .rc-decomp li{animation:none;}
+.rc-ranking-sobe{color:var(--turq,#2dd4bf);font-weight:800;margin-left:2px;}
+.rc-ranking.sobe b{color:#ffe38a;}

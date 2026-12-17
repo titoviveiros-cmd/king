@@ -115,7 +115,7 @@ describe("seletor de avatar do lobby", () => {
       />,
     ));
   };
-  const ops = (root: HTMLElement) => root.querySelectorAll(".sl-avop");
+  const ops = (root: HTMLElement) => root.querySelectorAll(".sa-av");
 
   it("os oito continuam na grade, ocupados inclusive", () => {
     expect(ops(abrir([{ avatar: "leao" }, { avatar: "sapo" }]))).toHaveLength(AVATARES.length);
@@ -154,7 +154,7 @@ describe("seletor de avatar do lobby", () => {
     const root = parse(renderToStaticMarkup(
       <SeletorDeAvatar atual="leao" emUso={avataresEmUso(seats, 0)} travado onEscolher={noop} />,
     ));
-    for (const o of root.querySelectorAll(".sl-avop")) {
+    for (const o of root.querySelectorAll(".sa-av")) {
       expect(o.getAttribute("disabled")).not.toBeUndefined();
     }
   });
@@ -179,7 +179,7 @@ describe("o gatilho do seletor", () => {
   it("o seletor NÃO nasce aberto: fechado, ele não ocupa altura nenhuma", () => {
     const root = render([assento(0), assento(1), assento(2), assento(3)], 0);
     expect(root.querySelectorAll(".sl-avpainel")).toHaveLength(0);
-    expect(root.querySelectorAll(".sl-avop")).toHaveLength(0);
+    expect(root.querySelectorAll(".sa-av")).toHaveLength(0);
   });
 
   it("bot não troca de avatar — quem decide o dele é o servidor", () => {
@@ -209,7 +209,8 @@ describe("avatar pendente no lobby", () => {
     expect(circulo.classNames).toContain("pendente");
     expect(circulo.getAttribute("aria-label")).toContain("não escolhido");
     // e nenhum glifo do catálogo foi desenhado ali
-    for (const a of AVATARES) expect(circulo.text).not.toContain(desenhoDoAvatar(a).glifo);
+    for (const a of AVATARES) if (desenhoDoAvatar(a).glifo) expect(circulo.text).not.toContain(desenhoDoAvatar(a).glifo);
+    expect(circulo.querySelector("img")).toBeNull();
   });
 
   it("o lugar inteiro fica marcado como pendente", () => {

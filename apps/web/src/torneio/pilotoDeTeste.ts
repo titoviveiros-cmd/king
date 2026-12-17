@@ -23,6 +23,8 @@ import type { KingGame } from "../game/kingGame.js";
 
 /** O nome do gancho na janela. Um só, com o prefixo dos outros diagnósticos do KING. */
 export const NOME_DO_GANCHO = "__kingPilotoDoTorneio";
+/** O retrato do estado do motor da partida do humano (JSON), para os testes de retomada. */
+export const NOME_DO_RETRATO = "__kingRetratoDaPartida";
 
 /** Os rótulos dos botões de trunfo da Mesa (`TRUMPS` em Mesa.tsx). */
 const ROTULO_DO_TRUNFO: Record<Trump, string> = {
@@ -56,5 +58,11 @@ export function instalarPilotoDeTeste(jogoAtual: () => KingGame | null): () => v
     const j = jogoAtual();
     return j ? sugestaoDoBotNormal(j) : null;
   };
-  return () => { delete w[NOME_DO_GANCHO]; };
+  // O RETRATO COMPLETO da partida (as quatro mãos, a vaza, as vazas fechadas, trunfo, vez, placar e
+  // histórico) — só leitura, só nos builds de teste: é o que prova que a partida voltou IGUAL.
+  w[NOME_DO_RETRATO] = () => {
+    const j = jogoAtual();
+    return j ? JSON.stringify((j as unknown as { m: MatchState }).m) : null;
+  };
+  return () => { delete w[NOME_DO_GANCHO]; delete w[NOME_DO_RETRATO]; };
 }

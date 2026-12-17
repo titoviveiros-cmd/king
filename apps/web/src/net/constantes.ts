@@ -9,3 +9,8 @@ export const SALA_KING = "king";
 
 /** Onde a credencial de retorno é guardada entre recarregamentos da página. */
 export const CHAVE_RECUPERACAO = "king:recovery";
+
+/** Cópia da credencial gravada SÓ pelas versões que seguram a trava da sala (ver `recuperacaoConferivel`). */
+export const CHAVE_RECUPERACAO_CONFERIVEL = "king:recovery:conferivel";
+/** Esta conta já entrou online numa versão que separa as voltas por conta (ver `voltaAntiga.ts`). */
+export const CHAVE_JA_ENTROU = "king:online:ja-entrou";

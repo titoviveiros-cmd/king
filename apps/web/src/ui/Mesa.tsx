@@ -17,6 +17,7 @@ import {
   AvisoDeRecusa, reacoesDaMesa, type MesaMultiplayer,
 } from "./MesaOnline.js";
 import { Insignia, etiquetaDoAvatar } from "./Insignia.js";
+import { enterEhDoFoco, modalAberto } from "./teclaEnter.js";
 import { DezMaos } from "./DezMaos.js";
 import { PerfilJogador } from "./PerfilJogador.js";
 import { UltimaVaza } from "./UltimaVaza.js";
@@ -85,7 +86,7 @@ function useCoarsePointer(): boolean {
 
 export function Mesa({
   game, reviewing, shake, castigo, onPlay, onChooseTrump, onAdvance, onHome, onRestart, onOpenAudio, mp,
-  suspender,
+  suspender, onConsultarChave, onResultadoVisto,
 }: {
   game: LeituraDaPartida;
   reviewing: boolean;
@@ -105,6 +106,16 @@ export function Mesa({
    * Ausente no tutorial, que monta a Mesa com uma partida encenada e nunca chega à mão 10.
    */
   suspender?: (v: boolean) => void;
+  /**
+   * Presente SÓ na partida do mini-torneio online: mostra o botão "🏆 Chave" entre as utilidades
+   * do topo. É CONSULTA, como a Última vaza: a Mesa só avisa que o toque aconteceu. Quem abre o
+   * painel é quem tem a chave (o torneio), por cima desta Mesa, que segue montada, conectada e
+   * correndo — nada aqui pausa, sai da sala ou recria a partida. Ausente = solo, tutorial e sala
+   * de amigos, exatamente como antes.
+   */
+  onConsultarChave?: () => void;
+  /** Presente SÓ na partida individual: o Placar Final apareceu inteiro (ver `usePartidaIndividual`). */
+  onResultadoVisto?: () => void;
 }) {
   // Você sempre embaixo. No modo local `eu` é 0 e a rotação devolve o mapa antigo intacto.
   const eu = game.humanSeat;
@@ -292,6 +303,9 @@ export function Mesa({
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // ENTER E ESPAÇO (01/12/2026): segurar a tecla não seleciona E joga, e com um painel por cima, ou um
+      // controle alcançado pelo teclado, a tecla é dele: nenhuma carta sai por baixo.
+      if ((e.key === "Enter" || e.key === " ") && (e.repeat || modalAberto() || enterEhDoFoco())) return;
       const s = kb.current;
       if (s.chooseTrump) {
         const i = ["1", "2", "3", "4", "5"].indexOf(e.key);
@@ -461,15 +475,40 @@ export function Mesa({
             É consulta, não ação de jogo: fica junto das utilidades do topo, longe do leque, e não
             depende de quem está na vez. Antes da primeira vaza fechar não há o que consultar, e o
             botão diz isso ficando desabilitado em vez de abrir uma tela vazia. */}
-        <button
-          className="btn ghost topvaza"
-          onClick={() => { sfxTap(); setVendoUltimaVaza(true); }}
-          disabled={!temVazaAnterior}
-          aria-label="Ver a última vaza"
-          title="Última vaza"
-        >
-          <b aria-hidden>↺</b><i>Última vaza</i>
-        </button>
+        {(() => {
+          const ultimaVaza = (
+            <button
+              className="btn ghost topvaza"
+              onClick={() => { sfxTap(); setVendoUltimaVaza(true); }}
+              disabled={!temVazaAnterior}
+              aria-label="Ver a última vaza"
+              title="Última vaza"
+            >
+              <b aria-hidden>↺</b><i>Última vaza</i>
+            </button>
+          );
+          if (!onConsultarChave) return ultimaVaza;
+          /* 🏆 CHAVE (só no mini-torneio online) — a outra consulta, PENDURADA SOB a Última vaza.
+             Na mesma fileira ela não cabia: medido no torneio, a fileira avançava 51 a 60px para a
+             esquerda e encostava no card do adversário de cima em 800×360, 852×393, 852×300 e
+             740×320. Logo abaixo da Última vaza, alinhado à direita dela, o canto está livre em
+             todas as telas: o adversário de cima fica à esquerda e o relógio, à direita. A fileira
+             de sempre não se move um pixel. */
+          return (
+            <span className="topconsulta">
+              {ultimaVaza}
+              <button
+                className="btn ghost topchave"
+                onClick={() => { sfxTap(); onConsultarChave(); }}
+                aria-label="Consultar chave do torneio"
+                aria-haspopup="dialog"
+                title="Chave do torneio"
+              >
+                <b aria-hidden>🏆</b><i>Chave</i>
+              </button>
+            </span>
+          );
+        })()}
         <FullscreenButton />
         <AudioButton onOpen={onOpenAudio} />
         <button className="btn ghost" onClick={() => { sfxTap(); onHome(); }}>Sair</button>
@@ -609,7 +648,7 @@ export function Mesa({
         <Placar game={game} onAdvance={onAdvance} onHome={onHome} onRestart={onRestart} mp={mp} />
       )}
       {phase === "matchEnd" && !reviewing && (
-        <PlacarFinal game={game} onRestart={onRestart} onHome={onHome} mp={mp} />
+        <PlacarFinal game={game} onRestart={onRestart} onHome={onHome} mp={mp} onResultadoVisto={onResultadoVisto} />
       )}
     </div>
   );

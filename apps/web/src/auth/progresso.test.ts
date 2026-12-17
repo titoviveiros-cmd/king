@@ -1,5 +1,6 @@
 // A LEITURA DO PROGRESSO — um cliente só, nenhuma escrita, e lixo não vira consulta.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 
 const criados: unknown[] = [];
 vi.mock("@supabase/supabase-js", () => ({
@@ -163,5 +164,22 @@ describe("UM cliente Supabase para identidade e progresso", () => {
     expect(criados).toHaveLength(1);
     expect(dados).toBe(criados[0]);
     expect(auth).toBe((criados[0] as { auth: unknown }).auth);
+  });
+});
+
+// REGRA 3 (09/12/2026, achado da fumaça da homologação): no ledger o id do lançamento v3 mora em `lancamento_v3`
+// (texto). `partida_id` é uuid e fica NULO na partida individual na conta e nas mesas de torneio. Ler por ele deixava a
+// recompensa eternamente em "XP a confirmar". Só `eq`/`like` simples (o subconjunto que o Supabase e o banco local entendem).
+describe("o leitor real acha os lançamentos da regra 3 pela coluna certa", () => {
+  const fonte = () => readFileSync(new URL("./progresso.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  it("crédito da partida: tenta `partida_id` e, sem achar, `lancamento_v3`", () => {
+    const t = fonte();
+    expect(t).toMatch(/creditoDaPartida: async \(partidaId\) => \{[\s\S]{0,400}\.eq\("partida_id", partidaId\)[\s\S]{0,300}\.eq\("lancamento_v3", partidaId\)/);
+  });
+  it("mesas do torneio: filtra e lê `lancamento_v3` (nunca `like` em `partida_id`)", () => {
+    const t = fonte();
+    expect(t).toMatch(/mesasDoTorneioV3: async \(torneioId\) => \{[\s\S]{0,300}\.select\("lancamento_v3, xp_delta, id"\)[\s\S]{0,120}\.like\("lancamento_v3", `\$\{torneioId\}:%`\)/);
+    // na composição (`xp_composicao_v3`) `partida_id` é texto e o `like` lá é legítimo; no ledger, nunca
+    expect(t).not.toMatch(/from\("xp_eventos"\)[^\n]*like\("partida_id"/);
   });
 });

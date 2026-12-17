@@ -245,47 +245,31 @@ describe("o fim da partida chega ao progresso", () => {
     expect(p.assentos[2].jogadasProprias).toBeLessThan(p.assentos[2].jogadasTotais); // houve automático
   }, 180_000);
 
-  it("TROCA DE OCUPANTE: quem SAIU de vez e foi substituído não herda as jogadas do substituto; o fato do Rei segue o ASSENTO", async () => {
-    configurarTempos({ ...TEMPOS_LONGOS, turno: 250, trunfo: 250 });
+  it("ABANDONO: quem saiu de vez não herda as jogadas do BOT que o substituiu; o fato do Rei segue o ASSENTO", async () => {
+    configurarTempos({ ...TEMPOS_LONGOS, turno: 250, trunfo: 250, cortesiaDoBot: 1 });
     const { room, clientes } = await salaCom4();
     const fora = new Set<Seat>();
     const c2 = clientes[2];
     const dono = room.state.seats[2].playerId;
-    let substituto = "";
     await jogarAteOFim(room, clientes, null, async (momento, mao) => {
       if (momento === "inicio" && mao === 2) {
-        // saída CONSENTIDA no meio da partida: o assento é liberado (onLeave) e outra pessoa senta nele
+        // saída CONSENTIDA no meio da partida (onLeave): um bot fica com o lugar até o fim (01/12/2026)
         fora.add(2);
+        (c2.sdk as unknown as { send(t: string, m: unknown): void }).send("CLIENT_ABANDON", {}); // o abandono confirmado
         await c2.sdk.leave(true);
-        await ate(() => room.state.seats[2].playerId === "", 5_000, "assento liberado");
-        const codigo = clientes[0].credencial.split(":")[0];
-        const sdk = await colyseus.sdk.joinById(codigo, { protocolVersion: PROTOCOL_VERSION, nick: "Substituto", avatar: AVATARES[4] });
-        c2.sdk = sdk as never;
-        c2.view = null;
-        c2.versao = 0;
-        escutar(sdk as never, c2);
-        await ate(() => room.state.seats[2].playerId !== "", 5_000, "substituto sentado");
-        substituto = room.state.seats[2].playerId;
-        // até ver a mesa, o substituto fica de fora: as cartas do assento saem no automático
-      }
-      if (momento === "fim" && mao === 2) {
-        await ate(() => c2.view !== null, 5_000, "o substituto receber a visão");
-        fora.delete(2); // daqui em diante o SUBSTITUTO joga pelo assento 2 — inclusive a mão 5
+        await ate(() => room.state.seats[2].bot, 5_000, "bot no lugar");
       }
     }, fora);
     await ate(() => recebidas.length > 0, 5_000, "entrega do fim");
     const p = recebidas[0];
-    expect(substituto).not.toBe("");
-    expect(substituto).not.toBe(dono);
-    // o elenco é o do INÍCIO: o crédito do assento 2 continua sendo do dono, nunca do substituto
-    expect(p.assentos[2].playerId).toBe(dono);
-    expect(p.assentos.map((a) => a.playerId)).not.toContain(substituto);
-    // as cartas do substituto NÃO viram "próprias" do dono, e a conexão dele não é a do dono
+    // o elenco é o do INÍCIO: o assento 2 continua sendo do dono, um humano, e nunca do bot
+    expect(p.assentos[2]).toMatchObject({ playerId: dono, bot: false, conectado: false });
+    expect(p.assentos.map((a) => a.playerId)).not.toContain(room.state.seats[2].playerId);
+    // as cartas do bot NÃO viram "próprias" do dono
     expect(p.assentos[2].jogadasProprias).toBeLessThanOrEqual(13); // só a mão 1, jogada pelo dono
     expect(p.assentos[2].jogadasTotais).toBe(p.assentos[0].jogadasTotais);
-    expect(p.assentos[2].conectado).toBe(false);
     expect(participou(p.assentos[2])).toBe(false); // saiu na mão 2: abaixo de 60%, sem XP e sem penalidade
-    // o fato do Rei é o do motor, pelo ASSENTO — quem quer que estivesse sentado nele
+    // o fato do Rei é o do motor, pelo ASSENTO — quem quer que estivesse jogando nele
     expect(p.capturouRei).toBe(reiVisto!.winner);
   }, 180_000);
 
@@ -334,4 +318,16 @@ describe("o fim da partida chega ao progresso", () => {
   it("o protocolo continua na versão 3", () => {
     expect(PROTOCOL_VERSION).toBe(3);
   });
+});
+
+describe("REGRA 3: o fato das mãos", () => {
+  it("a sala entrega as mãos concluídas do MOTOR (10) junto com o fim — é com elas que a regra 3 trava as 10 mãos", async () => {
+    configurarTempos(TEMPOS_LONGOS);
+    const { room, clientes } = await salaCom4();
+    await jogarAteOFim(room, clientes);
+    await ate(() => recebidas.length > 0, 5_000, "entrega do fim");
+    expect(recebidas).toHaveLength(1);
+    expect(recebidas[0].maosConcluidas).toBe(10);
+    expect(recebidas[0].maosConcluidas).toBe(room.autoridadeDaPartida().estadoAutoritativo()!.history.length);
+  }, 120_000);
 });

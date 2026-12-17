@@ -44,6 +44,14 @@ export interface Tempos {
    */
   cortesiaDoBot: number;
   /**
+   * A CORTESIA DO BOT NAS MESAS DE TORNEIO (28/11/2026): menor que a das partidas tradicionais, que
+   * continuam com `cortesiaDoBot`. Medição (scripts/medir-tempo-artificial.mjs, 200 partidas reais):
+   * 900 → 600 ms tira ~73 s de espera artificial por partida com 2 humanos e 2 bots. Vale o MENOR dos
+   * dois (um teste que encurta `cortesiaDoBot` encurta o torneio também). Vez humana, leitura da vaza,
+   * placar e número de mãos não mudam.
+   */
+  cortesiaDoBotNoTorneio: number;
+  /**
    * RESPIRO DA ABERTURA DA ÚLTIMA MÃO — o único lugar em que o servidor sabe da apresentação.
    *
    * O cliente anuncia "ÚLTIMA MÃO" quando a décima começa, e durante o anúncio a Mesa não
@@ -87,6 +95,19 @@ export interface Tempos {
   lobbyReservaAposQueda: number;
   /** Sala sem nenhuma conexão viva morre depois disto. Evita sala órfã eterna. */
   salaOrfa: number;
+  /**
+   * Quanto uma queda na sala comum espera antes de virar notícia na mesa (recarregar a página não avisa
+   * ninguém). Só atrasa o AVISO: nenhum prazo depende disto. Igual ao `avisoDeQuedaMs` do torneio.
+   */
+  avisoDeQueda: number;
+  /**
+   * MESA DE TORNEIO ONLINE: quanto a mesa espera os humanos dela chegarem antes de começar assim
+   * mesmo — quem não chegou entra com o assento ASSISTIDO (o servidor joga por ele) e assume ao
+   * conectar. Sem isto, um participante que fechou o app travaria a mesa e a fase inteira.
+   */
+  chegadaNaMesaDoTorneio: number;
+  /** MESA DE TORNEIO ONLINE: quanto a sala encerrada fica de pé para o Placar Final ser lido. */
+  descarteDaMesaDoTorneio: number;
 }
 
 /** Valores de produto congelados na Fase 7A (decisões D2, D4, D5, D6). */
@@ -102,6 +123,7 @@ export const TEMPOS_PADRAO: Readonly<Tempos> = Object.freeze({
   autoReadyDesconectado: 20_000,
   autoReadyConectado: 45_000,
   cortesiaDoBot: 900,
+  cortesiaDoBotNoTorneio: 600,
   // 5200 = 4780 de permanência + 420 de saída do anúncio (era 6000 = 5580 + 420; antes, 3720).
   // Contrato com o cliente em `rooms/ultimaMao.test.ts`.
   aberturaDaUltimaMao: 5_200,
@@ -115,6 +137,9 @@ export const TEMPOS_PADRAO: Readonly<Tempos> = Object.freeze({
   passoDaApresentacao: 520,
   lobbyReservaAposQueda: 60_000,
   salaOrfa: 120_000,
+  avisoDeQueda: 3_000,
+  chegadaNaMesaDoTorneio: 60_000,
+  descarteDaMesaDoTorneio: 5 * 60_000,
 });
 
 export const TEMPOS: Tempos = { ...TEMPOS_PADRAO };

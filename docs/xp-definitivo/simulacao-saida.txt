@@ -1,0 +1,381 @@
+# Simulação da economia de XP — regra 3
+semente-mestra 20261207 · partidas 4000 · torneios por formato 1000 · reamostras 2000
+configurações: V3 (contrato) | V3 recomendada
+prova: laço local = jogarMesaDeBots nas 20 primeiras sementes (OK)
+
+## (a) 4000 partidas de 10 mãos, 4 × Bot Normal — MEDIDO
+partidas com empate em alguma posição: 153 (3.8%)
+
+### pontos por posição oficial (n | mín | p10 | mediana | p90 | máx | média)
+1º | 4056 | 10 | 90 | 190 | 305 | 545 | 194.5
+2º | 4006 | -125 | -10 | 65 | 155 | 350 | 68.6
+3º | 3976 | -320 | -135 | -50 | 30 | 195 | -50.7
+4º | 3962 | -785 | -365 | -200 | -95 | -10 | -217.6
+
+### XP por modalidade e posição, fase inicial — V3 (contrato) (n | mín | p10 | mediana | p90 | máx | média)
+torneio_online_32 1º | 4056 | 481 | 493 | 508 | 525 | 560 | 508.7
+torneio_online_32 2º | 4006 | 400 | 415 | 424 | 436 | 461 | 424.8
+torneio_online_32 3º | 3976 | 332 | 353 | 362 | 371 | 390 | 362.3
+torneio_online_32 4º | 3962 | 256 | 284 | 300 | 311 | 319 | 298.6
+torneio_online_32 média por partida (qualquer posição) | 399.3 | faixa teórica {"min":256,"max":864}
+torneio_online_16 1º | 4056 | 421 | 432 | 445 | 459 | 490 | 445.1
+torneio_online_16 2º | 4006 | 350 | 363 | 371 | 381 | 403 | 371.7
+torneio_online_16 3º | 3976 | 290 | 309 | 317 | 325 | 341 | 317.1
+torneio_online_16 4º | 3962 | 224 | 249 | 263 | 272 | 279 | 261.3
+torneio_online_16 média por partida (qualquer posição) | 349.4 | faixa teórica {"min":224,"max":756}
+tradicional_online 1º | 4056 | 150 | 154 | 159 | 164 | 175 | 159.0
+tradicional_online 2º | 4006 | 125 | 130 | 133 | 136 | 144 | 132.7
+tradicional_online 3º | 3976 | 104 | 110 | 113 | 116 | 122 | 113.2
+tradicional_online 4º | 3962 | 80 | 89 | 94 | 97 | 100 | 93.3
+tradicional_online média por partida (qualquer posição) | 124.8 | faixa teórica {"min":80,"max":180}
+torneio_individual_32 1º | 4056 | 120 | 123 | 127 | 131 | 140 | 127.2
+torneio_individual_32 2º | 4006 | 100 | 104 | 106 | 109 | 115 | 106.2
+torneio_individual_32 3º | 3976 | 83 | 88 | 91 | 93 | 98 | 90.5
+torneio_individual_32 4º | 3962 | 64 | 71 | 75 | 78 | 80 | 74.6
+torneio_individual_32 média por partida (qualquer posição) | 99.8 | faixa teórica {"min":64,"max":216}
+torneio_individual_16 1º | 4056 | 105 | 108 | 111 | 115 | 123 | 111.3
+torneio_individual_16 2º | 4006 | 88 | 91 | 93 | 95 | 101 | 92.9
+torneio_individual_16 3º | 3976 | 73 | 78 | 80 | 82 | 86 | 79.8
+torneio_individual_16 4º | 3962 | 56 | 62 | 66 | 68 | 70 | 65.3
+torneio_individual_16 média por partida (qualquer posição) | 87.5 | faixa teórica {"min":56,"max":189}
+tradicional_individual 1º | 4056 | 75 | 77 | 79 | 82 | 88 | 79.5
+tradicional_individual 2º | 4006 | 63 | 65 | 66 | 68 | 72 | 66.4
+tradicional_individual 3º | 3976 | 52 | 56 | 57 | 59 | 61 | 57.1
+tradicional_individual 4º | 3962 | 40 | 44 | 47 | 49 | 50 | 46.6
+tradicional_individual média por partida (qualquer posição) | 62.5 | faixa teórica {"min":40,"max":90}
+
+### XP com os PONTOS MEDIANOS da posição — V3 (contrato)
+modalidade | fase | 1º | 2º | 3º | 4º
+torneio_online_32 | inicial | 508 | 424 | 362 | 300
+torneio_online_32 | quartas | 584 | 488 | 416 | 345
+torneio_online_32 | semifinal | 660 | 551 | 471 | 390
+torneio_online_32 | final | 762 | 636 | 543 | 450
+torneio_online_16 | inicial | 445 | 371 | 317 | 263
+torneio_online_16 | semifinal | 579 | 482 | 412 | 342
+torneio_online_16 | final | 668 | 557 | 476 | 395
+tradicional_online | inicial | 159 | 133 | 113 | 94
+torneio_individual_32 | inicial | 127 | 106 | 91 | 75
+torneio_individual_32 | quartas | 146 | 122 | 105 | 86
+torneio_individual_32 | semifinal | 165 | 138 | 118 | 98
+torneio_individual_32 | final | 191 | 159 | 137 | 113
+torneio_individual_16 | inicial | 111 | 93 | 80 | 66
+torneio_individual_16 | semifinal | 144 | 121 | 104 | 86
+torneio_individual_16 | final | 167 | 140 | 120 | 99
+tradicional_individual | inicial | 79 | 66 | 57 | 47
+
+### XP por modalidade e posição, fase inicial — V3 recomendada (n | mín | p10 | mediana | p90 | máx | média)
+torneio_online_32 1º | 4056 | 166 | 170 | 175 | 180 | 193 | 174.9
+torneio_online_32 2º | 4006 | 138 | 143 | 146 | 150 | 158 | 146.0
+torneio_online_32 3º | 3976 | 114 | 122 | 125 | 128 | 135 | 125.0
+torneio_online_32 4º | 3962 | 88 | 98 | 103 | 107 | 110 | 102.6
+torneio_online_32 média por partida (qualquer posição) | 137.4 | faixa teórica {"min":88,"max":297}
+torneio_online_16 1º | 4056 | 158 | 162 | 167 | 173 | 184 | 167.5
+torneio_online_16 2º | 4006 | 132 | 137 | 140 | 144 | 152 | 139.9
+torneio_online_16 3º | 3976 | 109 | 116 | 119 | 122 | 128 | 119.1
+torneio_online_16 4º | 3962 | 84 | 93 | 99 | 102 | 105 | 98.0
+torneio_online_16 média por partida (qualquer posição) | 131.3 | faixa teórica {"min":84,"max":285}
+tradicional_online 1º | 4056 | 150 | 154 | 159 | 164 | 175 | 159.0
+tradicional_online 2º | 4006 | 125 | 130 | 133 | 136 | 144 | 132.7
+tradicional_online 3º | 3976 | 104 | 110 | 113 | 116 | 122 | 113.2
+tradicional_online 4º | 3962 | 80 | 89 | 94 | 97 | 100 | 93.3
+tradicional_online média por partida (qualquer posição) | 124.8 | faixa teórica {"min":80,"max":180}
+torneio_individual_32 1º | 4056 | 90 | 92 | 95 | 98 | 105 | 95.4
+torneio_individual_32 2º | 4006 | 75 | 78 | 80 | 82 | 86 | 79.6
+torneio_individual_32 3º | 3976 | 62 | 66 | 68 | 70 | 73 | 67.9
+torneio_individual_32 4º | 3962 | 48 | 53 | 56 | 58 | 60 | 56.0
+torneio_individual_32 média por partida (qualquer posição) | 74.9 | faixa teórica {"min":48,"max":162}
+torneio_individual_16 1º | 4056 | 83 | 85 | 88 | 91 | 97 | 88.0
+torneio_individual_16 2º | 4006 | 69 | 72 | 73 | 75 | 80 | 73.5
+torneio_individual_16 3º | 3976 | 57 | 60 | 62 | 64 | 67 | 62.0
+torneio_individual_16 4º | 3962 | 44 | 49 | 52 | 53 | 55 | 51.3
+torneio_individual_16 média por partida (qualquer posição) | 68.8 | faixa teórica {"min":44,"max":150}
+tradicional_individual 1º | 4056 | 75 | 77 | 79 | 82 | 88 | 79.5
+tradicional_individual 2º | 4006 | 63 | 65 | 66 | 68 | 72 | 66.4
+tradicional_individual 3º | 3976 | 52 | 56 | 57 | 59 | 61 | 57.1
+tradicional_individual 4º | 3962 | 40 | 44 | 47 | 49 | 50 | 46.6
+tradicional_individual média por partida (qualquer posição) | 62.5 | faixa teórica {"min":40,"max":90}
+
+### XP com os PONTOS MEDIANOS da posição — V3 recomendada
+modalidade | fase | 1º | 2º | 3º | 4º
+torneio_online_32 | inicial | 175 | 146 | 125 | 103
+torneio_online_32 | quartas | 201 | 168 | 144 | 118
+torneio_online_32 | semifinal | 228 | 190 | 163 | 134
+torneio_online_32 | final | 263 | 219 | 188 | 155
+torneio_online_16 | inicial | 167 | 140 | 119 | 99
+torneio_online_16 | semifinal | 217 | 182 | 155 | 129
+torneio_online_16 | final | 251 | 210 | 179 | 149
+tradicional_online | inicial | 159 | 133 | 113 | 94
+torneio_individual_32 | inicial | 95 | 80 | 68 | 56
+torneio_individual_32 | quartas | 109 | 92 | 78 | 64
+torneio_individual_32 | semifinal | 124 | 104 | 88 | 73
+torneio_individual_32 | final | 143 | 120 | 102 | 84
+torneio_individual_16 | inicial | 88 | 73 | 62 | 52
+torneio_individual_16 | semifinal | 114 | 95 | 81 | 68
+torneio_individual_16 | final | 132 | 110 | 93 | 78
+tradicional_individual | inicial | 79 | 66 | 57 | 47
+
+## (b) torneios — 1000 de 16 e 1000 de 32, estrutura real (avançam 2 por mesa, chave cruzada) — MEDIDO
+
+### torneio_online_32 — V3 (contrato): XP da campanha inteira (n | mín | p10 | mediana | p90 | máx | média)
+campeão | 1000 | 2167 | 2245 | 2372 | 2489 | 2588 | 2371.1
+final 2º | 1000 | 2051 | 2154 | 2266 | 2382 | 2564 | 2259.0
+final 3º | 1000 | 1952 | 2030 | 2163 | 2291 | 2399 | 2161.3
+final 4º | 1000 | 1847 | 1935 | 2054 | 2177 | 2284 | 2057.2
+eliminado semifinal | 4000 | 1241 | 1318 | 1440 | 1551 | 1666 | 1435.2
+eliminado quartas | 8000 | 703 | 765 | 847 | 928 | 1020 | 848.0
+eliminado inicial | 16000 | 256 | 290 | 344 | 369 | 484 | 331.3
+participante qualquer | 32000 | 256 | 297 | 703 | 2084 | 2588 | 833.6
+
+### torneio_individual_32 — V3 (contrato): XP da campanha inteira (n | mín | p10 | mediana | p90 | máx | média)
+campeão | 1000 | 542 | 561 | 593 | 622 | 650 | 593.0
+final 2º | 1000 | 513 | 539 | 566 | 595 | 641 | 565.0
+final 3º | 1000 | 488 | 507 | 541 | 573 | 599 | 540.6
+final 4º | 1000 | 461 | 484 | 514 | 545 | 571 | 514.6
+eliminado semifinal | 4000 | 311 | 330 | 360 | 388 | 417 | 358.8
+eliminado quartas | 8000 | 175 | 191 | 212 | 232 | 256 | 212.1
+eliminado inicial | 16000 | 64 | 73 | 86 | 92 | 121 | 82.8
+participante qualquer | 32000 | 64 | 74 | 175 | 521 | 650 | 208.4
+
+### torneio_online_16 — V3 (contrato): XP da campanha inteira (n | mín | p10 | mediana | p90 | máx | média)
+campeão | 1000 | 1482 | 1518 | 1608 | 1695 | 1752 | 1607.8
+final 2º | 1000 | 1359 | 1408 | 1499 | 1590 | 1687 | 1499.1
+final 3º | 1000 | 1272 | 1326 | 1417 | 1506 | 1588 | 1418.5
+final 4º | 1000 | 1194 | 1245 | 1333 | 1423 | 1499 | 1332.8
+eliminado semifinal | 4000 | 652 | 709 | 785 | 861 | 947 | 786.4
+eliminado inicial | 8000 | 224 | 255 | 302 | 322 | 427 | 289.9
+participante qualquer | 16000 | 224 | 261 | 652 | 1499 | 1752 | 707.7
+
+### torneio_individual_16 — V3 (contrato): XP da campanha inteira (n | mín | p10 | mediana | p90 | máx | média)
+campeão | 1000 | 370 | 380 | 402 | 424 | 438 | 402.2
+final 2º | 1000 | 341 | 352 | 375 | 398 | 423 | 375.1
+final 3º | 1000 | 319 | 333 | 355 | 377 | 397 | 355.6
+final 4º | 1000 | 299 | 312 | 333 | 356 | 375 | 333.5
+eliminado semifinal | 4000 | 163 | 178 | 197 | 216 | 237 | 196.9
+eliminado inicial | 8000 | 56 | 64 | 76 | 81 | 107 | 72.7
+participante qualquer | 16000 | 56 | 65 | 163 | 375 | 438 | 177.2
+
+### torneio_online_32 — V3 recomendada: XP da campanha inteira (n | mín | p10 | mediana | p90 | máx | média)
+campeão | 1000 | 746 | 772 | 816 | 856 | 890 | 815.3
+final 2º | 1000 | 706 | 740 | 779 | 819 | 881 | 776.8
+final 3º | 1000 | 671 | 698 | 745 | 789 | 825 | 743.9
+final 4º | 1000 | 634 | 666 | 706 | 749 | 786 | 707.5
+eliminado semifinal | 4000 | 427 | 453 | 495 | 534 | 573 | 493.7
+eliminado quartas | 8000 | 241 | 263 | 291 | 320 | 351 | 291.8
+eliminado inicial | 16000 | 88 | 100 | 119 | 127 | 166 | 114.1
+participante qualquer | 32000 | 88 | 102 | 241 | 717 | 890 | 286.8
+
+### torneio_individual_32 — V3 recomendada: XP da campanha inteira (n | mín | p10 | mediana | p90 | máx | média)
+campeão | 1000 | 407 | 421 | 445 | 467 | 486 | 444.8
+final 2º | 1000 | 385 | 404 | 425 | 447 | 481 | 423.8
+final 3º | 1000 | 366 | 380 | 406 | 430 | 450 | 405.5
+final 4º | 1000 | 346 | 363 | 385 | 409 | 429 | 386.0
+eliminado semifinal | 4000 | 233 | 247 | 270 | 291 | 312 | 269.1
+eliminado quartas | 8000 | 131 | 143 | 159 | 174 | 192 | 159.0
+eliminado inicial | 16000 | 48 | 54 | 65 | 69 | 91 | 62.1
+participante qualquer | 32000 | 48 | 56 | 131 | 391 | 486 | 156.3
+
+### torneio_online_16 — V3 recomendada: XP da campanha inteira (n | mín | p10 | mediana | p90 | máx | média)
+campeão | 1000 | 558 | 571 | 605 | 638 | 659 | 605.1
+final 2º | 1000 | 512 | 530 | 564 | 598 | 635 | 564.3
+final 3º | 1000 | 479 | 499 | 533 | 567 | 598 | 533.6
+final 4º | 1000 | 449 | 468 | 501 | 535 | 563 | 501.2
+eliminado semifinal | 4000 | 245 | 266 | 295 | 324 | 357 | 295.6
+eliminado inicial | 8000 | 84 | 95 | 113 | 121 | 161 | 108.8
+participante qualquer | 16000 | 84 | 98 | 245 | 564 | 659 | 266.1
+
+### torneio_individual_16 — V3 recomendada: XP da campanha inteira (n | mín | p10 | mediana | p90 | máx | média)
+campeão | 1000 | 293 | 300 | 318 | 335 | 346 | 318.1
+final 2º | 1000 | 269 | 279 | 297 | 315 | 334 | 296.7
+final 3º | 1000 | 250 | 262 | 279 | 297 | 314 | 279.7
+final 4º | 1000 | 236 | 246 | 263 | 281 | 296 | 263.3
+eliminado semifinal | 4000 | 128 | 140 | 155 | 170 | 187 | 154.9
+eliminado inicial | 8000 | 44 | 50 | 59 | 63 | 84 | 56.8
+participante qualquer | 16000 | 44 | 51 | 128 | 296 | 346 | 139.5
+
+## (c) XP por hora — ESTIMADO (XP medido ÷ tempo documentado: individual 15 min; online 25 min; torneio individual 16/32 = 45/60 min; torneio online 16/32 = 1,3/1,7 h; tempo por mesa = total ÷ mesas)
+modalidade | V3 (contrato) | V3 recomendada
+tradicional_individual | 250 | 250
+tradicional_online | 299 | 299
+tradicional_online (7ª+ do dia, ÷4) | 74 | 74
+torneio_online_16 | 933 | 351
+torneio_online_16 (campeão) | 1237 | 465
+torneio_online_16 (só a mesa inicial) | 806 | 303
+torneio_individual_16 | 405 | 319
+torneio_individual_16 (campeão) | 536 | 424
+torneio_individual_16 (só a mesa inicial) | 350 | 275
+torneio_online_32 | 1046 | 360
+torneio_online_32 (campeão) | 1395 | 480
+torneio_online_32 (só a mesa inicial) | 940 | 323
+torneio_individual_32 | 445 | 333
+torneio_individual_32 (campeão) | 593 | 445
+torneio_individual_32 (só a mesa inicial) | 399 | 299
+
+## (d)+(e) unidades e horas até cada nível (curva oficial 25·(L−1)·(L+2): 3=250, 6=1000, 9=2200, 12=3850, 20=10450, 23=13750, 26=17500)
+unidades = MEDIDO (reamostragem das partidas/campanhas jogadas); horas = ESTIMADO (tempo documentado). mediana [p10–p90]
+
+### V3 (contrato) — só tradicional individual (partidas)
+nível | partidas | horas
+3 | 4 [4–5] | 1.0 [1.0–1.3]
+6 | 16 [16–17] | 4.0 [4.0–4.3]
+9 | 36 [34–37] | 9.0 [8.5–9.3]
+12 | 62 [60–64] | 15.5 [15.0–16.0]
+20 | 168 [164–171] | 42.0 [41.0–42.8]
+23 | 220 [217–224] | 55.0 [54.3–56.0]
+26 | 280 [276–284] | 70.0 [69.0–71.0]
+
+### V3 (contrato) — só tradicional online, até 6/dia (sem ÷4) (partidas)
+nível | partidas | horas
+3 | 3 [2–3] | 1.3 [0.8–1.3]
+6 | 9 [8–9] | 3.8 [3.3–3.8]
+9 | 18 [17–19] | 7.5 [7.1–7.9]
+12 | 31 [30–33] | 12.9 [12.5–13.8]
+20 | 84 [82–87] | 35.0 [34.2–36.3]
+23 | 111 [108–113] | 46.3 [45.0–47.1]
+26 | 141 [138–144] | 58.8 [57.5–60.0]
+
+### V3 (contrato) — só tradicional online, 12/dia (6 cheias + 6 ÷4) (partidas)
+nível | partidas | horas
+3 | 3 [2–3] | 1.3 [0.8–1.3]
+6 | 13 [12–14] | 5.4 [5.0–5.8]
+9 | 27 [26–28] | 11.3 [10.8–11.7]
+12 | 49 [47–51] | 20.4 [19.6–21.3]
+20 | 134 [130–136] | 55.8 [54.2–56.7]
+23 | 174 [172–181] | 72.5 [71.7–75.4]
+26 | 222 [219–229] | 92.5 [91.3–95.4]
+
+### V3 (contrato) — só torneio online 32 (participante médio) (torneios)
+nível | torneios | horas
+3 | 1 [1–1] | 0.4 [0.4–1.7]
+6 | 2 [1–3] | 1.7 [1.3–2.1]
+9 | 3 [2–5] | 2.5 [2.1–3.4]
+12 | 5 [3–7] | 4.3 [3.8–5.1]
+20 | 13 [10–17] | 10.6 [9.8–11.5]
+23 | 17 [13–21] | 13.6 [12.8–14.9]
+26 | 22 [17–26] | 17.4 [16.1–18.7]
+
+### V3 (contrato) — só torneio online 16 (participante médio) (torneios)
+nível | torneios | horas
+3 | 1 [1–1] | 0.9 [0.4–1.3]
+6 | 2 [1–4] | 1.7 [1.3–2.2]
+9 | 4 [2–6] | 3.0 [2.2–3.5]
+12 | 6 [4–8] | 4.8 [3.9–5.2]
+20 | 15 [12–19] | 11.7 [10.8–12.6]
+23 | 20 [16–24] | 15.2 [14.3–16.5]
+26 | 25 [21–30] | 19.5 [18.2–20.4]
+
+### V3 (contrato) — misto: por dia 2 trad. individual + 4 trad. online + 1 torneio individual 16 + 1 torneio online 16 (dias)
+nível | dias | horas
+3 | 1 [1–1] | 3.3 [2.9–4.0]
+6 | 1 [1–2] | 3.5 [2.9–6.0]
+9 | 2 [1–3] | 6.6 [4.0–8.8]
+12 | 3 [2–4] | 10.3 [7.9–12.8]
+20 | 7 [6–9] | 25.2 [22.3–28.1]
+23 | 10 [8–11] | 32.8 [29.3–35.7]
+26 | 12 [11–14] | 40.9 [37.5–44.7]
+
+### V3 recomendada — só tradicional individual (partidas)
+nível | partidas | horas
+3 | 4 [4–5] | 1.0 [1.0–1.3]
+6 | 16 [16–17] | 4.0 [4.0–4.3]
+9 | 36 [34–37] | 9.0 [8.5–9.3]
+12 | 62 [60–64] | 15.5 [15.0–16.0]
+20 | 168 [164–171] | 42.0 [41.0–42.8]
+23 | 220 [217–224] | 55.0 [54.3–56.0]
+26 | 280 [276–284] | 70.0 [69.0–71.0]
+
+### V3 recomendada — só tradicional online, até 6/dia (sem ÷4) (partidas)
+nível | partidas | horas
+3 | 3 [2–3] | 1.3 [0.8–1.3]
+6 | 9 [8–9] | 3.8 [3.3–3.8]
+9 | 18 [17–19] | 7.5 [7.1–7.9]
+12 | 31 [30–33] | 12.9 [12.5–13.8]
+20 | 84 [82–87] | 35.0 [34.2–36.3]
+23 | 111 [108–113] | 46.3 [45.0–47.1]
+26 | 141 [138–144] | 58.8 [57.5–60.0]
+
+### V3 recomendada — só tradicional online, 12/dia (6 cheias + 6 ÷4) (partidas)
+nível | partidas | horas
+3 | 3 [2–3] | 1.3 [0.8–1.3]
+6 | 13 [12–14] | 5.4 [5.0–5.8]
+9 | 27 [26–28] | 11.3 [10.8–11.7]
+12 | 49 [47–51] | 20.4 [19.6–21.3]
+20 | 134 [130–136] | 55.8 [54.2–56.7]
+23 | 174 [172–181] | 72.5 [71.7–75.4]
+26 | 222 [219–229] | 92.5 [91.3–95.4]
+
+### V3 recomendada — só torneio online 32 (participante médio) (torneios)
+nível | torneios | horas
+3 | 1 [1–3] | 1.3 [0.8–2.1]
+6 | 4 [2–6] | 3.4 [3.0–4.3]
+9 | 8 [6–11] | 6.8 [6.0–7.7]
+12 | 14 [11–18] | 11.5 [10.6–12.3]
+20 | 37 [31–43] | 29.8 [28.1–31.0]
+23 | 49 [42–56] | 38.7 [37.0–40.8]
+26 | 62 [54–70] | 49.3 [47.6–51.4]
+
+### V3 recomendada — só torneio online 16 (participante médio) (torneios)
+nível | torneios | horas
+3 | 1 [1–3] | 1.3 [0.9–1.7]
+6 | 4 [3–6] | 3.5 [3.0–3.9]
+9 | 9 [7–12] | 6.9 [6.1–7.8]
+12 | 15 [12–19] | 11.7 [10.4–12.6]
+20 | 40 [35–46] | 30.3 [29.0–31.6]
+23 | 52 [46–59] | 39.9 [38.1–41.6]
+26 | 66 [59–74] | 50.3 [48.5–52.4]
+
+### V3 recomendada — misto: por dia 2 trad. individual + 4 trad. online + 1 torneio individual 16 + 1 torneio online 16 (dias)
+nível | dias | horas
+3 | 1 [1–1] | 3.4 [2.9–4.0]
+6 | 1 [1–2] | 4.2 [3.4–6.8]
+9 | 3 [2–3] | 9.4 [7.1–10.4]
+12 | 4 [4–5] | 14.0 [13.0–16.1]
+20 | 11 [10–12] | 36.0 [34.0–37.7]
+23 | 14 [13–15] | 46.7 [44.6–48.7]
+26 | 18 [16–19] | 58.9 [56.8–61.1]
+
+## (f) tradicional online: regra 2 (produção) × regra 3, nas MESMAS partidas — MEDIDO
+O XP já creditado não muda (o ledger é histórico); a comparação é só do que uma partida NOVA rende.
+posição | pontos medianos | v2 média | v2 sem K♥ | v2 com K♥ | V3 (contrato) média | V3 (contrato) c/ pontos medianos | V3 recomendada média | V3 recomendada c/ pontos medianos
+1º | 190 | 145.8 | 150 | 90 | 159.0 | 159 | 159.0 | 159
+2º | 65 | 120.1 | 130 | 70 | 132.7 | 133 | 132.7 | 133
+3º | -50 | 97.8 | 115 | 55 | 113.2 | 113 | 113.2 | 113
+4º | -200 | 71.0 | 100 | 40 | 93.3 | 94 | 93.3 | 94
+qualquer posição | — | 108.9 | — | — | 124.8 | — | 124.8 | —
+quem levou o K♥: 100.0% das partidas têm 1 assento com −160 (esperado 100%)
+V3 (contrato): XP médio de quem levou o K♥ 109.3 × quem não levou 129.9 · v2: 52.8 × 127.6
+V3 recomendada: XP médio de quem levou o K♥ 109.3 × quem não levou 129.9 · v2: 52.8 × 127.6
+
+## (g) abuso — tetos teóricos (motor) × medido; horas = ESTIMADO
+partida de 9 mãos: 0 XP em qualquer modalidade (trava do motor)
+
+### V3 (contrato)
+modalidade | teto por mesa (1º, ≥650 pts, fase inicial) | média medida por mesa inicial | razão | teto/h (conluio contínuo)
+torneio_online_32 | 576 | 399.3 | 1.4× | 1355
+torneio_online_16 | 504 | 349.4 | 1.4× | 1163
+tradicional_online | 180 | 124.8 | 1.4× | 432
+torneio_individual_32 | 144 | 99.8 | 1.4× | 576
+torneio_individual_16 | 126 | 87.5 | 1.4× | 504
+tradicional_individual | 90 | 62.5 | 1.4× | 360
+conluio na tradicional online, 12 partidas/dia: teto 1350 XP/dia (6 cheias + 6 ÷4)
+torneio_online_32: campanha-teto (1º com ≥650 em todas as mesas) 2851 XP · campeão medido 2371 · participante médio 834 · teto/h 1677 · nível 26 só com campanhas-teto: 7 torneios ≈ 11.9 h
+torneio_individual_32: campanha-teto (1º com ≥650 em todas as mesas) 713 XP · campeão medido 593 · participante médio 208 · teto/h 713 · nível 26 só com campanhas-teto: 25 torneios ≈ 25.0 h
+torneio_online_16: campanha-teto (1º com ≥650 em todas as mesas) 1915 XP · campeão medido 1608 · participante médio 708 · teto/h 1473 · nível 26 só com campanhas-teto: 10 torneios ≈ 13.0 h
+torneio_individual_16: campanha-teto (1º com ≥650 em todas as mesas) 479 XP · campeão medido 402 · participante médio 177 · teto/h 639 · nível 26 só com campanhas-teto: 37 torneios ≈ 27.8 h
+"entrar no torneio online 32, jogar a mesa inicial e sair": 399.3 XP por mesa × tradicional online 124.8 por partida (mesma duração estimada) = 3.2×; sem redução diária no torneio
+
+### V3 recomendada
+modalidade | teto por mesa (1º, ≥650 pts, fase inicial) | média medida por mesa inicial | razão | teto/h (conluio contínuo)
+torneio_online_32 | 198 | 137.4 | 1.4× | 466
+torneio_online_16 | 190 | 131.3 | 1.4× | 438
+tradicional_online | 180 | 124.8 | 1.4× | 432
+torneio_individual_32 | 108 | 74.9 | 1.4× | 432
+torneio_individual_16 | 100 | 68.8 | 1.5× | 400
+tradicional_individual | 90 | 62.5 | 1.4× | 360
+conluio na tradicional online, 12 partidas/dia: teto 1350 XP/dia (6 cheias + 6 ÷4)
+torneio_online_32: campanha-teto (1º com ≥650 em todas as mesas) 980 XP · campeão medido 815 · participante médio 287 · teto/h 576 · nível 26 só com campanhas-teto: 18 torneios ≈ 30.6 h
+torneio_individual_32: campanha-teto (1º com ≥650 em todas as mesas) 534 XP · campeão medido 445 · participante médio 156 · teto/h 534 · nível 26 só com campanhas-teto: 33 torneios ≈ 33.0 h
+torneio_online_16: campanha-teto (1º com ≥650 em todas as mesas) 722 XP · campeão medido 605 · participante médio 266 · teto/h 555 · nível 26 só com campanhas-teto: 25 torneios ≈ 32.5 h
+torneio_individual_16: campanha-teto (1º com ≥650 em todas as mesas) 380 XP · campeão medido 318 · participante médio 139 · teto/h 507 · nível 26 só com campanhas-teto: 47 torneios ≈ 35.3 h
+"entrar no torneio online 32, jogar a mesa inicial e sair": 137.4 XP por mesa × tradicional online 124.8 por partida (mesma duração estimada) = 1.1×; sem redução diária no torneio
+
+tempo de CPU da simulação: 123.5 s (não determinístico; o resto da saída é)

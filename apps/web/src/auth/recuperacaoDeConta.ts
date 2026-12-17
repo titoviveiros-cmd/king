@@ -63,8 +63,6 @@ export interface DependenciasDaRecuperacao {
   progressoAtual: () => Promise<ProgressoEmJogo | null>;
   /** Exclui a conta dona deste token (a que nasceu por engano). `true` se ficou excluída. */
   desfazerContaRecemCriada: (accessToken: string) => Promise<boolean>;
-  /** O que pertencia ao jogador anterior e não vale para o novo (ex.: "voltar para a minha sala"). */
-  esquecerJogadorAnterior?: () => void;
 }
 
 /**
@@ -187,7 +185,6 @@ export function criarRecuperacao(d: DependenciasDaRecuperacao) {
         await descartar();
         return { tipo: "falhou", motivo: "erro-de-rede" };
       }
-      try { d.esquecerJogadorAnterior?.(); } catch { /* segue: a conta já é a nova */ }
       return { tipo: "recuperada", userId: novoId };
     };
 

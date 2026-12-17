@@ -54,25 +54,20 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   color:#fff;touch-action:manipulation;}
 .btn:active{transform:translateY(2px);}
 @media (hover:hover){ .btn:hover{transform:translateY(-2px);filter:brightness(1.06);} }
-.btn.gold{color:#231206;background:linear-gradient(180deg,#ffe27a,var(--gold) 45%,var(--gold2));border:2px solid rgba(255,255,255,.9);
-  box-shadow:0 7px 0 0 #7a5510,0 14px 24px -8px var(--shadow),0 0 30px rgba(244,197,66,.35);
-  padding:clamp(10px,1.7vh,15px) clamp(16px,3vw,26px);font-size:clamp(.86rem,2.2vh,1.15rem);}
-.btn.gold:active{box-shadow:0 2px 0 0 #7a5510;}
-.btn.violet{background:linear-gradient(180deg,var(--violet),var(--purple));border:2px solid rgba(255,255,255,.22);
-  box-shadow:0 5px 0 0 rgba(0,0,0,.32);padding:clamp(8px,1.3vh,11px) clamp(12px,2vw,18px);font-size:clamp(.72rem,1.7vh,.85rem);}
-.btn.violet:active{box-shadow:0 1px 0 0 rgba(0,0,0,.32);}
+/* cor, metal e relevo do .btn.gold e do .btn.violet: royal.css (carregado depois). Aqui só a geometria. */
+.btn.gold{padding:clamp(10px,1.7vh,15px) clamp(16px,3vw,26px);font-size:clamp(.86rem,2.2vh,1.15rem);}
+.btn.violet{padding:clamp(8px,1.3vh,11px) clamp(12px,2vw,18px);font-size:clamp(.72rem,1.7vh,.85rem);}
 .btn.ghost{background:rgba(45,212,191,.12);color:var(--turq);border:1.5px solid rgba(45,212,191,.5);
   padding:clamp(7px,1.2vh,10px) clamp(11px,1.8vw,16px);font-size:clamp(.7rem,1.6vh,.82rem);}
 @media (hover:hover){ .btn.ghost:hover{background:rgba(45,212,191,.2);filter:none;} }
 
 /* ---- carta ---- */
 .card{--cw:64px;position:relative;width:var(--cw);height:calc(var(--cw)*1.44);border-radius:calc(var(--cw)*.11);
-  background:#fbfaf4;border:1px solid #d6d3c6;box-shadow:0 3px 8px rgba(0,0,0,.4);color:var(--black);
+  border:1px solid #d6d3c6;color:var(--black);
   user-select:none;overflow:hidden;flex:none;}
 .card .idx{position:absolute;top:4%;left:6%;display:flex;flex-direction:column;align-items:center;line-height:.9;font-family:var(--disp);font-weight:800;}
 .card .idx b{font-size:calc(var(--cw)*.3);} .card .idx span{font-size:calc(var(--cw)*.25);}
 .card .pip{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:calc(var(--cw)*.54);}
-.card.red{color:var(--red);} .card.black{color:var(--black);}
 .card.back{background:repeating-linear-gradient(45deg,#0d3b8a 0 7px,#0a2f6e 7px 14px);border:2px solid #fff;}
 .card.illegal{filter:grayscale(.66) brightness(.66);}
 /* O K♥ tem a MESMA aparência-base das demais cartas: nenhuma borda nem aura douradas permanentes
@@ -117,15 +112,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
     var(--mesa-base);
   box-shadow:inset 0 0 120px var(--mesa-brilho);}
 
-/* ── NOITE IMPERIAL — o padrão da casa ── */
-:root,
-.mesa[data-tema="imperial"],.tema-amostra[data-tema="imperial"]{
-  --mesa-halo:rgba(244,197,66,.09);
-  --mesa-foco:rgba(130,80,215,.26);
-  --mesa-base:linear-gradient(165deg,#1d1238,#0e0520);
-  --mesa-brilho:rgba(80,40,150,.35);
-  --mesa-inlay:rgba(244,197,66,.10);
-}
+/* ── NOITE IMPERIAL — o padrão da casa: os cinco tokens --mesa-* moram em royal.css (§3, MESA) ── */
 
 /* ── VERDE DE CARTAS ──
    Mesa clássica de baralho, e deliberadamente NÃO é feltro de cassino. A diferença está no que se
@@ -212,7 +199,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .hud{position:absolute;top:calc(var(--pad) + var(--st));left:calc(var(--pad) + var(--sl));z-index:9;max-width:56vw;
   --fase:224,51,138; /* magenta, sobrescrito por .pos */
   font:inherit;color:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;
-  background:rgba(14,7,26,.9);border:1px solid rgba(var(--fase),.78);border-radius:16px;
+  border:1px solid rgba(var(--fase),.78);border-radius:16px;
   padding:calc(var(--ui)*.62) calc(var(--ui)*.9);backdrop-filter:blur(8px);
   box-shadow:0 10px 28px -10px #000,0 0 0 2px rgba(var(--fase),.28),0 0 44px rgba(var(--fase),.55),inset 0 0 22px rgba(var(--fase),.16);
   animation:hudChama 2.6s cubic-bezier(.2,.75,.3,1) both;}
@@ -358,9 +345,19 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    começa em x=395 no pior caso e não encosta no HUD, no card de trunfo nem no adversário da
    direita. Não havia largura sendo roubada de ninguém — havia uma suposição.
    O rótulo fica. Quem garante que continua cabendo é o teste de geometria, não este comentário. */
-.topvaza{display:inline-flex;align-items:center;gap:.4em;min-height:34px;}
-.topvaza b{font-size:calc(var(--ui)*1.05);line-height:1;}
-.topvaza i{font-style:normal;}
+.topvaza,.topchave{display:inline-flex;align-items:center;gap:.4em;min-height:34px;}
+.topvaza b,.topchave b{font-size:calc(var(--ui)*1.05);line-height:1;}
+.topvaza i,.topchave i{font-style:normal;}
+/* 🏆 CHAVE — só na partida do mini-torneio online, mesma família da Última vaza, pendurado SOB ela
+   (ver o comentário no Mesa.tsx). Fora do fluxo da fileira: a fileira não muda de largura nem de
+   altura. Quem garante que não encosta no adversário de cima nem no relógio é o teste de geometria
+   do torneio (tests-torneio/consultaDaChave.spec.ts), nas cinco telas. */
+.topconsulta{position:relative;display:inline-flex;}
+.topchave{position:absolute;top:calc(100% + 5px);right:0;white-space:nowrap;}
+/* Abaixo de 800px de largura, só o troféu (o nome segue no aria-label e no title). O card do
+   adversário de cima pode ir até 66vw (centro + max-width 32vw / 2) conforme o NOME sorteado: com o
+   rótulo, o botão começava antes disso em 667 e 740 de largura. */
+@media (max-width:799px){ .topchave i{display:none;} }
 .topvaza:disabled{opacity:.38;cursor:default;}
 
 /* ══════════════════ ÚLTIMA MÃO DO JOGO ══════════════════
@@ -678,8 +675,8 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
      coluna esquerda já reserva para ele: o card passa a ocupar o que sempre foi seu. */
   min-height:var(--trunfoAlt);
   padding:calc(var(--ui)*.34) calc(var(--ui)*.3) calc(var(--ui)*.44);
-  background:rgba(14,7,26,.86);border:1px solid rgba(244,197,66,.45);border-radius:18px;
-  box-shadow:0 6px 20px -6px #000,0 0 26px rgba(244,197,66,.22);backdrop-filter:blur(8px);}
+  border:1px solid rgba(244,197,66,.45);border-radius:18px;
+  backdrop-filter:blur(8px);}
 .trumpslot .lb{font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.72);
   letter-spacing:.14em;text-transform:uppercase;color:var(--gold);line-height:1;}
 .trumpslot .sym{font-family:var(--disp);font-weight:800;line-height:1;margin-top:3px;
@@ -692,7 +689,6 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    abaixo disso o nome deixa de ser lido de relance, e um nome que não se lê não vale o espaço. */
 .trumpslot .who.medio{font-size:calc(var(--ui)*.68);}
 .trumpslot .who.longo{font-size:calc(var(--ui)*.58);letter-spacing:-.02em;}
-.trumpslot.red .sym{color:#ff5d86;}
 .trumpslot.black .sym{color:#fff;}
 /* "SEM TRUNFO" É UMA ESCOLHA, não uma ausência de escolha, e agora ocupa a caixa como tal.
    Era `.8` de corpo — miúdo ao lado de um naipe de `2.9`, e num card que encolhia junto. */
@@ -727,7 +723,11 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    metade escondido. O piso resolve sem breakpoint: os laterais nunca sobem acima do fim da
    pilha, e continuam simétricos porque o mesmo piso vale para os dois. */
 .mesa.comtrunfo .opp.left,
-.mesa.comtrunfo .opp.right{top:max(52%, calc(var(--colunaEsq) + var(--ui) * 2.2));}
+.mesa.comtrunfo .opp.right{top:max(52%, calc(var(--colunaEsq) + var(--ui) * 3.1));}
+/* O 2.2 ERA METADE DE UM CARD DE 4.4*ui, E O CARD LATERAL MEDE ~5.5 a 5.8*ui (nome + linha de contagem).
+   O `top` é a linha do CENTRO (translateY(-50%)), então a borda de cima ficava ~7px a 9px acima do fim
+   da pilha e o card entrava por baixo do slot de trunfo: 8,6px a 667x375 e 1,5px a 852x300 (medido; já
+   era assim em d7c11b8). 3.1 deixa ~2px de folga nos dois e só age onde o piso vence os 52%. */
 .opp .av{width:calc(var(--ui)*2.5);height:calc(var(--ui)*2.5);border-radius:50%;display:grid;place-items:center;
   font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*1.15);border:2px solid var(--night2);flex:none;}
 
@@ -795,6 +795,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .opp .m,.youtag .m{min-width:0;overflow:hidden;}
 .opp .m > *,.youtag .m > *{flex:none;}
 .opp .m .cc,.youtag .m .cc{flex:0 1 auto;min-width:0;overflow:hidden;}
+.opp .m .cc,.youtag .m .cc{min-height:0;padding:0;}
 .opp.active{box-shadow:0 0 0 2px var(--gold),0 0 22px rgba(244,197,66,.55);animation:pulse 1.8s ease-in-out infinite;}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 2px var(--gold),0 0 14px rgba(244,197,66,.45);}50%{box-shadow:0 0 0 2px var(--gold),0 0 26px rgba(244,197,66,.75);}}
 
@@ -806,7 +807,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .trick .slot.l{left:22%;top:44%;transform:translate(-50%,-50%) rotate(-9deg);}
 .trick .slot.t{left:50%;top:22%;transform:translate(-50%,-50%) rotate(3deg);}
 .trick .slot.r{left:78%;top:44%;transform:translate(-50%,-50%) rotate(10deg);}
-.trick .slot.win{outline:2px solid var(--gold);outline-offset:2px;border-radius:9px;box-shadow:0 0 22px rgba(244,197,66,.6);}
+.trick .slot.win{outline:2px solid var(--gold);outline-offset:2px;border-radius:9px;}
 
 /* leque: largura, passo e ângulo derivam do tamanho da carta e da quantidade (--n) */
 /* O leque é um ARCO: as cartas das pontas descem (`--y`) e giram, terminando abaixo da linha
@@ -1047,10 +1048,10 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 
 /* ---- overlays ---- */
 .ov{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
-  background:rgba(10,5,20,.72);backdrop-filter:blur(3px);
+  backdrop-filter:blur(3px);
   padding:calc(var(--pad) + var(--st)) calc(var(--pad) + var(--sr)) calc(var(--pad) + var(--sb)) calc(var(--pad) + var(--sl));}
-.ovcard{background:linear-gradient(180deg,var(--surface),var(--night2));border:1px solid var(--line);border-radius:22px;
-  padding:clamp(14px,2.6vh,26px) clamp(16px,3vw,30px);box-shadow:0 24px 60px -12px #000;
+.ovcard{border:1px solid var(--line);border-radius:22px;
+  padding:clamp(14px,2.6vh,26px) clamp(16px,3vw,30px);
   max-width:min(92vw,560px);max-height:100%;overflow:auto;text-align:center;}
 .ovcard h2{font-family:var(--disp);font-weight:800;margin:0 0 4px;font-size:clamp(1.05rem,3vh,1.5rem);color:#fff;}
 .ovcard .sub{color:var(--muted);margin:0 0 clamp(8px,1.8vh,16px);font-size:clamp(.74rem,1.8vh,.9rem);}
@@ -1065,7 +1066,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .trumpbtn:active{transform:translateY(2px);}
 @media (hover:hover){ .trumpbtn:hover{transform:translateY(-2px);background:rgba(255,255,255,.14);} }
 .trumpbtn small{display:block;font-size:clamp(.5rem,1.3vh,.6rem);color:var(--muted);margin-top:4px;letter-spacing:.04em;}
-.trumpbtn.red{color:var(--red);} .trumpbtn.nt{font-size:clamp(.7rem,1.9vh,.9rem);}
+.trumpbtn.nt{font-size:clamp(.7rem,1.9vh,.9rem);}
 
 /* ---- escolha de trunfo: NÃO pode esconder a mão ----
    Para escolher o trunfo é preciso ler as 13 cartas. Nada de escurecer/desfocar a tela toda:
@@ -1074,9 +1075,8 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   background:radial-gradient(120% 62% at 50% 34%,rgba(10,5,20,.8),rgba(10,5,20,.42) 46%,transparent 72%);}
 .trumppanel{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);pointer-events:auto;
   max-width:min(94vw,600px);text-align:center;
-  background:linear-gradient(180deg,var(--surface),var(--night2));border:1px solid var(--line);
+  border:1px solid var(--line);
   border-radius:20px;padding:clamp(9px,1.7vh,18px) clamp(12px,2.2vw,24px);
-  box-shadow:0 20px 50px -14px #000,0 0 0 1px rgba(244,197,66,.1);
   /* keyframe próprio: `riseIn` zeraria o translate(-50%,-50%) e tiraria o painel do centro */
   animation:riseInCentered .3s cubic-bezier(.34,1.4,.64,1) both;}
 @keyframes riseInCentered{
@@ -1091,8 +1091,8 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 
 /* aviso de que um adversário está escolhendo — mesmo miolo, sem tocar no leque */
 .pickmsg{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);z-index:52;
-  font-family:var(--disp);font-weight:800;font-size:clamp(.72rem,1.9vh,.9rem);color:#231206;
-  background:linear-gradient(180deg,#ffe27a,var(--gold));padding:7px clamp(12px,2.2vw,20px);
+  font-family:var(--disp);font-weight:800;font-size:clamp(.72rem,1.9vh,.9rem);
+  padding:7px clamp(12px,2.2vw,20px);
   border-radius:999px;border:2px solid rgba(255,255,255,.7);white-space:nowrap;}
 
 /* ---- home ---- */
@@ -1104,11 +1104,8 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .home{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
   justify-content:safe center;gap:8px;text-align:center;
   overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;
-  padding:calc(var(--pad) + var(--st)) calc(var(--pad) + var(--sr)) calc(var(--pad) + var(--sb)) calc(var(--pad) + var(--sl));
-  background:radial-gradient(1000px 520px at 50% 6%,rgba(123,58,180,.3),transparent 60%),var(--night);}
-.home .kw{font-family:var(--disp);font-weight:800;font-size:clamp(2.4rem,min(10vw,14vh),5rem);letter-spacing:.06em;line-height:.9;
-  background:linear-gradient(180deg,#fff,#ffe27a 46%,#e0a91f);-webkit-background-clip:text;background-clip:text;color:transparent;
-  filter:drop-shadow(0 4px 16px rgba(244,197,66,.3));}
+  padding:calc(var(--pad) + var(--st)) calc(var(--pad) + var(--sr)) calc(var(--pad) + var(--sb)) calc(var(--pad) + var(--sl));}
+.home .kw{font-family:var(--disp);font-weight:800;font-size:clamp(2.4rem,min(10vw,14vh),5rem);letter-spacing:.06em;line-height:.9;}
 .home .tg{font-family:var(--disp);font-weight:800;color:#fff;margin:4px 0 clamp(12px,2.6vh,22px);font-size:clamp(.82rem,2.2vh,1.05rem);}
 .home .tg b{color:#ff8fca;}
 .home .row{display:flex;gap:10px;align-items:center;margin-top:clamp(8px,1.6vh,14px);flex-wrap:wrap;justify-content:center;}
@@ -1138,7 +1135,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 
 /* ---- painel de áudio ---- */
 .audiobtn{font-family:var(--disp);font-weight:800;font-size:clamp(.9rem,2.4vh,1.1rem);line-height:1;
-  background:rgba(18,9,32,.6);border:1px solid var(--line);color:var(--ink);border-radius:12px;
+  border:1px solid var(--line);color:var(--ink);border-radius:12px;
   padding:clamp(7px,1.3vh,10px) clamp(9px,1.5vw,12px);cursor:pointer;backdrop-filter:blur(6px);}
 .audiobtn:active{transform:translateY(1px);}
 
@@ -1174,16 +1171,14 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 
 /* ---- placar entre-mãos (deriva dos tokens da Home) ---- */
 .placar{width:min(880px,100%);max-height:100%;display:flex;flex-direction:column;gap:clamp(6px,1.2vh,10px);overflow:auto;
-  background:linear-gradient(180deg,var(--surface),var(--night2) 62%,var(--night));border:1px solid var(--line);
+  border:1px solid var(--line);
   border-radius:24px;padding:clamp(12px,2.2vh,24px) clamp(14px,2.4vw,28px);
-  box-shadow:0 28px 70px -14px #000,0 0 0 1px rgba(244,197,66,.08);
   animation:riseIn .34s cubic-bezier(.34,1.4,.64,1) both;}
 @keyframes riseIn{from{opacity:0;transform:translateY(18px) scale(.98);}to{opacity:1;transform:none;}}
 
 .pl-head{text-align:center;}
 .pl-eyebrow{font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.78);letter-spacing:.16em;text-transform:uppercase;color:#ff7ac0;}
-.pl-title{font-family:var(--disp);font-weight:800;margin:3px 0 clamp(5px,1.2vh,8px);font-size:calc(var(--ui)*1.75);
-  background:linear-gradient(180deg,#fff,#ffe27a 62%,#e0a91f);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.pl-title{font-family:var(--disp);font-weight:800;margin:3px 0 clamp(5px,1.2vh,8px);font-size:calc(var(--ui)*1.75);}
 .pl-meta{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;}
 .pl-tag{font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.85);letter-spacing:.03em;color:var(--muted);
   background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:4px 10px;}
@@ -1200,7 +1195,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   border:1px solid transparent;animation:riseIn .38s cubic-bezier(.34,1.4,.64,1) both;}
 .pl-rows .pl-row:nth-child(1){animation-delay:.05s;} .pl-rows .pl-row:nth-child(2){animation-delay:.1s;}
 .pl-rows .pl-row:nth-child(3){animation-delay:.15s;} .pl-rows .pl-row:nth-child(4){animation-delay:.2s;}
-.pl-row.lead{background:linear-gradient(90deg,rgba(244,197,66,.16),rgba(244,197,66,.04));border-color:rgba(244,197,66,.35);}
+.pl-row.lead{border-color:rgba(244,197,66,.35);}
 .pl-row.you{box-shadow:inset 3px 0 0 0 var(--gold);}
 /* O balão da mensagem no Placar. A linha vira âncora para ele poder pousar acima, colado ao
    jogador que falou, sem empurrar a tabela nem cobrir o saldo. */
@@ -1359,9 +1354,6 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    partículas com intensidade acima do entre-mãos — mas ouro comedido, sem cassino. */
 .fim{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;overflow:hidden;
   padding:calc(var(--pad) + var(--st)) calc(var(--pad) + var(--sr)) calc(var(--pad) + var(--sb)) calc(var(--pad) + var(--sl));
-  background:radial-gradient(120% 90% at 50% 8%,rgba(244,197,66,.16),transparent 58%),
-    radial-gradient(90% 70% at 50% 110%,rgba(123,58,180,.4),transparent 62%),
-    rgba(8,4,18,.94);
   backdrop-filter:blur(4px);animation:fimEntra .5s ease both;}
 @keyframes fimEntra{from{opacity:0;}to{opacity:1;}}
 /* Clarão da coroação: acende FORTE e cai rápido para um brilho calmo. Decisão de auditoria —
@@ -1399,8 +1391,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   text-transform:uppercase;color:#ff7ac0;margin-top:clamp(4px,1vh,10px);}
 .fimtitulo{font-family:var(--disp);font-weight:800;margin:2px 0 4px;line-height:1;
   font-size:calc(var(--ui)*2.6);letter-spacing:.02em;opacity:0;transform:scale(.86);
-  background:linear-gradient(180deg,#fff,#ffe27a 52%,#e0a91f);-webkit-background-clip:text;background-clip:text;color:transparent;
-  filter:drop-shadow(0 4px 18px rgba(244,197,66,.35));transition:opacity .4s ease,transform .5s cubic-bezier(.34,1.5,.64,1);}
+  transition:opacity .4s ease,transform .5s cubic-bezier(.34,1.5,.64,1);}
 .fimtitulo.on{opacity:1;transform:none;animation:soco .6s cubic-bezier(.2,1.6,.4,1) .1s both;}
 @keyframes soco{0%{scale:.88;}55%{scale:1.06;}100%{scale:1;}}
 .fimsub{font-family:var(--body);font-weight:700;color:var(--muted);font-size:calc(var(--ui)*1.02);
@@ -1605,8 +1596,14 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 /* Seletor de avatar. Oito escolhas numa grade — cabe na tela do celular sem rolar, e a escolha
    é um toque só. O rótulo de cada um vai em aria-label: identidade não pode depender de enxergar
    um glifo pequeno. */
-.hm-avatares{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;width:100%;
+.hm-avatares{display:grid;grid-template-columns:repeat(16,1fr);gap:4px;width:100%;
   border:none;padding:0;margin:0;min-width:0;}
+/* OS TRÊS ESPECIAIS CENTRALIZADOS (02/12/2026). Com 8 colunas, eles ficavam nas três primeiras da segunda
+   linha, encostados à esquerda; 3 em 8 não centraliza (sobram 5). Em 16 meias-colunas, cada avatar ocupa 2
+   (o mesmo tamanho de antes: 2 colunas + 1 vão = 1/8 da linha), e o primeiro especial começa na 6ª:
+   5 meias-colunas livres de cada lado. A ordem e o resto da grade não mudam. */
+.hm-avatares > .hm-av{grid-column:span 2;}
+.hm-avatares > .hm-av:not(.av-raro) + .hm-av.av-raro{grid-column:6 / span 2;}
 .hm-avatares legend{font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.7);
   letter-spacing:.14em;text-transform:uppercase;color:var(--faint);padding:0;margin-bottom:4px;}
 .hm-av{aspect-ratio:1;display:grid;place-items:center;cursor:pointer;
@@ -1620,6 +1617,34 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .hm-ou{font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.72);
   letter-spacing:.2em;text-transform:uppercase;color:var(--faint);}
 .hm-aviso{font-size:clamp(.72rem,1.8vh,.88rem);color:var(--gold);max-width:min(86vw,340px);margin:0;}
+/* A regra de quantos jogam, no topo do painel de amigos: uma linha, discreta, à vista ao abrir. */
+/* A REGRA DOS 2 HUMANOS EM DESTAQUE (27/11/2026: "pequena demais"). O selo `.regra-humanos` é o mesmo
+   na Home (painel dos amigos), na entrada e no lobby do mini-torneio online: a regra em dourado e
+   negrito, nunca abaixo de 15 px (era ~10,5 px em cinza-claro); o detalhe ao lado, em tom de leitura.
+   Quebra linha quando falta largura — nunca encolhe nem corta. */
+.regra-humanos{margin:0;max-width:min(100%,640px);text-align:center;line-height:1.25;
+  padding:.28em .8em;border-radius:12px;color:var(--ink);
+  background:rgba(244,197,66,.12);border:1px solid rgba(244,197,66,.6);}
+.regra-humanos b{font-family:var(--disp);font-weight:800;color:var(--gold);
+  font-size:max(15px,calc(var(--ui)*1.02));letter-spacing:.01em;}
+.regra-humanos span{font-size:max(12.5px,calc(var(--ui)*.8));color:var(--ink);}
+/* Os títulos das duas modalidades com amigos (C1 partida online · C2 mini-torneio online). */
+.hm-modo{margin:.2em 0 0;align-self:center;font-family:var(--disp);font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;font-size:max(11.5px,calc(var(--ui)*.72));color:var(--gold);}
+/* Celular DEITADO e baixo (até 400 px de altura), sobretudo com convite: a Home compacta precisa da
+   fileira de ações e do "Entrar" na tela. Cede o TEXTO AUXILIAR (o detalhe da regra e o "ou"
+   decorativo), nunca a regra em si — ela fica dourada, em negrito e ≥ 15 px, numa linha só. */
+@media (max-height: 400px) {
+  .hm-online .regra-humanos { padding: 1px .7em; line-height: 18px; } /* px inteiros: sem resíduo de arredondamento */
+  .hm-online .regra-humanos span { display: none; }
+  .hm-online .hm-ou { display: none; }
+  .hm-modo { margin: 0; line-height: 1.1; }
+}
+/* A mais baixa (852×300, 740×320): os rótulos dos campos saem DA VISTA, não da acessibilidade — o
+   <label> continua dando nome ao campo para o leitor de tela, e o campo mostra o exemplo dentro. */
+@media (max-height: 320px) {
+  .hm-online .hm-campo span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 
 /* ── Sala privada (lobby) ── */
 .sala .sl-codigo{display:flex;flex-direction:column;align-items:center;gap:4px;
@@ -1627,10 +1652,24 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .sl-lb{font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.7);letter-spacing:.16em;
   text-transform:uppercase;color:var(--faint);}
 .sl-cod{font-family:var(--disp);font-weight:800;font-size:clamp(2rem,8vw,3rem);letter-spacing:.22em;
-  color:var(--gold);background:none;border:none;cursor:pointer;line-height:1;padding:0;
-  display:flex;flex-direction:column;align-items:center;gap:4px;}
-.sl-cod i{font-style:normal;font-size:calc(var(--ui)*.7);letter-spacing:.14em;text-transform:uppercase;
-  color:var(--turq);}
+  color:var(--gold);}
+/* O CÓDIGO QUE SE COPIA (sala e torneio): o número é o botão, com o ícone ao lado. A confirmação fica por cima
+   dele, e não ao lado: aparecer e sumir não muda a altura nem a largura da linha. */
+.cc-caixa{position:relative;display:inline-flex;}
+.cc{position:relative;display:inline-flex;flex-direction:row;align-items:center;gap:.3em;min-height:40px;padding:0 .2em;
+  background:none;border:none;border-radius:12px;cursor:pointer;line-height:1;touch-action:manipulation;}
+.cc::after{content:"";position:absolute;inset:-5px 0;} /* o dedo alcança mais do que se vê, sem crescer a linha */
+.cc-num{margin-right:-.18em;}
+/* O formulário dos códigos existe só para o Enter: não é uma caixa, e o layout é o de sempre. */
+.form-do-codigo{display:contents;}
+.cc-icone{width:.62em;height:.62em;min-width:17px;min-height:17px;flex:none;fill:none;stroke:var(--turq);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.cc:active .cc-icone{filter:brightness(1.4);}
+.cc:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+.cc-retorno{position:absolute;inset:0;display:grid;place-items:center;border-radius:12px;opacity:0;pointer-events:none;
+  font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.8);letter-spacing:.02em;white-space:nowrap;
+  color:var(--gold);background:linear-gradient(180deg,#4a2886,#2b1657);border:1.5px solid rgba(244,197,66,.6);transition:opacity .15s;}
+.cc-retorno.on{opacity:1;}
+.cc-retorno.falha{color:#ff9ecb;}
 .sl-hint{font-size:clamp(.66rem,1.6vh,.8rem);color:var(--faint);}
 /* CONVIDAR: na mesma linha do código (largura, nunca altura) e secundário — contorno, sem
    preenchimento, menor que as ações do lobby. O retorno aparece no próprio botão; a largura
@@ -1723,10 +1762,11 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    a partida não começa. Compacta: duas linhas curtas, sem empurrar o "Estou pronto" para fora. */
 .sl-regra{flex:none;align-self:center;max-width:min(94vw,640px);text-align:center;
   display:flex;flex-direction:column;gap:1px;padding:.35em .9em;border-radius:12px;
-  font-size:calc(var(--ui)*.72);line-height:1.25;color:var(--ink);
-  background:rgba(244,197,66,.10);border:1px solid rgba(244,197,66,.45);}
-.sl-regra b{font-family:var(--disp);font-weight:800;color:var(--gold);}
-.sl-regra span{color:var(--muted);}
+  font-size:max(12.5px,calc(var(--ui)*.8));line-height:1.25;color:var(--ink);
+  background:rgba(244,197,66,.12);border:1px solid rgba(244,197,66,.6);}
+/* A regra em si, grande (27/11/2026): o mesmo peso do selo da Home. */
+.sl-regra b{font-family:var(--disp);font-weight:800;color:var(--gold);font-size:max(15px,calc(var(--ui)*1.02));}
+.sl-regra span{color:var(--ink);}
 .sl-avscrim{position:absolute;inset:0;z-index:2;}
 .sl-avpainel{position:absolute;z-index:3;left:50%;top:50%;transform:translate(-50%,-50%);
   display:flex;flex-direction:column;align-items:center;gap:calc(var(--ui)*.3);
@@ -1909,8 +1949,15 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
        transitórios e podem aparecer juntos —, e acima, nas telas baixas, não há tela. Sobra o
        corredor entre o painel do contrato e o card, que é o mais largo dos quatro. */
 .youtag .balao{top:auto;bottom:calc(100% + 8px);left:0;right:auto;transform:none;}
-.opp.left .balao{top:50%;bottom:auto;left:calc(100% + 8px);right:auto;transform:translateY(-50%);}
-.opp.right .balao{top:auto;bottom:calc(100% + 8px);left:0;right:auto;transform:none;}
+/* A ESQUERDA centra pela propriedade `translate`, e não por `transform`: a entrada (balaoEntraVoce)
+   anima `transform` e, enquanto o centro morava nele, o primeiro quadro perdia o −50% e o balão
+   nascia meia altura abaixo, por cima do leque (medido a 852x300: 17px abaixo, cobrindo 2 cartas).
+   As duas propriedades se compõem; a posição final é a mesma de antes. */
+.opp.left .balao{top:50%;bottom:auto;left:calc(100% + 8px);right:auto;transform:none;translate:0 -50%;}
+/* A DIREITA ancora pela DIREITA do card (como a reação já fazia): ancorada pela esquerda, a frase mais
+   longa terminava 3 a 15px FORA da tela em todos os viewports, no estado final; só o primeiro quadro da
+   entrada (deslocado −50% em X) cabia, e era ele que o teste media. */
+.opp.right .balao{top:auto;bottom:calc(100% + 8px);left:auto;right:0;transform:none;}
 /* O TOPO É O ÚNICO DISPUTADO, e muda de direção com a altura da tela.
    Em tela alta há faixa acima do card. Em tela baixa não há: o card encosta na borda, e abaixo
    dele passa o selo do castigo — que a 852x300 chega a cobrir a própria base do card. Sobra o
@@ -1929,15 +1976,62 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .opp.top .balao{top:calc(100% + 8px);bottom:auto;left:0;right:auto;transform:none;
     font-size:calc(var(--ui)*.88);}
 }
+/* ══ ALTURA MÍNIMA (≤315px): VOCÊ FALA PARA O LADO ══
+   Desde que o adversário da esquerda desceu para não entrar sob o trunfo (piso de 3.1 ui), abaixo
+   de ~313px de altura a faixa entre o card dele e o card do jogador local tem menos que o balão
+   (8px + 23px): a 852x300 sobram 18px, e o balão de VOCÊ cobria o card da esquerda. Nessas alturas
+   o --ui e o --pad estão no piso do clamp (12.5px e 9px), então a conta só depende da altura e a
+   regra pode ser uma media query de altura.
+   Para onde vai: para a DIREITA do card, que é a faixa livre até o leque. A largura máxima é a
+   distância até a carta mais à esquerda do leque, calculada com os mesmos tokens do leque (--n de
+   13 cartas, o pior caso; .85 = meia carta + a ponta girada da carta da borda) e descontado o
+   próprio card (100%); se a frase não couber numa linha, ela quebra em duas — quebrar não é
+   truncar.
+   A REAÇÃO segue a mesma largura máxima. Ela ficava fora dela (`max-width:none`) e, a 800x300, a
+   "Pegou fogo!" (106px) passava 3,8px da borda do leque e cobria 118px² da 1ª carta (780x300: 429px²).
+   Agora o texto dela quebra em duas linhas quando não cabe ("Pegou / fogo!", 39px de altura, dentro
+   da altura do card). `min-width:min-content` impede que uma reação de UMA palavra ("Aplausos!")
+   seja espremida abaixo do próprio texto: nesse caso ela fica com a largura de sempre, que já cabia.
+   O balão da ESQUERDA, nessas alturas, alinha pelo topo do card: fica mais longe do leque. */
+@media (max-height:315px){
+  .youtag .balao{top:50%;bottom:auto;left:calc(100% + 8px);right:auto;transform:none;translate:0 -50%;
+    white-space:normal;width:max-content;
+    max-width:calc(50vw - (var(--n) - 1) * var(--step) / 2 - var(--handcw) * .85 - var(--pad) - var(--sl) - 100% - 16px);}
+  .youtag .balao.reacao{min-width:min-content;}
+  .youtag .balao.reacao .rc-txt{white-space:normal;}
+  .opp.left .balao{top:0;translate:none;}
+}
+
+/* ══ TELA ESTREITA (≤700px de largura, 316 a 400px de altura): O BALÃO DA ESQUERDA FICA EMBAIXO DO CARD ══
+   Ao lado do card (`left:100%+8px`, centrado), o balão da ESQUERDA invade a carta que o próprio jogador da
+   esquerda acabou de jogar: o slot dela (`.trick .slot.l`) mora na faixa x 267..314 / y 147..209 a 667x375,
+   e o balão (x 163..287) subia até y 183..202. Medido com a vaza completa: 499 px² da frase longa e 101 px²
+   da "Pegou fogo!" na mão negativa; 136 e 26 px² na positiva (card mais baixo, por causa do trunfo).
+   Limitar a largura até a vaza quebraria "Essa doeu" em duas linhas, então a correção é VERTICAL e para a
+   outra margem do card: o balão passa para BAIXO do card, alinhado à esquerda dele (top:100%+6px; left:0).
+   Ali, a 667x375, a faixa é livre nas duas mãos: x 9..133 não encosta no leque (começa em x≥154), na
+   vaza (x≥257), no chip de teclas (x≥267) nem no card de VOCÊ (y≥318; o balão termina em y≤274).
+   (Descer só pela lateral, a 4px da base, empurrava o balão para cima do chip de teclas: medido e descartado.)
+   O corte é por LARGURA porque o defeito é de largura: a frase de 124px precisa de 8px + 124px depois do
+   card (borda 156px) e o slot da esquerda começa em x 267 a 667x375 (falta 21px), enquanto a 740x320 ele
+   começa em 299 (sobram 16px). Em telas mais largas o balão ao lado já cabe.
+   Largura, texto e os demais assentos não mudam; as alturas ≤315px (balão alinhado ao topo) e ≥401px não são tocadas. */
+@media (min-height:316px) and (max-height:400px) and (max-width:700px){
+  .opp.left .balao{top:calc(100% + 6px);left:0;translate:none;}
+}
 
 /* A setinha só faz sentido quando o balão está ACIMA do card: nas outras colocações ela apontaria
    para o vazio. A adjacência já diz de quem é a fala. */
 .balao::after{display:none;}
 .youtag .balao::after,.opp.right .balao::after{display:block;left:22px;right:auto;transform:none;}
+.opp.right .balao::after{left:auto;right:22px;}
 @media (min-height:361px){ .opp.top .balao::after{display:block;left:22px;right:auto;transform:none;} }
+@media (max-height:315px){ .youtag .balao::after{display:none;} }
 
 @keyframes balaoEntra{from{opacity:0;transform:translateX(-50%) translateY(6px) scale(.9);}}
-.youtag .balao,.opp.left .balao{animation-name:balaoEntraVoce;}
+/* Os quatro assentos entram subindo, sem o deslize de −50% em X: ele vinha do balão centrado de
+   antigamente e, com o balão ancorado na borda do card, fazia a entrada passar por cima do card. */
+.youtag .balao,.opp.left .balao,.opp.top .balao,.opp.right .balao{animation-name:balaoEntraVoce;}
 @keyframes balaoEntraVoce{from{opacity:0;transform:translateY(6px) scale(.9);}}
 @media (prefers-reduced-motion:reduce){.balao{animation:none;}}
 /* Com movimento reduzido o giro sai inteiro e fica o aparecer: a informação nunca morou nele. */
@@ -2190,10 +2284,13 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   font-size:clamp(.85rem,2.2vh,1.05rem);max-width:min(84vw,440px);}
 
 /* Entrada para o tutorial na Home. Discreta: link, não botão principal. */
-.hm-tutorial{margin-top:clamp(6px,1.4vh,12px);font-family:var(--disp);font-weight:800;
+.hm-tutorial,.hm-itens{margin-top:clamp(6px,1.4vh,12px);font-family:var(--disp);font-weight:800;
   font-size:calc(var(--ui)*.78);letter-spacing:.1em;color:var(--turq);background:none;border:none;
   cursor:pointer;padding:.3em .6em;text-decoration:underline;text-underline-offset:4px;}
-.hm-tutorial:active{color:var(--gold);}
+.hm-tutorial:active,.hm-itens:active{color:var(--gold);}
+/* OS ATALHOS DISCRETOS (30/11/2026): "Aprenda KING" e "Itens e níveis" na MESMA linha — a porta fixa da
+   vitrine não acrescenta altura à Home. */
+.hm-atalhos{display:flex;flex-wrap:wrap;justify-content:center;column-gap:clamp(14px,3vw,28px);}
 
 /* A CONTA — mais discreta ainda que o APRENDA KING.
    Quem joga nao veio configurar conta nenhuma: o convite fica no rodape da Home, em texto menor,
@@ -2280,7 +2377,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    textos (~20%) que a pílula (~10% de altura): continua abaixo do peso visual dos CTAs. */
 .hm-progresso{display:inline-flex;align-items:center;gap:calc(var(--ui)*.66);margin-top:clamp(2px,.8vh,8px);
   padding:calc(var(--ui)*.3) calc(var(--ui)*.95) calc(var(--ui)*.3) calc(var(--ui)*.3);
-  border-radius:999px;background:rgba(255,255,255,.06);border:1px solid var(--line);
+  border-radius:999px;border:1px solid var(--line);
   font-family:var(--disp);font-variant-numeric:tabular-nums;max-width:min(94vw,620px);
   animation:riseIn .55s cubic-bezier(.34,1.4,.64,1) both;}
 /* NADA DO CARD ENCOLHE ABAIXO DO PRÓPRIO TEXTO (17/11/2026). Com a pílula 👑 no fim da linha, a
@@ -2353,6 +2450,13 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .home .kw { font-size: clamp(1.8rem, min(7vw, 11vh), 3rem); }
   .home .tg { display: none; }
   .hm-online { gap: 5px; }
+  /* A REGRA DOS 2 HUMANOS (.hm-regra) custa uma linha no topo do painel. Com convite, em 852×300,
+     ela empurrava "Entrar na sala" e a fileira de ações saía pelo topo (medido: −13 px). Quem paga
+     é o ESPAÇAMENTO do painel — a margem de cima (o gap da Home já separa) e o respiro dos campos —
+     nunca o texto nem a ação. */
+  .hm-online { margin-top: 0; }
+  .hm-regra { line-height: 1.15; }
+  .hm-online .hm-campo input { padding-block: .4em; }
 
   /* MESA — quem cede é o JOGADOR, nunca a carta.
      Medido a 852x300 e 740x320: o card do adversário do topo invadia as cartas da vaza em 9px.
@@ -2667,6 +2771,53 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
    frases já usam nas telas baixas — e sem a setinha, que apontaria para o vazio. */
 .opp.top .balao.reacao{top:calc(100% + 8px);bottom:auto;left:0;right:auto;transform:none;}
 .opp.top .balao.reacao::after{display:none;}
+/* O TOPO EM PAISAGEM DE CELULAR (≤480px de altura) FALA PARA A DIREITA, PELA BASE DO CARD.
+   Medido no estado final (depois da entrada), nos viewports baixos: acima do card a frase longa
+   cobria um botão do topo (667x375); abaixo, a carta que o próprio jogador de cima pôs na vaza
+   (852x300, e a reação em 667x375, 740x320, 844x390, 852x393, 874x402 e 956x440). À direita, alinhado
+   pela base, o balão fica abaixo da linha dos botões e ao lado da vaza, nunca sobre ela.
+   O que ele dividia era o selo do castigo, que passava por cima (z-index maior) por ~1s: ver a regra
+   logo abaixo, que tira o balão da faixa do selo enquanto o selo está na mesa. */
+@media (max-height:480px){
+  /* A base do card deixou de ser referência: com o contador de cartas (.cc) sem herdar o min-height do botão de copiar
+     o card do topo tem 42-46px, e `bottom:0` subia o balão para a faixa dos botões do topo. Ancora-se, então, pela
+     linha de baixo dos botões (34px de altura + 4px de respiro), que não depende da altura do card. */
+  .opp.top .balao,.opp.top .balao.reacao{top:calc(38px - clamp(26px,7.5vh,62px));bottom:auto;left:calc(100% + 8px);right:auto;transform:none;}
+  .opp.top .balao::after{display:none;}
+}
+@media (max-height:360px){ .opp.top .balao,.opp.top .balao.reacao{top:34px;} } /* aqui o card sobe a pad+st+4px (regra acima) */
+/* ══ O BALÃO DO TOPO E O SELO DO CASTIGO NA MESMA HORA (≤480px) ══
+   O selo é centrado na mesa, logo abaixo do card do topo (ancorado na vaza: base a 50,5% + 1,6 carta
+   + .5ui), e é mais LARGO que o card (205 a 303px contra 114): à direita do card ele ocupa a mesma faixa
+   do balão. Medido com o selo real (?seed=42&mao=2): 887 a 1331px² de balão sob o selo de 852x300 a
+   800x300, 127 a 447px² em 740x360 e 852x393. Acima do selo não há faixa (botões do topo); à esquerda,
+   o painel do contrato.
+   Enquanto o selo está na mesa, então, o balão desce para LOGO ABAIXO DELE (a base do selo + 6px, a
+   mesma conta do selo, levada para o referencial do card) e sai da coluna da vaza (a vaza tem 3,9
+   cartas de largura, centrada como o card; o balão começa 8px depois dela). Abaixo do selo e ao lado
+   da vaza não há carta, botão, HUD, relógio nem card de jogador em nenhuma altura de 280 a 480px.
+   A posição não depende da largura do selo (o nome de quem pegou varia), só da vaza.
+   Sem o selo, nada muda. `:has()` sem suporte descarta só esta regra: volta o comportamento anterior. */
+@media (max-height:480px){
+  .mesa:has(> .castigo) .opp.top .balao{
+    left:calc(50% + max(50%, var(--trickcw) * 1.95) + 8px);
+    top:calc(var(--alturaUtil) * .495 - var(--trickcw) * 1.6 - var(--ui) * .5 + 6px
+      - var(--pad) - var(--st) - clamp(26px,7.5vh,62px));}
+}
+@media (max-height:360px){
+  .mesa:has(> .castigo) .opp.top .balao{
+    top:calc(var(--alturaUtil) * .495 - var(--trickcw) * 1.6 - var(--ui) * .5 + 6px - var(--pad) - var(--st) - 4px);}
+}
+/* De 361 a 480px a mesma altura, do lado ESQUERDO da vaza (espelho: termina 8px antes dela).
+   À direita, nessa faixa, a altura de "logo abaixo do selo" é a mesma do balão do jogador da DIREITA
+   (acima do card dele), e numa tela estreita os dois se encontravam: 384px² a 667x375 com selo, topo e
+   direita falando juntos. À esquerda a faixa é livre: o painel do contrato termina acima (≤103px contra
+   ≥114px do balão), o card da esquerda começa abaixo (≥14px de folga) e não há slot de trunfo, porque
+   selo de castigo só existe em mão negativa. Até 360px fica à direita: lá o balão da direita está mais
+   baixo e não há encontro, e à esquerda o painel do contrato chegaria a encostar (740x320). */
+@media (min-height:361px) and (max-height:480px){
+  .mesa:has(> .castigo) .opp.top .balao{left:auto;right:calc(50% + max(50%, var(--trickcw) * 1.95) + 8px);}
+}
 .balao.r-fogo .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoChama .32s .55s ease-in-out 4 alternate;}
 .balao.r-risada .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoBalanca .3s .55s ease-in-out 4 alternate;}
 .balao.r-choro .rc-emoji{animation:reacaoEstoura .55s cubic-bezier(.22,1.6,.4,1) both,reacaoPinga .5s .55s ease-in-out 3 alternate;}
@@ -2717,6 +2868,20 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .it-proximo b{color:var(--gold);}
 .it-lista{margin:0;padding:0 2px;display:flex;flex-direction:column;gap:clamp(6px,1.2vh,10px);
   overflow-y:auto;min-height:0;overscroll-behavior:contain;}
+/* O TOPO DA VITRINE (30/11/2026): nível, XP e a próxima recompensa. Usa o selo e a barra do card da Home. */
+.it-resumo{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 16px;}
+.it-nivel{display:flex;align-items:center;gap:10px;}
+.it-xp{display:flex;flex-direction:column;gap:3px;min-width:170px;}
+.it-xp-linha{display:flex;justify-content:space-between;gap:12px;color:#fff;font-size:clamp(.68rem,1.7vh,.82rem);font-variant-numeric:tabular-nums;}
+.it-total,.it-falta{color:var(--muted);font-size:clamp(.62rem,1.6vh,.76rem);}
+.it-xp .pg-barra{width:100%;}
+.it-proxima{display:flex;align-items:center;justify-content:center;gap:8px;}
+.it-proxima .it-proximo{margin:0;text-align:left;}
+.ovcard.itens .it-contagem{flex-basis:100%;margin:0 0 4px;}
+.it-explica{flex:none;margin:2px auto 8px;max-width:44em;text-align:center;color:var(--muted);font-size:clamp(.7rem,1.8vh,.86rem);line-height:1.35;}
+.it-quadro{position:relative;flex:none;display:flex;}
+.it-cadeado{position:absolute;inset:0;display:grid;place-items:center;font-size:18px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.9));}
+.it-item.bloqueado .it-nome,.it-item.bloqueado .it-desc{opacity:.62;}
 .it-categoria{flex:none;display:flex;flex-direction:column;gap:clamp(4px,.9vh,8px);}
 .it-cat-titulo{margin:0;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.5vh,.74rem);
   letter-spacing:.14em;text-transform:uppercase;color:var(--gold);}
@@ -2725,11 +2890,10 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   border:1.5px solid rgba(244,197,66,.55);}
 .it-mesa i{position:absolute;inset:22% 18%;border-radius:50%;border:1px solid var(--mesa-inlay);}
 .it-item{display:flex;align-items:center;gap:12px;padding:clamp(6px,1.2vh,10px) 12px;border-radius:14px;
-  background:rgba(255,255,255,.05);border:1px solid var(--line);}
-.it-item.equipado{border-color:rgba(244,197,66,.6);background:rgba(244,197,66,.08);}
+  border:1px solid var(--line);}
 .it-item.bloqueado .it-amostra{filter:grayscale(.85) brightness(.75);}
 .it-amostra{flex:none;width:64px;display:flex;align-items:center;justify-content:center;gap:4px;}
-.it-amostra .sl-av{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;
+.it-amostra .sl-av{--amostra:34px;display:grid;place-items:center;width:var(--amostra);height:var(--amostra);border-radius:50%;
   background:linear-gradient(135deg,#ffe27a,var(--gold));color:#231206;font-size:17px;}
 .it-baralho .card{--cw:26px;}
 .it-baralho .card .idx b{font-size:9px;} .it-baralho .card .idx span{font-size:8px;}
@@ -2751,7 +2915,7 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .it-item{padding:3px 10px;}
   .it-lista{gap:5px;}
   .it-amostra{width:52px;}
-  .it-amostra .sl-av{width:28px;height:28px;font-size:14px;}
+  .it-amostra .sl-av{--amostra:28px;font-size:14px;}
   .it-botao{min-height:32px;padding:3px 12px;}
   .it-lado{flex-direction:row;align-items:center;gap:8px;}
   .ovcard.itens{padding-top:10px;padding-bottom:10px;}
@@ -2759,6 +2923,30 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
   .ovcard.itens .sub{margin-bottom:6px;}
   .it-origem{margin-top:6px;}
   .it-fechar{margin-top:6px;}
+}
+/* CELULAR DEITADO (30/11/2026): o nível e o "Voltar" ficam à esquerda, e a lista ocupa a altura toda à
+   direita. Empilhados, sobrava espaço para pouco mais de um item. */
+@media (max-height: 430px) and (min-width: 600px){
+  .ovcard.itens{display:grid;grid-template-columns:minmax(190px,32%) minmax(0,1fr);grid-template-rows:repeat(5,auto) minmax(0,1fr);
+    column-gap:14px;width:min(96vw,780px);max-width:none;height:calc(100dvh - 16px);padding:10px 14px;}
+  .ovcard.itens .it-lado{flex-direction:column;align-items:flex-end;gap:2px;}
+  .ovcard.itens > *{grid-column:1;min-width:0;}
+  .ovcard.itens > .it-lista{grid-column:2;grid-row:1 / -1;}
+  /* "Neste aparelho" sai da coluna do nível (lá o Voltar cobria a origem do XP) e vai para o FIM da área rolável, sem cortar os avatares do topo */
+  .ovcard.itens > .it-lista > .it-local{order:99;margin:6px auto 2px;}
+  .ovcard.itens > .it-fechar{grid-row:6;align-self:end;margin:4px auto;}
+  .ovcard.itens h2{font-size:1rem;}
+  .it-resumo{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:6px;}
+  .it-nivel{gap:8px;}
+  .it-xp{min-width:0;flex:1;}
+  .it-xp-linha{flex-wrap:wrap;gap:0 8px;}
+  .it-proxima{justify-content:flex-start;}
+  .ovcard.itens .it-contagem{margin:0;text-align:left;font-size:.66rem;line-height:1.25;}
+  .ovcard.itens .it-heroi .it-heroi-av{width:calc(var(--ui)*2.2);height:calc(var(--ui)*2.2);}
+  .ovcard.itens .it-proxima .it-amostra{width:44px;}
+  .ovcard.itens > .it-fechar{min-height:34px;padding-top:4px;padding-bottom:4px;}
+  .it-explica{margin:2px 0 6px;}
+  .it-origem{margin-top:4px;}
 }
 
 /* ── "NOVO ITEM DESBLOQUEADO!": curta, sobre a Home, um toque fecha. */
@@ -2778,6 +2966,13 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .ni-itens li{display:flex;align-items:center;gap:6px;font-family:var(--disp);font-weight:800;color:#fff;
   font-size:clamp(.78rem,2.1vh,.95rem);}
 .ni-itens .it-amostra{width:auto;}
+/* A MOLDURA NA CELEBRAÇÃO. O aro (::before, 21% em volta) e o selo da coroa (::after: −37% no topo, 46% de
+   altura, −31% à direita, 60% de largura, girado 18°) são desenhados POR FORA da caixa do avatar, e a linha
+   não os contava: o selo da Ônix Imperial subia até "NOVO ITEM DESBLOQUEADO!" e entrava no nome do próprio
+   item, e duas molduras lado a lado se cruzavam. A margem devolve à caixa o que o desenho ocupa (o selo girado
+   sobe ~45% e passa ~37% à direita; o aro, 21% embaixo e à esquerda): o espaço da lista volta a separar
+   desenhos, não caixas. Medido em tests-progresso/cosmeticos.spec.ts ("na celebração nada encosta"). */
+.ni-itens .sl-av.mold{margin:calc(var(--amostra)*.46) calc(var(--amostra)*.37) calc(var(--amostra)*.21) calc(var(--amostra)*.21);}
 .ni-mais{margin:0;color:var(--muted);font-family:var(--disp);font-weight:800;font-size:clamp(.7rem,1.8vh,.85rem);}
 .ni-acoes{display:flex;gap:10px;margin-top:4px;}
 @keyframes niVeu{from{opacity:0;}to{opacity:1;}}
@@ -2797,9 +2992,9 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .ovcard.recordes h2{text-align:center;}
 .rec-lista{margin:0;padding:0 2px;display:flex;flex-direction:column;gap:clamp(8px,1.6vh,14px);overflow-y:auto;min-height:0;overscroll-behavior:contain;}
 .rec-secao{flex:none;display:flex;flex-direction:column;gap:6px;padding:clamp(8px,1.4vh,12px) 12px;border-radius:14px;
-  background:rgba(255,255,255,.05);border:1px solid var(--line);}
+  border:1px solid var(--line);}
 .rec-titulo{margin:0;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.5vh,.74rem);letter-spacing:.14em;
-  text-transform:uppercase;color:var(--gold);}
+  text-transform:uppercase;}
 .rec-cabeca{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
 .rec-nivel{display:flex;align-items:baseline;gap:6px;font-family:var(--disp);font-weight:800;color:var(--muted);}
 .rec-nivel b{font-size:clamp(1.3rem,4vh,1.9rem);color:#fff;line-height:1;}
@@ -2824,13 +3019,10 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .rec-linha{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:12px;background:rgba(0,0,0,.18);
   border:1px solid rgba(255,255,255,.06);}
 .rec-medalha{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-family:var(--disp);
-  font-weight:800;font-size:.85rem;color:#231206;box-shadow:inset 0 -2px 0 rgba(0,0,0,.25),0 0 10px var(--rec-brilho);}
+  font-weight:800;font-size:.85rem;color:#231206;}
 .rec-linha.ouro{--rec-brilho:rgba(244,197,66,.55);border-color:rgba(244,197,66,.45);background:linear-gradient(90deg,rgba(244,197,66,.14),rgba(0,0,0,.15));}
-.rec-linha.ouro .rec-medalha{background:radial-gradient(circle at 35% 30%,#fff3c4,#f4c542 45%,#b07a1c);}
 .rec-linha.prata{--rec-brilho:rgba(214,222,236,.4);}
-.rec-linha.prata .rec-medalha{background:radial-gradient(circle at 35% 30%,#ffffff,#cfd6e2 45%,#7f889a);}
 .rec-linha.bronze{--rec-brilho:rgba(214,140,80,.4);}
-.rec-linha.bronze .rec-medalha{background:radial-gradient(circle at 35% 30%,#ffd9b0,#cd7f45 45%,#7a4220);}
 .rec-linha.vazia{opacity:.5;}
 .rec-linha.vazia .rec-medalha{box-shadow:none;filter:grayscale(.6);}
 .rec-pontos{font-family:var(--disp);font-weight:800;color:#fff;font-size:clamp(1rem,2.8vh,1.3rem);font-variant-numeric:tabular-nums;}
@@ -2878,3 +3070,80 @@ body{font-family:var(--body);color:var(--ink);background:var(--night);overflow:h
 .nr-toque{color:var(--faint);font-size:clamp(.62rem,1.5vh,.74rem);}
 @media (max-height: 360px){ .nr-coroa{display:none;} }
 @media (prefers-reduced-motion: reduce){ .novorecorde,.novorecorde.saindo,.nr-cartao,.nr-coroa,.nr-brilho{animation:none;} .nr-brilho{display:none;} }
+
+/* ══ AVATARES DESBLOQUEÁVEIS (01/12/2026) ══════════════════════════════════════════════════════════
+   A arte própria dos especiais acompanha o tamanho do texto, como o emoji dos outros. Bloqueado: apagado,
+   com o selo do nível por baixo, e ainda tocável (abre a prévia; nunca escolhe). Especial: o aro da raridade. */
+.av-arte{width:1.12em;height:1.12em;display:inline-block;vertical-align:-.16em;object-fit:contain;pointer-events:none;}
+.hm-av,.sl-avop{position:relative;}
+.hm-av.bloqueado,.sl-avop.bloqueado{opacity:.62;}
+.hm-av.bloqueado .av-arte,.sl-avop.bloqueado i{filter:grayscale(.8) brightness(.85);}
+.av-bloqueio{position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);font:800 9px/1.35 var(--disp);color:#ffe27a;
+  background:#2a1240;border:1px solid rgba(244,197,66,.65);border-radius:999px;padding:0 5px;white-space:nowrap;pointer-events:none;}
+.raridade-epico{--raro:#d4872a;}
+.raridade-lendario{--raro:#ff9f1c;}
+.raridade-supremo{--raro:#a64ee0;}
+.av-raro{box-shadow:0 0 0 2px var(--raro),0 0 12px -2px var(--raro);}
+.av-previa{display:flex;align-items:center;gap:10px;margin:10px auto 0;padding:8px 10px;border-radius:14px;max-width:min(92vw,420px);
+  background:rgba(42,18,64,.94);border:1.5px solid rgba(244,197,66,.45);text-align:left;}
+.av-previa.raro{border-color:var(--raro);box-shadow:0 0 16px -4px var(--raro);}
+.av-previa-rosto{font-size:44px;line-height:1;display:grid;place-items:center;width:58px;height:58px;flex:none;border-radius:50%;
+  background:radial-gradient(#3a1c5c,#1b0b2e);}
+.av-previa-texto{display:flex;flex-direction:column;gap:1px;font-size:.82rem;color:#e9dcff;min-width:0;}
+.av-previa-texto b{color:#ffe27a;font-family:var(--disp);}
+.av-previa-texto em{font-style:normal;font-weight:800;color:var(--raro,#ffe27a);text-transform:uppercase;font-size:.7rem;letter-spacing:.06em;}
+.av-previa-fechar{margin-left:auto;flex:none;background:none;border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:999px;
+  padding:6px 12px;min-height:32px;cursor:pointer;}
+.av-previa-fechar:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+
+/* ══ OS PERSONAGENS DA COLEÇÃO ROYAL (KING 0.3.0, 14/12/2026) ══════════════════════════════════════════
+   A arte deles é um RETRATO (busto em volume), e não um ícone do tamanho do texto: preenche o círculo do
+   avatar em todo lugar (mesa, placar, lobby, chave, ranking, perfil, vitrine), sobre a cor do assento.
+   Nos botões dos seletores, um disco roxo com fio dourado (o aro da referência) dentro do quadrado do botão.
+   Os bichos não mudam: as regras abaixo só valem para `.av-retrato`, `.av-humano` e os grupos novos. */
+.av-arte.av-retrato{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:50%;object-fit:cover;vertical-align:top;}
+.hm-av.av-humano .av-retrato,.sl-avop.av-humano .av-retrato{width:86%;
+  background:radial-gradient(circle at 50% 32%,#6a3aa8,#24103e 72%);box-shadow:0 0 0 1.5px #f4c542,0 2px 6px -2px rgba(0,0,0,.7);}
+.sl-avop.av-humano i{display:grid;place-items:center;width:100%;height:100%;}
+.av-previa-rosto .av-retrato{width:100%;}
+/* O seletor da Home: os oito + três de sempre (a grade não muda) e, abaixo, os doze personagens na MESMA grade de
+   16 meias-colunas — oito numa linha e os quatro últimos centralizados, do mesmo tamanho dos bichos. */
+.hm-personagens{display:grid;grid-template-columns:repeat(16,1fr);gap:4px;width:100%;min-width:0;}
+.hm-personagens > .hm-av{grid-column:span 2;}
+.hm-personagens > .hm-av:nth-of-type(9){grid-column:5 / span 2;}
+.hm-avlegenda{grid-column:1 / -1;text-align:center;font-family:var(--disp);font-weight:800;font-size:calc(var(--ui)*.62);
+  letter-spacing:.16em;text-transform:uppercase;color:#ffe27a;opacity:.9;}
+/* O lobby da sala e o do torneio online: os personagens numa fileira própria, logo abaixo dos bichos. */
+.sl-personagens{padding-top:calc(var(--ui)*.3);border-top:1px solid rgba(244,197,66,.28);}
+/* INTEGRAÇÃO 0.3.0 (15/12/2026): com 23 opções o painel do lobby ficou mais alto que a lista de lugares que o
+   contém (`.sl-lugares`, posição relativa e rolagem própria). Centrado com translate(-50%), ele saía PELO TOPO da
+   lista em 667×375: a primeira fileira de bichos ficava fora da tela e o toque não a alcançava (avatarPendente,
+   avatarUmaVez e qaFreeze reprovaram; na base 413929f, com 11, passavam). Agora o painel nunca passa da altura da
+   lista e rola por dentro; com 11 ou em telas altas, nada muda (cabe e o limite não age). */
+.sl-avpainel{max-height:calc(100% - 8px);overflow-y:auto;overscroll-behavior:contain;}
+.tno-personagens{padding-top:4px;margin-top:2px;border-top:1px solid rgba(244,197,66,.28);}
+/* Os Itens: a coleção Royal logo depois dos Avatares por nível — doze rostos, todos "Livre". */
+.it-colecao{flex:none;display:flex;flex-direction:column;gap:clamp(4px,.9vh,8px);}
+.it-colecao-titulo{margin:0;font-family:var(--disp);font-weight:800;font-size:clamp(.62rem,1.5vh,.74rem);
+  letter-spacing:.14em;text-transform:uppercase;color:var(--gold);}
+.it-personagens-nota{margin:0;color:var(--muted);font-size:clamp(.66rem,1.7vh,.8rem);line-height:1.3;}
+.it-personagens{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px;}
+.it-personagem{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 4px;border-radius:12px;text-align:center;
+  background:rgba(255,255,255,.05);border:1px solid var(--line);}
+.it-personagem .it-personagem-rosto{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;
+  box-shadow:0 0 0 2px #f4c542,0 3px 8px -3px rgba(0,0,0,.7);}
+.it-personagem b{font-family:var(--disp);font-weight:800;color:#fff;font-size:clamp(.6rem,1.5vh,.72rem);line-height:1.15;}
+.it-personagem-estado{font-family:var(--disp);font-weight:800;font-size:clamp(.56rem,1.4vh,.66rem);letter-spacing:.04em;
+  text-transform:uppercase;color:var(--turq);}
+@media (max-height: 360px){
+  .it-personagem .it-personagem-rosto{width:34px;height:34px;}
+  .it-personagens{grid-template-columns:repeat(auto-fill,minmax(64px,1fr));}
+}
+
+/* NESTE APARELHO (regra 3, 07/12/2026): o XP local das partidas individuais, SEPARADO do nível da conta. */
+.it-sub-titulo{margin:0;flex-basis:100%;text-align:center;font-family:var(--disp);font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+  font-size:clamp(.58rem,1.5vh,.72rem);color:var(--muted);}
+.it-local{flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;margin:clamp(4px,1vh,8px) auto;padding:clamp(4px,1vh,8px) 12px;
+  border-radius:12px;border:1px dashed rgba(180,150,255,.35);max-width:min(100%,460px);}
+.it-local-linha{display:flex;align-items:center;gap:10px;}
+.it-local-nota{margin:0;text-align:center;color:var(--faint);font-size:clamp(.58rem,1.5vh,.72rem);}

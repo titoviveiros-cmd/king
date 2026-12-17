@@ -11,7 +11,8 @@ import {
 } from "@king/engine";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { SALA_KING, servidor } from "../app.js";
-import { AVATARES } from "./identidade.js";
+// Só os LIVRES (progressão Royal, 15/12/2026): um avatar bloqueado deixa o assento pendente, sem "pronto".
+import { AVATARES_LIVRES as AVATARES } from "./identidade.js";
 import { PROTOCOL_VERSION, type AcaoRecusada, type AtualizacaoDeEstado } from "../protocol/index.js";
 import { ASSENTOS, type KingRoom } from "./KingRoom.js";
 
@@ -227,13 +228,18 @@ describe("D · nenhuma mão adversária cruza o fio", () => {
     }
   });
 
-  it("a semente não cruza o fio em nenhuma mensagem", async () => {
+  it("a partida da sala não tem semente, e a origem das cartas não aparece em nenhuma visão", async () => {
     const { room, clientes } = await salaCom4();
     await iniciarPartida(clientes);
-    const semente = room.autoridadeDaPartida().estadoAutoritativo()!.seed;
+    const m = room.autoridadeDaPartida().estadoAutoritativo()!;
+    expect(m.baralhoExterno).toBe(true);
+    expect(m.seed).toBe(0);
+    // O baralho embaralhado não fica em lugar nenhum: o estado só tem a mão em curso.
+    expect(Object.keys(m).sort()).toEqual(["baralhoExterno", "cumulative", "finished", "hand", "handNumber", "history",
+      "negatives", "players", "positives", "seed", "startDealer"]);
     for (const c of clientes) {
       expect(c.view!.seed).toBe(0);
-      expect(JSON.stringify(c.recebidas)).not.toContain(String(semente));
+      expect(JSON.stringify(c.recebidas)).not.toContain("baralhoExterno");
     }
   });
 });

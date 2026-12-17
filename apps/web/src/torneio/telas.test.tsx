@@ -40,7 +40,7 @@ describe("a Home com o mini-torneio", () => {
   it("três modalidades, e o torneio pede o avatar como as outras portas", () => {
     const root = html(<Home onStart={noop} onOpenAudio={noop} online={{ indisponivel: null, podeVoltar: false, onCriar: noop, onEntrar: noop, onVoltar: noop }} torneio={{ onAbrir: noop, podeContinuar: false, onContinuar: noop }} />);
     const rotulos = root.querySelectorAll(".row .btn").map((b) => b.text.trim());
-    expect(rotulos).toEqual(["▶ Jogar agora", "Jogar com amigos", "Jogar mini-torneio"]);
+    expect(rotulos).toEqual(["▶ Jogar agora", "Jogar mini-torneio", "Jogar com amigos"]);
     expect(root.text).not.toContain("Continuar mini-torneio");
     expect(readFileSync(new URL("../ui/Home.tsx", import.meta.url), "utf8")).toContain("comAvatar(torneio.onAbrir)");
   });
@@ -49,6 +49,29 @@ describe("a Home com o mini-torneio", () => {
     const root = html(<Home onStart={noop} onOpenAudio={noop} torneio={{ onAbrir: noop, podeContinuar: true, onContinuar: noop }} />);
     expect(root.querySelectorAll(".btn.gold")).toHaveLength(1);
     expect(root.text).toContain("↩ Continuar mini-torneio");
+  });
+
+  it("os dois 'Continuar' coexistem, cada um DENTRO da sua modalidade, e nenhum é um botão cheio", () => {
+    const root = html(<Home onStart={noop} onOpenAudio={noop}
+      individual={{ podeContinuar: true, onContinuar: noop }} torneio={{ onAbrir: noop, podeContinuar: true, onContinuar: noop }} />);
+    expect(root.querySelectorAll(".hm-modalidade").map((m) => m.querySelectorAll("button").map((b) => b.text.trim()))).toEqual([
+      ["▶ Jogar agora", "↩ Continuar partida"],
+      ["Jogar mini-torneio", "↩ Continuar mini-torneio"],
+    ]);
+    expect(root.querySelectorAll(".tn-continuar").every((b) => !b.classList.contains("btn"))).toBe(true);
+    const soUm = html(<Home onStart={noop} onOpenAudio={noop}
+      individual={{ podeContinuar: true, onContinuar: noop }} torneio={{ onAbrir: noop, podeContinuar: false, onContinuar: noop }} />);
+    expect(soUm.querySelectorAll(".tn-continuar").map((b) => b.text.trim())).toEqual(["↩ Continuar partida"]);
+  });
+
+  it("resultado por ver e jogo sem conta: rótulos próprios, nunca 'Continuar'; a conta ocupada não vê a recuperação", () => {
+    const semConta = { individual: { descricao: "x", onRecuperar: () => true }, torneio: { descricao: "y", onRecuperar: () => true } };
+    const botoes = (el: JSX.Element) => html(el).querySelectorAll(".tn-continuar").map((b) => b.text.trim());
+    const torneio = { onAbrir: noop, podeContinuar: false, onContinuar: noop };
+    expect(botoes(<Home onStart={noop} onOpenAudio={noop} torneio={torneio} semConta={semConta}
+      individual={{ podeContinuar: true, resultado: true, onContinuar: noop }} />)).toEqual(["↩ Ver resultado", "Recuperar mini-torneio"]);
+    expect(botoes(<Home onStart={noop} onOpenAudio={noop} torneio={{ ...torneio, podeContinuar: true }} semConta={semConta}
+      individual={{ podeContinuar: false, onContinuar: noop }} />)).toEqual(["Recuperar partida", "↩ Continuar mini-torneio"]);
   });
 
   it("sem a prop, a Home é a de sempre", () => {

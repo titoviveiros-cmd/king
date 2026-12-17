@@ -89,11 +89,9 @@ function redactHand(h: HandState, seat: Seat): HandState {
  * DOIS campos são redigidos, e o segundo é o menos óbvio dos dois:
  *
  * 1. `hand.hands[outro]` — as cartas alheias, o caso evidente.
- * 2. `seed` — **a semente reconstrói o baralho inteiro**. `startNextHand` deriva a distribuição de
- *    `createRng(seed ^ hash(mão))`, então quem tem a semente recalcula as quatro mãos de todas as
- *    dez mãos da partida. Enviá-la seria entregar o jogo aberto sem que nenhuma carta aparecesse
- *    no pacote — um vazamento que um teste ingênuo de "procurar objetos carta" não pegaria.
- *    O servidor guarda a semente; o cliente nunca precisa dela (quem distribui é o servidor).
+ * 2. `seed` — a origem das cartas de uma partida local. As partidas do servidor não têm semente
+ *    (`baralhoExterno`: um baralho novo por mão, que não fica guardado). O campo continua redigido
+ *    mesmo assim: nenhuma visão pode levar a origem das cartas, qualquer que seja a partida.
  */
 export function redactFor(m: MatchState, seat: Seat): PlayerView {
   return {

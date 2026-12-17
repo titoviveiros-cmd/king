@@ -203,7 +203,8 @@ describe("Placar Final — o XP da partida", () => {
     const fim = codigo.indexOf("</>", inicio);
     expect(inicio).toBeGreaterThan(-1);
     // crédito confirmado → o bloco do XP; senão, o estado da confirmação (sem número nenhum)
-    expect(codigo.slice(inicio, fim)).toContain("{xp ? <XpNoFim xp={xp} matchId={mp?.matchId} /> : <XpPendente fase={buscaDoXp.fase} />}");
+    // 28/11/2026: na PRIMEIRA vez do lançamento, a experiência animada; depois (recarga), o bloco de sempre
+    expect(codigo.slice(inicio, fim)).toContain("{xp && cel.resultado && cel.animar ? <XpAnimado xp={xp} cel={cel} matchId={mp?.matchId} /> : xp ? <XpNoFim xp={xp} matchId={mp?.matchId} /> : <XpPendente fase={buscaDoXp.fase} />}");
     expect(codigo.match(/<XpNoFim/g)).toHaveLength(1); // um lugar só: re-render não duplica
     expect(codigo.match(/<XpPendente/g)).toHaveLength(1);
   });
@@ -236,19 +237,50 @@ describe("o cliente é SÓ LEITURA de progresso", () => {
    */
   // A porta de escrita dos cosméticos (Entrega C: UMA para o catálogo inteiro), num arquivo só. Não fala de XP.
   const ESCRITA_PERMITIDA = { arquivo: join("auth", "cosmeticos.ts"), chamadas: ['c.rpc("equipar_item", '] };
+  // A LEITURA DO RANKING (07/12/2026): `ranking_xp` é uma RPC SÓ DE LEITURA (STABLE, provada em
+  // scripts/testar-rankings-sql.mjs), num arquivo só. Não escreve; é a única outra `.rpc(` aceita.
+  // v2 (08/12/2026): + `ranking_xp_v2` e `evolucao_do_lancamento`, também STABLE e só leitura (provadas em
+  // scripts/testar-rankings-v2-sql.mjs, E10/E12), no MESMO arquivo. A lista é exata: qualquer outra `.rpc(` ali reprova.
+  const LEITURA_POR_RPC = {
+    arquivo: join("auth", "ranking.ts"),
+    chamadas: [
+      'c.rpc("ranking_xp", { periodo, limite })',
+      'c.rpc("ranking_xp_v2", { periodo, limite })',
+      'c.rpc("evolucao_do_lancamento", { lancamento })',
+    ],
+  };
+
+  // O NOME NO RANKING (08/12/2026): a conta grava o PRÓPRIO perfil público (`players.display_name`/`avatar_id`) pela
+  // política "cada um atualiza o próprio perfil". Não é progresso nem XP: a exceção é a chamada exata, num arquivo só.
+  const ESCRITA_DO_PERFIL = { arquivo: join("auth", "perfilDoRanking.ts"), chamada: 'c.from("players").update(campos)' };
 
   it("nenhum arquivo do app escreve em progresso, ledger ou chama a função de crédito", () => {
     const culpados = fontes(RAIZ).filter((f) => {
       let t = semComentarios(readFileSync(f, "utf8"));
       if (f.endsWith(ESCRITA_PERMITIDA.arquivo)) for (const c of ESCRITA_PERMITIDA.chamadas) t = t.replace(c, "");
+      if (f.endsWith(LEITURA_POR_RPC.arquivo)) for (const c of LEITURA_POR_RPC.chamadas) t = t.replace(c, "");
+      if (f.endsWith(ESCRITA_DO_PERFIL.arquivo)) t = t.replace(ESCRITA_DO_PERFIL.chamada, "");
       return ESCRITA_NO_BANCO.test(t) || SEMPRE_PROIBIDO.test(t);
     });
     expect(culpados).toEqual([]);
   });
 
+  it("a escrita do nome no ranking é UMA chamada, só em `players`, num arquivo só, e não fala de XP", () => {
+    const todos = fontes(RAIZ).map((f) => ({ f, t: semComentarios(readFileSync(f, "utf8")) }));
+    const comPlayers = todos.filter(({ t }) => /\.from\(\s*["'`]players["'`]/.test(t));
+    expect(comPlayers.map(({ f }) => f.endsWith(ESCRITA_DO_PERFIL.arquivo))).toEqual([true]);
+    const t = comPlayers[0].t;
+    expect(t.split(".from(").length - 1).toBe(1);
+    expect(t).toContain(ESCRITA_DO_PERFIL.chamada);
+    expect(t).not.toMatch(/xp_total|xp_delta|xp_eventos|progresso"|creditar|\.rpc\s*\(/);
+  });
+
   it("a exceção do equipar é UMA chamada (equipar_item), num arquivo só, e não fala de XP", () => {
     const todos = fontes(RAIZ).map((f) => ({ f, t: semComentarios(readFileSync(f, "utf8")) }));
-    const comRpc = todos.filter(({ t }) => /\.rpc\s*\(/.test(t));
+    const leitura = todos.filter(({ f }) => f.endsWith(LEITURA_POR_RPC.arquivo));
+    expect(leitura.map(({ t }) => [t.split(".rpc(").length - 1, LEITURA_POR_RPC.chamadas.every((c) => t.includes(c))]))
+      .toEqual([[LEITURA_POR_RPC.chamadas.length, true]]);
+    const comRpc = todos.filter(({ f, t }) => /\.rpc\s*\(/.test(t) && !f.endsWith(LEITURA_POR_RPC.arquivo));
     expect(comRpc.map(({ f }) => f.endsWith(ESCRITA_PERMITIDA.arquivo))).toEqual([true]);
     const t = comRpc[0].t;
     expect(t.split(".rpc(").length - 1, "chamadas rpc além da porta de equipar").toBe(1);

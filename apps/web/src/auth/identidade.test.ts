@@ -102,6 +102,7 @@ describe("a recusa vira frase, não código", () => {
 
   it("4004 diz o que fazer — é a única desta lista com gesto possível", () => {
     expect(falha("code 4004")).toContain("outro aparelho");
+    expect(falha("code 4004")).toContain("espere alguns segundos"); // a conexão antiga pode ainda não ter caído no servidor
   });
 
   it("4003 não expõe o motivo técnico da recusa", () => {
@@ -202,5 +203,19 @@ describe("a chave publicável tem dois nomes aceitos", () => {
   it("o formato da chave NÃO é validado — quem decide se ela vale é o Supabase", () => {
     expect(resolverIdentidade({ url, anonKey: "eyJhbGciOiJIUzI1NiJ9.legado" }).configurado)
       .toBe(true);
+  });
+});
+
+describe("http:// só no próprio aparelho (homologação local, 30/11/2026)", () => {
+  it("127.0.0.1 e localhost valem, com porta", () => {
+    for (const url of ["http://127.0.0.1:2590", "http://localhost:2590/"]) {
+      expect(resolverIdentidade({ url, anonKey: "k" }).configurado, url).toBe(true);
+    }
+  });
+  it("nada que só PAREÇA local: o token viajaria em texto claro", () => {
+    for (const url of [
+      "http://192.168.0.19:2570", "http://127.0.0.1.exemplo.com", "http://localhost.exemplo.com", "http://localhost@exemplo.com",
+      "http://127.0.0.1:80@exemplo.com", "http://exemplo.com/?x=127.0.0.1", "http://0.0.0.0:2590", "ftp://localhost", "localhost:2590",
+    ]) expect(resolverIdentidade({ url, anonKey: "k" }).configurado, url).toBe(false);
   });
 });

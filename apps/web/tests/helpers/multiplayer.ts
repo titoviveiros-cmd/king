@@ -48,7 +48,7 @@ async function abrirPainelDeAmigos(page: Page): Promise<void> {
 async function escolherAvatar(page: Page, avatar: string): Promise<void> {
   const dialogo = page.locator(".hm-avdialogo");
   if (!(await dialogo.count())) return;
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${avatar}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${avatar}"]`).click();
   await expect(dialogo).toHaveCount(0, { timeout: 10_000 });
 }
 

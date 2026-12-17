@@ -12,6 +12,12 @@
 export const TEMPOS = {
   /** Intervalo entre passos dos bots (jogar carta, escolher trunfo). */
   botPasso: 520,
+  /**
+   * O PASSO DO BOT NO TORNEIO INDIVIDUAL (28/11/2026): só a mesa do mini-torneio contra bots; o
+   * "Jogar agora" continua com `botPasso`. Medição (scripts/medir-tempo-artificial.mjs): 520 → 350 ms
+   * tira ~62 s de espera artificial por partida. Leitura da vaza, fim de mão e vez humana: intactos.
+   */
+  botPassoNoTorneio: 350,
   /** Pausa para ler a vaza resolvida antes de recolher as cartas. */
   leituraDaVaza: 1150,
   /**

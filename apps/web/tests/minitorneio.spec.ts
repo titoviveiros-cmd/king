@@ -25,7 +25,7 @@ import {
 import { MAO_DO_E2E, ROTULO_DO_AVATAR_DO_E2E, SEMENTES_DO_E2E } from "./fixtures/torneioDeterministico.js";
 
 const VIEWPORTS_DO_FLUXO = new Set(["852x393", "844x390", "667x375", "800x360", "1600x900"]);
-const ORIGEM = "http://localhost:4173";
+const ORIGEM = process.env.KING_E2E_ORIGEM ?? "http://localhost:4173"; // a origem do preview; a rodada de integração usa porta própria
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(!VIEWPORTS_DO_FLUXO.has(info.project.name), "fluxo longo: roda só nos viewports do torneio");
@@ -44,7 +44,7 @@ async function abrirMiniTorneio(page: Page): Promise<void> {
   await tocar(page, "Jogar mini-torneio");
   const seletor = page.locator(".hm-avdialogo");
   await expect(seletor).toBeVisible();
-  await page.locator(`.hm-avdialogo .hm-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
+  await page.locator(`.hm-avdialogo .sa-av[aria-label="${ROTULO_DO_AVATAR_DO_E2E}"]`).click();
   await expect(page.getByRole("heading", { name: "Escolha o seu torneio" })).toBeVisible();
 }
 
@@ -95,16 +95,16 @@ test("mini-torneio: seleção → partida → classificação → avanço/elimin
   await expect(page.locator(".tn-adversarios li")).toHaveCount(4);
   await semRolagemLateral(page, "confronto");
 
-  // ── reload NO MEIO da partida: ela recomeça do zero, sem resultado nenhum ──
+  // ── reload NO MEIO da partida = interrupção involuntária (27/11/2026, opção B): a MESMA partida
+  //    volta no ponto exato, sem resultado nenhum; e segue até o fim pela Mesa ──
   await tocar(page, "▶ Jogar");
   await expect(page.locator(SEL.hud)).toBeVisible({ timeout: 20_000 });
   await page.reload();
   await tocar(page, /Continuar mini-torneio/);
-  await expect(page.locator(".tn-confronto")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("status").filter({ hasText: "recomeça do início" })).toBeVisible();
+  await expect(page.locator(SEL.hud)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(".tn-tabela")).toHaveCount(0);
 
   // ── a partida inteira (a mão 10, pelo QA) ──
-  await tocar(page, "▶ Jogar");
   await jogarComPiloto(page);
   await expect(page.locator(".tn-tabela li")).toHaveCount(4);
   await expect(page.locator(".tn-tabela li.tn-passou")).toHaveCount(2);
@@ -134,10 +134,7 @@ test("mini-torneio: seleção → partida → classificação → avanço/elimin
     await expect(page.locator(".tn-meu-caminho")).toHaveCount(2);
   } else {
     await expect(page.getByRole("status")).toContainText(/Terminou em [34]º/);
-    // retomada no estado de eliminado
-    await page.reload();
-    await tocar(page, /Continuar mini-torneio/);
-    await expect(page.locator(".tn-eliminado")).toBeVisible({ timeout: 20_000 });
+    // ainda na sessão, o eliminado pode ver o resto da chave (só leitura, sem jogar)
     await tocar(page, "Ver quem será o campeão");
     await expect(page.locator(".tn-fim")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("heading", { name: /Campeão:/ })).toBeVisible();
@@ -346,18 +343,15 @@ test("ELIMINAÇÃO nas mesas iniciais: retomada no estado de eliminado, novo min
   await semGrafiaAntiga(page, "eliminação");
   await foto(page, info, "16-eliminado");
 
+  // ELIMINADO NÃO CONTINUA (27/11/2026): recarregar = Home sem "Continuar", com o resultado uma vez
   await page.reload();
-  await tocar(page, "↩ Continuar mini-torneio");
-  await expect(page.locator(".tn-eliminado")).toBeVisible({ timeout: 20_000 });
-
-  // ── "Novo mini-torneio": o salvo sai e a escolha volta limpa ──
-  await tocar(page, "Novo mini-torneio");
-  await expect(page.getByRole("heading", { name: "Escolha o seu torneio" })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem("king:torneio"))).toBeNull();
-  await tocar(page, "← Início");
   await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Continuar mini-torneio/ })).toHaveCount(0);
+  await expect(page.locator(".tn-prazo")).toContainText("você foi eliminado em Mesas iniciais");
+  // ── um torneio NOVO depois da eliminação: a escolha volta limpa, nada salvo do anterior ──
+  expect(await page.evaluate(() => localStorage.getItem("king:torneio"))).toBeNull();
   await abrirMiniTorneio(page);
+  await expect(page.getByRole("heading", { name: "Escolha o seu torneio" })).toBeVisible();
   await expect(page.locator(".tn-formato")).toHaveCount(2);
 });
 
@@ -365,8 +359,8 @@ test.describe("checkpoint inválido: descartado com segurança, e o mini-torneio
   const CASOS: Record<string, string> = {
     "JSON quebrado": "{\"v\":1,\"formato\":",
     "versão desconhecida": JSON.stringify({ v: 99, formato: "mini16", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: {}, emPartida: null }),
-    "resultado adulterado": JSON.stringify({ v: 1, formato: "mini16", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: { f0m0: { pontos: [999, 0, 0, 0], negativas: [0, 0, 0, 0], ilesas: [0, 0, 0, 0] } }, emPartida: null }),
-    "formato inexistente": JSON.stringify({ v: 1, formato: "copa64", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: {}, emPartida: null }),
+    "resultado adulterado": JSON.stringify({ v: 2, ativoEm: "__AGORA__", formato: "mini16", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: { f0m0: { pontos: [999, 0, 0, 0], negativas: [0, 0, 0, 0], ilesas: [0, 0, 0, 0] } }, emPartida: null }),
+    "formato inexistente": JSON.stringify({ v: 2, ativoEm: "__AGORA__", formato: "copa64", semente: 1, avatar: "leao", qa: false, maoInicial: 1, resultados: {}, emPartida: null }),
   };
   for (const [nome, salvo] of Object.entries(CASOS)) {
     test(nome, async ({ page }) => {
@@ -374,7 +368,7 @@ test.describe("checkpoint inválido: descartado com segurança, e o mini-torneio
       page.on("pageerror", (e) => erros.push(e.message));
       // Só na PRIMEIRA carga: o save inválido é o que estava no aparelho antes de abrir o app.
       await page.addInitScript((v) => {
-        try { if (!sessionStorage.getItem("semeado")) { localStorage.setItem("king:torneio", v); sessionStorage.setItem("semeado", "1"); } } catch { /* */ }
+        try { if (!sessionStorage.getItem("semeado")) { localStorage.setItem("king:torneio", v.replace("\"__AGORA__\"", String(Date.now()))); sessionStorage.setItem("semeado", "1"); } } catch { /* */ }
       }, salvo);
       await page.goto("/");
       await expect(page.getByRole("button", { name: "Jogar mini-torneio" })).toBeVisible();
@@ -386,7 +380,7 @@ test.describe("checkpoint inválido: descartado com segurança, e o mini-torneio
       await tocar(page, /Mini-torneio: 16 participantes/);
       await expect(page.locator(".tn-elenco li")).toHaveCount(16);
       const salvoAgora = await page.evaluate(() => JSON.parse(localStorage.getItem("king:torneio") ?? "null"));
-      expect(salvoAgora).toMatchObject({ v: 1, formato: "mini16" });
+      expect(salvoAgora).toMatchObject({ v: 3, formato: "mini16" });
       await page.reload();
       await expect(page.getByRole("button", { name: "↩ Continuar mini-torneio" })).toBeVisible();
       expect(erros, "erro de página").toEqual([]);

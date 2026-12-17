@@ -44,6 +44,7 @@ export const EVENTOS = [
   "reconnect",
   "rematch_clicked",
   "social_message_sent",
+  "tournament_finished",
 ] as const;
 export type Evento = (typeof EVENTOS)[number];
 
@@ -102,6 +103,20 @@ export const ESQUEMA: { readonly [E in Evento]: Readonly<Record<string, Regra>> 
   rematch_clicked: { modo: MODO, posicao: POSICAO },
   // A etiqueta pode ir: é do conjunto fechado do servidor, não é texto de ninguém.
   social_message_sent: { mensagem: rotulo(32, ETIQUETAS_SOCIAIS) },
+  // DURAÇÃO REAL DO TORNEIO (27/11/2026): só contagens e segundos — nada de torneio, mesa, código,
+  // carta ou pessoa. Responde "quanto dura um torneio de verdade?" para trocar estimativa por medição.
+  tournament_finished: {
+    modalidade: rotulo(8, ["solo", "online"]),
+    formato: rotulo(8, ["mini16", "copa32"]),
+    campeao: { tipo: "booleano" },
+    partidas: { tipo: "inteiro", min: 0, max: 5 },
+    /** Tempo com a mesa na tela (jogo efetivo). Teto: 12 h. */
+    jogo_s: { tipo: "inteiro", min: 0, max: 43_200 },
+    /** Tempo fora da mesa entre o início e o fim (pausas, telas da chave, app fechado). Teto: 30 dias. */
+    fora_s: { tipo: "inteiro", min: 0, max: 2_592_000 },
+    pausas: { tipo: "inteiro", min: 0, max: 999 },
+    saidas_bots: { tipo: "inteiro", min: 0, max: 9 },
+  },
 };
 
 /**

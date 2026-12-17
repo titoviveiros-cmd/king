@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#140a24" />
   <meta name="color-scheme" content="dark" />
   <title>Privacidade — KING</title>
-  <meta name="description" content="Como o KING trata dados: o que o jogo guarda, o que mede de forma anônima e o que nunca envia." />
+  <meta name="description" content="Como o KING trata dados na web e no app Android: o que o jogo guarda, o que aparece no ranking, o que mede (só na web) e como excluir a conta." />
   <link rel="canonical" href="https://playkingcards.com.br/privacidade" />
   <!--
     PÁGINA ESTÁTICA DE PROPÓSITO: sem script, sem fonte ou recurso de terceiros. Uma página de
     privacidade que carregasse medição ou fonte externa desmentiria o que diz. Funciona igual na
     web (/privacidade e /privacidade.html) e dentro do app, que a leva no próprio pacote.
-    Fonte dos fatos: docs/KING-ANALYTICS.md e docs/KING-PUBLICACAO.md §1.
+    Fonte dos fatos: docs/KING-ANALYTICS.md, docs/KING-PUBLICACAO.md §1 e as migrations de supabase/ (ranking, perfil do ranking, lápides).
   -->
   <style>
     :root{--night:#140a24;--surface:#241546;--violet:#9b6cff;--gold:#f4c542;--turq:#2dd4bf;
@@ -51,13 +51,16 @@
   <a class="voltar" href="/">Voltar ao jogo</a>
   <p class="marca">KING</p>
   <h1>Privacidade</h1>
-  <p class="data">Atualizado em 2 de novembro de 2026.</p>
+  <p class="data">Atualizado em 13 de dezembro de 2026.</p>
 
   <div class="caixa">
-    <p><strong>Em resumo:</strong> o KING não pede cadastro nem senha, e não tem publicidade.
-    Salvar o progresso com Google ou Apple ainda não está disponível (quando estiver, será opcional), e você pode excluir a sua conta quando quiser. Para melhorar o jogo, medimos o uso de forma <strong>anônima</strong>: eventos
-    como "abriu o jogo" ou "terminou uma partida", sem apelido, sem código de sala, sem e-mail e
-    sem nenhum identificador da sua conta de jogo.</p>
+    <p><strong>Em resumo:</strong> o KING não pede cadastro nem senha e não tem publicidade nem
+    compras. Salvar o progresso com Google ou Apple ainda não está disponível (quando estiver, será
+    opcional). Para jogar online você recebe uma conta de <strong>convidado</strong>, sem e-mail. O
+    seu apelido e o seu avatar aparecem para quem joga na mesma mesa; no ranking, eles só aparecem
+    se <strong>você</strong> ativar "Seu nome no ranking" (senão você é "Jogador"). Você pode
+    excluir a conta quando quiser. A <strong>medição de uso</strong> (pseudonimizada: sem nome, sem conta e sem guardar o IP) existe só na
+    <strong>versão web</strong>; o <strong>app Android não envia medição de uso</strong>.</p>
   </div>
 
   <h2>Quem é o responsável</h2>
@@ -65,33 +68,79 @@
   sobre os seus dados, escreva para
   <a href="mailto:titoviveiros@hotmail.com">titoviveiros@hotmail.com</a>.</p>
 
-  <h2>Dados do jogo</h2>
+  <h2>Web e app Android: o que muda</h2>
   <ul>
-    <li><strong>Jogar contra os bots</strong> não cria conta nenhuma.</li>
-    <li><strong>Jogar online com amigos</strong> cria uma conta de convidado, sem e-mail e sem senha,
-      no Supabase, o serviço de banco de dados e autenticação do KING (servidores em São Paulo).
-      Ela guarda o seu apelido, o seu avatar, o seu XP e o seu nível — e, calculada a partir
-      deles, a sua sequência de dias com XP —, e um registro por partida online concluída com a
-      sua posição e o horário.</li>
+    <li><strong>Versão web</strong> (playkingcards.com.br): conta de convidado, ranking, progresso
+      e exclusão como descritos abaixo, <strong>mais</strong> a medição de uso pseudonimizada da seção
+      "Medição de uso (só na web)".</li>
+    <li><strong>App Android:</strong> a mesma conta de convidado, o mesmo ranking, o mesmo
+      progresso e a mesma exclusão — <strong>sem medição de uso</strong>, sem login com Google,
+      sem anúncios, sem compras, sem ID de publicidade, sem localização, sem contatos, sem câmera
+      e sem bate-papo livre. O app não pede nenhuma permissão sensível do aparelho; usa só o acesso à internet.</li>
+  </ul>
+
+  <h2>Dados coletados</h2>
+  <ul>
+    <li><strong>Jogar contra os bots</strong> não cria conta nenhuma. Em “<strong>Neste aparelho</strong>”, a
+      partida e o XP ficam só no seu aparelho. Em “<strong>Valendo XP na conta</strong>” (opção que aparece
+      para quem já tem a conta de convidado), a partida ou o mini-torneio contra os bots é conduzido pelo
+      servidor de jogo, que recebe o mesmo que numa partida online (identificador da conta, apelido e
+      avatar), e o resultado é gravado no Supabase ligado à sua conta: modalidade e fase, horário,
+      quantidade de bots, a sua posição e o XP com a sua composição.</li>
+    <li><strong>Jogar online</strong> (com amigos, em mini-torneio online) cria uma conta de
+      convidado, sem e-mail e sem senha, no Supabase, o serviço de banco de dados e autenticação
+      do KING (servidores em São Paulo). Ela guarda um identificador aleatório da conta, o seu
+      apelido (1 a 14 caracteres), o seu avatar, o seu XP e o seu nível — e, calculada a partir
+      deles, a sua sequência de dias com XP —, os seus itens liberados (avatares, molduras e
+      baralhos), os placares e recordes das suas partidas online e um registro por partida online
+      concluída, com a sua posição e o horário.</li>
     <li>O <strong>apelido</strong> e o <strong>avatar</strong> aparecem para as outras pessoas da
       mesa. O apelido é o único texto que você digita: use o que quiser mostrar.</li>
     <li>O <strong>código da sala</strong> existe só para os amigos entrarem na partida certa.</li>
-    <li>As preferências de som e o progresso do tutorial ficam <strong>só no seu aparelho</strong>.</li>
-    <li><strong>Salvar o progresso com Google ou Apple</strong> ainda não está disponível. Quando
-      estiver, será opcional e ligará essa conta à sua conta do KING, para você continuar em outro
-      aparelho. O Supabase guardará o identificador que o Google ou a Apple informam, o e-mail que
-      eles compartilham (na Apple, pode ser o e-mail de retransmissão de "Ocultar meu e-mail") e, no
-      Google, o nome e a foto do perfil que ele envia junto. O KING não usará esses dados para nada
-      nem os mostrará a ninguém, e não envia mensagens. Nenhum token do Google ou da Apple fica guardado.</li>
-    <li>No app, a sua sessão fica no cofre do sistema (Keychain no iPhone, Keystore no Android),
+    <li>O <strong>servidor de jogo</strong> do KING, próprio e hospedado num servidor virtual
+      contratado da Hostinger, recebe o apelido, o avatar e o identificador da conta para
+      conduzir a mesa e grava o resultado da partida no Supabase. Se o banco estiver fora do ar,
+      o resultado fica guardado no disco do servidor, com os identificadores dos jogadores e a
+      posição, até o banco confirmar.</li>
+    <li>As preferências de som e o progresso do tutorial ficam <strong>só no seu aparelho</strong>.
+      Em “Neste aparelho”, o XP das partidas contra os bots também fica só no aparelho.</li>
+    <li><strong>Salvar o progresso com Google ou Apple ainda não está disponível. Quando estiver, será opcional</strong>,
+      e esta página muda antes de isso ser ligado. Nenhum token do Google ou da Apple fica guardado.</li>
+    <li>No app Android, a sua sessão fica no cofre do sistema (Android Keystore),
       <strong>só neste aparelho</strong>: ela não vai para backup nem para outro aparelho.</li>
   </ul>
 
+  <h2 id="ranking">Ranking e visibilidade</h2>
+  <ul>
+    <li>O ranking (semanal, mensal e histórico) é mostrado a <strong>jogadores com conta do
+      KING</strong> — inclusive contas de convidado. Quem não tem conta não vê o ranking.</li>
+    <li>Ele mostra posição, XP e, <strong>só para quem ativou</strong> "Seu nome no ranking", o
+      nome (2 a 14 caracteres) e o avatar escolhidos. Quem nunca ativou aparece como
+      "<strong>Jogador</strong>". Em "Não mostrar meu nome", a escolha é apagada e o avatar sai
+      junto.</li>
+    <li>O ranking não mostra identificador de conta, e-mail nem qualquer dado além do descrito.</li>
+    <li>Os recordes e a evolução de posição que você vê são só os da <strong>sua</strong> conta.</li>
+    <li>Na mesa, o apelido e o avatar aparecem para quem está na mesma partida, tenha você ativado
+      o ranking ou não.</li>
+  </ul>
+
+  <h2>Progresso, XP e itens</h2>
+  <ul>
+    <li>O <strong>XP da conta</strong> é calculado e confirmado pelo servidor e vem de partidas online com
+      outras pessoas, de mini-torneios online e das partidas e mini-torneios contra os bots jogados em
+      “<strong>Valendo XP na conta</strong>”. Em “<strong>Neste aparelho</strong>”, o progresso é
+      exclusivamente local: não vai para a conta nem para o ranking e não libera itens.</li>
+    <li>XP, nível, sequência de dias, placares, recordes e itens ficam <strong>ligados à sua
+      conta</strong> e são apagados quando você a exclui.</li>
+    <li>Quem perde a sessão (desinstala o app, apaga os dados do navegador ou troca de aparelho)
+      perde o acesso a essa conta de convidado: o progresso não é recuperável sem a sessão.</li>
+  </ul>
+
   <h2>Excluir a sua conta</h2>
-  <p>No app: <strong>Conta</strong> (no topo da tela inicial) → <strong>Excluir conta</strong>. A
-  exclusão apaga a conta, o apelido, o avatar, o XP, o nível, a sequência e o vínculo com Google ou
-  Apple; no iPhone, o acesso do KING ao seu ID Apple também é revogado. O registro das partidas
-  continua, sem nada que identifique você. Sem o app, veja
+  <p>No app (Android) ou no navegador: <strong>Conta</strong> (no topo da tela inicial) →
+  <strong>Excluir conta</strong>. A exclusão apaga a conta, o apelido, o avatar, o XP, o nível, a
+  sequência, os itens, os recordes, o histórico de XP e o vínculo com Google ou Apple, se um dia
+  existir. O registro das partidas continua, sem nada que identifique você. Sem o app, veja
   <a href="/excluir-conta">playkingcards.com.br/excluir-conta</a>.</p>
   <p id="depois-da-exclusao"><strong>Depois da exclusão</strong>, o KING mantém, por tempo limitado,
   só o necessário para não prejudicar a contabilização das partidas dos outros jogadores: o
@@ -120,18 +169,23 @@
       sem identificar ninguém; não tem prazo de exclusão definido.</li>
   </ul>
 
-  <h2>Medição de uso (analytics)</h2>
+  <h2>Medição de uso (só na web)</h2>
+  <div class="caixa">
+    <p><strong>O app Android do KING não envia medição de uso.</strong> O que está descrito nesta
+    seção vale apenas para a <strong>versão web</strong> (playkingcards.com.br).</p>
+  </div>
   <p><strong>Para quê:</strong> entender como o jogo é usado para melhorá-lo — por exemplo, quantas
   pessoas chegam a terminar uma partida, se voltam a jogar em outro dia e de onde chegaram.
   Não é usada para publicidade, e os dados não são vendidos.</p>
   <p><strong>Fornecedor:</strong> <strong>PostHog</strong>, no PostHog Cloud, com o projeto do KING
   hospedado na região <strong>US</strong> (Estados Unidos).</p>
-  <p><strong>Identificador anônimo:</strong> o navegador (ou o app) cria um código aleatório e o
+  <p><strong>Identificador pseudônimo:</strong> o navegador cria um código aleatório e o
   guarda no próprio aparelho. Ele serve para saber que duas visitas vieram do mesmo aparelho —
-  não tem ligação com a sua conta de jogo, com o seu apelido nem com você. Se você limpar os dados
+  não tem ligação com a sua conta de jogo, com o seu apelido nem com você. Por distinguir um
+  aparelho, ele é um pseudônimo: a medição é pseudonimizada, não anonimizada. Se você limpar os dados
   do site, um código novo é criado.</p>
 
-  <p><strong>O que é enviado:</strong></p>
+  <p><strong>O que é enviado (web):</strong></p>
   <ul>
     <li><strong>Eventos de uso:</strong> abrir o jogo (e se é a primeira vez neste aparelho);
       começar o tutorial (e em que passo ele foi retomado) e concluí-lo; começar a primeira
@@ -140,7 +194,7 @@
       sala; copiar o código de convite (só o fato de ter copiado); compartilhar o resultado (só o
       jeito: folha de compartilhamento ou cópia); queda e volta da conexão; pedir revanche (modo e
       posição); enviar uma das frases prontas da mesa (qual delas).</li>
-    <li><strong>Plataforma:</strong> web, app Android ou app iOS.</li>
+    <li><strong>Plataforma:</strong> web.</li>
     <li><strong>Ambiente:</strong> produção, prévia ou desenvolvimento, e se a visita é de teste.</li>
     <li><strong>Dados técnicos:</strong> sistema operacional, navegador e tipo de aparelho
       (celular, tablet ou computador), com as versões; data e hora do evento; um identificador
@@ -164,8 +218,8 @@
     <li>Métricas automáticas de desempenho (<em>web vitals</em>): <strong>desligadas</strong>.</li>
     <li>Registro automático de páginas vistas e de saída (<em>pageview/pageleave</em>): <strong>desligado</strong>.</li>
     <li>Captura automática de erros: <strong>desligada</strong>.</li>
-    <li>Identificação de pessoas: <strong>nenhuma</strong>. O jogo nunca liga o identificador
-      anônimo a uma pessoa e não cria perfil pessoal identificado.</li>
+    <li>Identificação de pessoas: <strong>nenhuma</strong>. O jogo nunca liga esse identificador
+      a uma pessoa e não cria perfil pessoal identificado.</li>
   </ul>
 
   <div class="caixa">
@@ -190,7 +244,11 @@
 
   <p><strong>Se você não quiser ser medido:</strong> ainda não há um botão para isso dentro do
   jogo. Bloqueadores de rastreamento do navegador impedem o envio sem afetar o jogo, e limpar os
-  dados do site troca o identificador anônimo.</p>
+  dados do site troca esse identificador. No app Android não há medição a desligar.</p>
+
+  <h2>Contato</h2>
+  <p>Dúvidas, pedidos de exclusão ou de informação sobre os seus dados:
+  <a href="mailto:titoviveiros@hotmail.com?subject=Privacidade%20KING">titoviveiros@hotmail.com</a>.</p>
 
   <h2>Mudanças nesta página</h2>
   <p>Quando o que o KING coleta mudar, esta página muda antes, e a data no topo é atualizada.</p>

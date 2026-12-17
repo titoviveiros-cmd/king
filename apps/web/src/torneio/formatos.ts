@@ -5,12 +5,13 @@
 // os formatos são descritos por quantas mesas cada fase tem, e o resto (2 classificados por mesa,
 // mesas de 4) é constante do torneio, não do formato.
 
-export type FormatoId = "mini16" | "copa32";
+// O id, as duas constantes e a conta das mesas moram em `@king/engine` (`torneio.ts`), que o servidor
+// do torneio online também usa. Aqui ficam os textos de cada formato.
+import { mesasDaFaseDoTorneio, type FormatoId } from "@king/engine";
 
-/** Quantos de cada mesa seguem para a fase seguinte. Constante do torneio, não do formato. */
-export const CLASSIFICADOS_POR_MESA = 2;
-/** O contrato oficial: toda mesa tem quatro assentos. */
-export const ASSENTOS_POR_MESA = 4;
+export { CLASSIFICADOS_POR_MESA, ASSENTOS_POR_MESA, ehFormato } from "@king/engine";
+export type { FormatoId };
+
 
 export interface Formato {
   id: FormatoId;
@@ -51,7 +52,6 @@ export const FORMATOS: Record<FormatoId, Formato> = {
   },
 };
 
-export const ehFormato = (v: unknown): v is FormatoId => v === "mini16" || v === "copa32";
 
 /**
  * Quantas mesas a fase `f` tem.
@@ -60,7 +60,7 @@ export const ehFormato = (v: unknown): v is FormatoId => v === "mini16" || v ===
  * número de mesas cai pela metade a cada fase — 4 → 2 → 1 no mini-torneio, 8 → 4 → 2 → 1 na Copa.
  */
 export function mesasNaFase(formato: Formato, f: number): number {
-  return (formato.participantes / ASSENTOS_POR_MESA) / 2 ** f;
+  return mesasDaFaseDoTorneio(formato.participantes, f);
 }
 
 export const ultimaFase = (formato: Formato): number => formato.fases.length - 1;

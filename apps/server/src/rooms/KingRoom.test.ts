@@ -7,7 +7,9 @@ import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import type { Card, Rank, Suit } from "@king/engine";
 import { configurarTempos, restaurarTempos } from "../match/tempos.js";
 import { SALA_KING, servidor } from "../app.js";
-import { AVATARES } from "./identidade.js";
+// Só os LIVRES: desde a progressão Royal (15/12/2026) um avatar bloqueado deixa o assento pendente (sem "pronto"),
+// e o ciclo por todos os 22 fazia o teste depender de qual avatar caía em qual assento.
+import { AVATARES_LIVRES as AVATARES } from "./identidade.js";
 import { CODIGO, PROTOCOL_VERSION, type BoasVindas, type EventoDeJogador } from "../protocol/index.js";
 import { ASSENTOS, type KingRoom } from "./KingRoom.js";
 
@@ -257,8 +259,6 @@ describe("I · o protocolo é tipado nas duas direções", () => {
 // ═══════════════════════ J — ANTI-VAZAMENTO ESTRUTURAL ═══════════════════════
 
 describe("J · nenhum estado privado chega ao cliente", () => {
-  const SEMENTE = 987654321; // distintiva, para procurar no payload como texto
-
   it("com uma partida REAL no campo privado, o cliente não observa uma única carta", async () => {
     const room = await colyseus.createRoom<KingRoom>(SALA_KING);
 
@@ -270,8 +270,8 @@ describe("J · nenhum estado privado chega ao cliente", () => {
       clientes.push(c);
     }
 
-    // Inicia uma partida REAL pela autoridade — mãos distribuídas, semente do servidor.
-    room.autoridadeDaPartida().iniciar(["P0", "P1", "P2", "P3"], "m-teste", SEMENTE);
+    // Inicia uma partida REAL pela autoridade — mãos distribuídas pelo servidor.
+    room.autoridadeDaPartida().iniciar(["P0", "P1", "P2", "P3"], "m-teste");
     const partida = room.autoridadeDaPartida().estadoAutoritativo()!;
     expect(room.partidaIniciada()).toBe(true); // o SERVIDOR tem a partida...
 
@@ -289,8 +289,6 @@ describe("J · nenhum estado privado chega ao cliente", () => {
           expect(texto).not.toContain(`"${carta.suit}"`);
         }
       }
-      // a semente reconstruiria o baralho inteiro: também não pode aparecer
-      expect(texto).not.toContain(String(SEMENTE));
       // e nada com cara de MatchState
       const bruto = observado as Record<string, unknown>;
       expect(JSON.stringify(bruto)).not.toContain("\"hands\"");
@@ -302,14 +300,17 @@ describe("J · nenhum estado privado chega ao cliente", () => {
   it("o estado sincronizado contém SOMENTE campos de lobby", async () => {
     const room = await colyseus.createRoom<KingRoom>(SALA_KING);
     const c0 = await colyseus.connectTo(room, entrada("P0"));
-    room.autoridadeDaPartida().iniciar(["a", "b", "c", "d"], "m-teste", SEMENTE);
+    room.autoridadeDaPartida().iniciar(["a", "b", "c", "d"], "m-teste");
     await room.waitForNextPatch();
 
     const estado = c0.state.toJSON() as Record<string, unknown>;
     // `tableTheme` é cosmético de SALA e público de propósito: todo mundo joga na mesma mesa, e
     // uma etiqueta de conjunto fechado não carrega informação de ninguém.
+    // `abandonoExplicito` é uma CAPACIDADE do servidor (ele entende `CLIENT_ABANDON`): sempre `true`, igual em
+    // toda sala, e não diz nada de partida nem de pessoa.
     expect(Object.keys(estado).sort())
-      .toEqual(["protocolVersion", "roomCode", "roomId", "seats", "status", "tableTheme"]);
+      .toEqual(["abandonoExplicito", "protocolVersion", "roomCode", "roomId", "seats", "status", "tableTheme"]);
+    expect(estado.abandonoExplicito).toBe(true);
 
     const assentos = estado.seats as Record<string, unknown>[];
     expect(assentos).toHaveLength(ASSENTOS);

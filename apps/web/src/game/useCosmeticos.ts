@@ -17,10 +17,11 @@ export interface CosmeticosDaHome {
   /** Um pedido ao banco em andamento: os botões esperam. */
   ocupado: boolean;
   aviso: string | null;
-  /** Itens recém-liberados, a celebrar AGORA. Vazio = nada a mostrar. */
+  /** Itens recém-liberados, a celebrar AGORA. Vazio = nada a mostrar. Ainda NÃO marcados como vistos: quem os mostra os marca. */
   celebrar: ItemDoCatalogo[];
   equipar(item: ItemId, equipado: boolean): Promise<void>;
-  dispensarCelebracao(): void;
+  /** Marca como vistos e tira da lista só estes itens (sem argumento: todos). */
+  dispensarCelebracao(ids?: readonly ItemId[]): void;
 }
 
 /** O que vale NESTE aparelho: o baralho e a mesa (contra os bots) equipados, se o nível alcança. */
@@ -42,20 +43,18 @@ export function useCosmeticos(api: CosmeticosDoJogador | null, progresso: Progre
 
   useEffect(() => {
     if (!api || !progresso) { setEquipados(null); return; }
-    lembrarNivel(progresso.nivel);
+    lembrarNivel(progresso.nivel, progresso.xpTotal);
     let cancelado = false;
     void api.meus().then((e) => {
       if (cancelado) return;
       setEquipados(e);
       if (!e) return; // vitrine indisponível: o baralho guardado neste aparelho fica como estava
       aplicarNoAparelho(e, progresso.nivel);
-      // UMA VEZ POR ITEM: marcado já ao aparecer. Reabrir a Home, reconectar ou fechar o app no
-      // meio da celebração não a repete.
+      // UMA VEZ POR ITEM, e só quando a tela que o mostra ABRE DE VERDADE (`useVitrineEPainelDaHome` marca): reabrir
+      // a Home, reconectar ou fechar o app no meio da celebração não a repete — mas um painel que ficou atrás de
+      // outro, ou da busca do crédito, não gasta o item sem ninguém ter visto (30/11/2026).
       const novos = paraCelebrar(progresso.nivel, progresso.playerId ?? "conta");
-      if (novos.length > 0) {
-        marcarCelebrados(progresso.playerId ?? "conta", novos.map((i) => i.id));
-        setCelebrar(novos);
-      }
+      if (novos.length > 0) setCelebrar(novos);
     }, () => { if (!cancelado) setEquipados(null); });
     return () => { cancelado = true; };
   }, [api, progresso]);
@@ -77,9 +76,10 @@ export function useCosmeticos(api: CosmeticosDoJogador | null, progresso: Progre
       : "Não foi possível salvar agora. Tente de novo em instantes.");
   }, [api, ocupado, nivel]);
 
-  const dispensarCelebracao = useCallback(() => {
-    marcarCelebrados(conta, celebrar.map((i) => i.id));
-    setCelebrar([]);
+  const dispensarCelebracao = useCallback((ids?: readonly ItemId[]) => {
+    const alvo = ids ?? celebrar.map((i) => i.id);
+    marcarCelebrados(conta, alvo);
+    setCelebrar((atuais) => atuais.filter((i) => !alvo.includes(i.id)));
   }, [conta, celebrar]);
 
   return {

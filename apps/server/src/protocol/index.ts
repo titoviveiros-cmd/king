@@ -91,7 +91,54 @@ export const CODIGO = {
    * jamais vê 4005.
    */
   CREDENCIAL_AUSENTE: 4005,
+  // ── MINI-TORNEIO ONLINE (aditivos: o cliente antigo nunca entra numa sala de torneio) ──
+  /** O torneio online exige conta verificada — o servidor sem provedor de identidade não o oferece. */
+  TORNEIO_EXIGE_CONTA: 4006,
+  /** Esta mesa de torneio é de outros participantes. */
+  NAO_E_DESTA_MESA: 4007,
+  /** Pedido de mesa de torneio sem bilhete válido do coordenador (ver `torneio/mesasDoTorneio.ts`). */
+  MESA_DE_TORNEIO_DESCONHECIDA: 4008,
+  /** O torneio já começou (o elenco fechou) ou já acabou. */
+  TORNEIO_JA_COMECOU: 4009,
+  /** O torneio já tem todos os participantes. */
+  TORNEIO_CHEIO: 4010,
+  /** Limite de capacidade ou de ritmo: torneios demais no servidor, ou criados demais por esta conta. */
+  TORNEIO_LIMITE: 4011,
+  /** A conta já disputa outro torneio ativo. */
+  JA_EM_OUTRO_TORNEIO: 4012,
+  /** Código de torneio inexistente ou formato desconhecido. */
+  TORNEIO_INVALIDO: 4013,
+  /**
+   * O participante ficou ausente — ou inativo, com o servidor jogando por ele — além do prazo (5 min)
+   * e o torneio seguiu sem ele: o bot assumiu o assento de vez e a volta está fechada. Aditivo: um
+   * cliente anterior só mostra a frase genérica. Também vai como `code` de `TORNEIO_RECUSA` /
+   * `ACTION_REJECTED` ("TORNEIO_ABANDONADO") a quem estava conectado e foi retirado.
+   */
+  TORNEIO_ABANDONADO: 4014,
+  /** Partida comum: esta conta a abandonou, e um bot ficou com o lugar. Aditivo (cliente anterior: frase genérica). */
+  PARTIDA_ABANDONADA: 4015,
+  /** Torneio online: o avatar pedido ainda não foi liberado para esta conta (01/12/2026). */
+  AVATAR_BLOQUEADO: 4016,
+  /**
+   * SALA SOLO (08/12/2026) — partida individual ou mini-torneio individual valendo XP na conta. Aditivos: um
+   * cliente anterior nunca pede `solo` e não os vê. Ver rooms/solo.ts.
+   *   • 4017: este servidor não conduz partida individual na conta (regra 3 de XP desligada, ou sem provedor de
+   *     identidade). O cliente volta ao modo "neste aparelho".
+   *   • 4018: a conta já tem uma sala solo aberta (outra aba, outro aparelho). Uma por vez.
+   *   • 4019: a sala é solo de outra conta: ninguém mais entra, nem com o código.
+   */
+  SOLO_INDISPONIVEL: 4017,
+  SOLO_JA_ABERTO: 4018,
+  SOLO_PRIVADO: 4019,
 } as const;
+
+/**
+ * AUSÊNCIA DE PROPÓSITO (01/12/2026): quem se ausenta de uma sala comum fecha a conexão com este código. Não é
+ * mensagem (uma mensagem nova derrubaria o cliente num servidor anterior) e não muda regra nenhuma: continua
+ * sendo uma queda, com o lugar reservado. Só deixa o servidor contar à mesa que foi de propósito. Um servidor
+ * anterior trata como qualquer queda.
+ */
+export const FECHAMENTO_POR_AUSENCIA = 4120;
 export type Codigo = (typeof CODIGO)[keyof typeof CODIGO];
 
 // ───────────────────────── CLIENTE → SERVIDOR ─────────────────────────
@@ -129,6 +176,13 @@ export interface OpcoesDeEntrada {
    * seria som sem balão). Não autoriza nada: quem pode ENVIAR a coroa é decidido pelo banco.
    */
   recursos?: readonly string[];
+  /**
+   * SALA SOLO (08/12/2026), só na CRIAÇÃO: 1 conta + 3 bots, privada, começa na hora e credita a partida na
+   * conta como `individual_v3`. Exige conta verificada e a regra 3 ligada (senão 4017). Só `true` liga; o
+   * estado da sala criada traz `solo: true` — um servidor anterior ignora o pedido e o cliente percebe pela
+   * ausência do campo.
+   */
+  solo?: boolean;
 }
 
 export interface DefinirPronto {
@@ -181,6 +235,13 @@ export interface ClienteParaServidor {
   CLIENT_SOCIAL_MESSAGE: EnviarMensagemSocial;
   CLIENT_SET_TABLE_THEME: DefinirTemaDaMesa;
   CLIENT_SET_AVATAR: DefinirAvatar;
+  /**
+   * ABANDONO CONFIRMADO PELA PESSOA (01/12/2026), logo antes da saída consentida. Sem ele, sair com a partida em
+   * curso NÃO é abandono: pode ser um cliente anterior, que sai sem perguntar, ou uma tela que fechou cedo.
+   * SÓ PODE SER ENVIADA se o estado da sala trouxer `abandonoExplicito`: um servidor anterior derrubaria a
+   * conexão. É por isso que esta mensagem não precisou de uma versão nova do protocolo.
+   */
+  CLIENT_ABANDON: Record<string, never>;
 }
 
 // ───────────────────────── SERVIDOR → CLIENTE ─────────────────────────
@@ -258,6 +319,8 @@ export interface ServidorParaCliente {
   ACTION_REJECTED: AcaoRecusada;
   READY_STATE: EstadoDeConsenso;
   PLAYER_CONNECTION: ConexaoDeJogador;
+  /** Só nas salas comuns, com a partida em curso (o torneio tem `TORNEIO_PRESENCA`). `restaMs` é sempre `null`. */
+  PLAYER_PRESENCE: PresencaNaMesa;
   TURN_CLOCK: RelogioDaDecisao;
   AUTO_ACTION: AcaoAutomatica;
   SOCIAL_MESSAGE: MensagemSocialDifundida;
@@ -394,4 +457,124 @@ export interface AcaoAutomatica {
   tipo: TipoDeDecisao;
   /** O assento está em assistência contínua (jogador ausente), não só um estouro isolado. */
   assistido: boolean;
+}
+
+// ═══════════════════════════════ MINI-TORNEIO ONLINE (sala `torneio`) ═══════════════════════════════
+//
+// Protocolo PRÓPRIO da sala do torneio, aditivo: nenhuma mensagem da mesa muda, e o cliente antigo
+// nunca entra numa sala de torneio. As partidas do torneio acontecem em KingRooms comuns (mesmo
+// protocolo de sempre), abertas pelo coordenador e anunciadas por `TORNEIO_SUA_MESA`.
+//
+// O estado sincronizado da sala (participantes, mesas, fase) NÃO traz conta de ninguém: cada
+// participante aparece pelo índice na chave. Quem é "você" chega só para você, em `TORNEIO_VOCE`.
+
+export type FormatoDoTorneio = "mini16" | "copa32";
+export type StatusDoTorneioPublico = "lobby" | "andamento" | "encerrado" | "interrompido";
+
+/** Opções de criação/entrada na sala do torneio. */
+export interface OpcoesDoTorneio {
+  protocolVersion: number;
+  accessToken?: string;
+  nick?: string;
+  avatar?: string;
+  /** Só na criação. */
+  formato?: FormatoDoTorneio;
+  /**
+   * Só na criação (08/12/2026): MINI-TORNEIO INDIVIDUAL valendo XP na conta — 1 conta + bots no resto da
+   * chave, privado, começa na hora. Mesmas exigências e recusas da sala solo (4017/4018/4019).
+   */
+  solo?: boolean;
+}
+
+export interface DefinirConfirmacao {
+  confirmado: boolean;
+}
+
+export interface ClienteParaServidorTorneio {
+  TORNEIO_AVATAR: DefinirAvatar;
+  TORNEIO_CONFIRMAR: DefinirConfirmacao;
+  TORNEIO_INICIAR: Record<string, never>;
+  /** A toalha das mesas do torneio: só o anfitrião, só no lobby, só a que ele liberou (conferido no servidor). */
+  TORNEIO_TOALHA: DefinirTemaDaMesa;
+  TORNEIO_SAIR: Record<string, never>;
+  /** Intervalo entre fases: "Estou pronto" (só humanos elegíveis da fase seguinte). */
+  TORNEIO_PRONTO: Record<string, never>;
+  /** Saída TEMPORÁRIA: o bot joga por você até você voltar, dentro do prazo de 5 min (servidor). */
+  TORNEIO_AUSENTAR: Record<string, never>;
+  /** Saída DEFINITIVA, já confirmada na tela: o bot assume de vez, sem volta. */
+  TORNEIO_ABANDONAR: Record<string, never>;
+}
+
+export interface VoceNoTorneio {
+  /** No lobby, o número de inscrição; com o torneio iniciado, o id na chave. */
+  participanteId: number;
+  anfitriao: boolean;
+  /** Credencial de reconexão rápida desta sala (`roomId:token`). */
+  recoveryToken: string;
+  /**
+   * O id do torneio, para a pessoa ler o PRÓPRIO crédito de XP (RLS). Aditivo e opcional (protocolo 3):
+   * só vem para participante do elenco, depois do início e com a política de XP LIGADA. Ausente, a
+   * tela não faz consulta nenhuma nem mostra XP de torneio.
+   */
+  torneioId?: string;
+}
+
+export interface SuaMesa {
+  mesaId: string;
+  fase: number;
+  /** O código (roomId) da KingRoom desta mesa. Entrar exige a MESMA conta. */
+  codigo: string;
+}
+
+export interface RecusaDoTorneio {
+  code: string;
+  message: string;
+}
+
+/**
+ * O PRAZO DE VOLTA desta conta, calculado pelo SERVIDOR (relógio e marcas dele). `restaMs: null` =
+ * nenhum contador correndo. O cliente conta para baixo a partir do instante em que recebeu — nunca
+ * pelo relógio do aparelho — e o servidor reenvia a cada ronda.
+ */
+export interface PrazoDeVoltaNoTorneio {
+  restaMs: number | null;
+  motivo: "ausencia" | "inatividade" | null;
+}
+
+/** O intervalo entre fases: quanto falta (servidor) para as mesas da fase `fase` abrirem sozinhas. */
+export interface IntervaloDoTorneio {
+  fase: number;
+  restaMs: number;
+}
+
+/** Confirmação da saída definitiva: a conta não volta a este torneio. */
+export interface SaidaDoTorneio {
+  message: string;
+}
+
+/**
+ * O que aconteceu com OUTRA pessoa da sua mesa (aditivo, só para os humanos dela):
+ *   "ausente" = ausentou-se de propósito · "caiu" = perdeu a conexão · "voltou" = está jogando de novo ·
+ *   no torneio: "prazo" = o prazo dela acabou · "abandonou" = saiu de vez por escolha ·
+ *   na sala comum: "substituido" = abandonou a partida, e um bot JÁ ficou com o lugar dela.
+ * É só uma notícia: não muda prazo, vez nem assento, e nunca é reenviada. `restaMs` (servidor) só em "ausente" e "caiu".
+ */
+export type TipoDePresenca = "ausente" | "caiu" | "voltou" | "prazo" | "abandonou" | "substituido";
+export interface PresencaNaMesa {
+  tipo: TipoDePresenca;
+  /** O apelido, já público na mesa ou na chave. */
+  nome: string;
+  /** Só na sala comum, onde dois apelidos podem ser iguais: é o assento que diz quem é. */
+  seat?: Seat;
+  restaMs: number | null;
+}
+
+export interface ServidorParaClienteTorneio {
+  TORNEIO_PRESENCA: PresencaNaMesa;
+  TORNEIO_VOCE: VoceNoTorneio;
+  TORNEIO_SUA_MESA: SuaMesa;
+  TORNEIO_RECUSA: RecusaDoTorneio;
+  TORNEIO_PRAZO: PrazoDeVoltaNoTorneio;
+  TORNEIO_INTERVALO: IntervaloDoTorneio;
+  TORNEIO_SAIU: SaidaDoTorneio;
 }

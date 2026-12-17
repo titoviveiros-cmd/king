@@ -22,20 +22,13 @@ import { analytics } from "../analytics/analytics.js";
 import { enviarConvite, linkDoConvite } from "../net/convite.js";
 import type { AssentoLido, EstadoDaSalaLido } from "../net/clienteKing.js";
 import type { EstadoDaConexao } from "../game/useKingOnline.js";
-import { AVATARES, desenhoDoAvatar } from "./avatares.js";
+import { desenhoDoAvatar } from "./avatares.js";
+import { RostoDoAvatar } from "./RostoDoAvatar.js";
+import { SeletorDeAvatares } from "./SeletorDeAvatares.js";
+import { nivelLembrado } from "../auth/cosmeticos.js";
 import { classeDaMoldura } from "./Insignia.js";
-import { CATALOGO, nivelLembrado } from "../auth/cosmeticos.js";
-
-/**
- * As mesas disponíveis: as do CATÁLOGO de cosméticos (categoria `mesa`), que espelha `TEMAS_DA_MESA`
- * do servidor — e é o servidor quem valida, perguntando ao banco o que o anfitrião liberou.
- *
- * O NOME é do produto, não da cor: "Noite Imperial", "Verde Clássica", "Vinho Imperial", "Azul
- * Royal", "Esmeralda Real" e "Preta Premium" pertencem ao KING. A linha mostra as AMOSTRAS do pano e o
- * nome da mesa escolhida uma vez só (cada botão leva o próprio nome no rótulo acessível). O desenho de cada
- * uma vive no `theme.css`, em tokens — nenhum componente sabe qual mesa está no ar.
- */
-const MESAS = CATALOGO.filter((i) => i.toalha).map((i) => ({ id: i.toalha!, nome: i.nome, nivel: i.nivel }));
+import { CopiarCodigo } from "./CopiarCodigo.js";
+import { EscolhaDaMesa, nomeDaToalha } from "./EscolhaDaMesa.js";
 
 const LUGARES: Seat[] = [0, 1, 2, 3];
 
@@ -70,7 +63,6 @@ export function Sala({
   onSair: () => void;
   onOpenAudio: () => void;
 }) {
-  const [copiado, setCopiado] = useState(false);
   /** O retorno do Convidar, no próprio botão: não abre modal nem acrescenta linha à tela. */
   const [retornoDoConvite, setRetornoDoConvite] = useState<{ ok: boolean; texto: string } | null>(null);
   const [abrindoAvatar, setAbrindoAvatar] = useState(false);
@@ -82,9 +74,7 @@ export function Sala({
   const codigo = sala?.roomCode ?? "";
   const podeMexer = souAnfitriao && conexao === "conectado";
   const temaAtual = sala?.tableTheme ?? "imperial";
-  const nomeDaMesa = MESAS.find((m) => m.id === temaAtual)?.nome ?? MESAS[0].nome;
-  /** O cadeado é APRESENTAÇÃO (o servidor recusa de verdade): sem nível lido, só as livres abrem. */
-  const meuNivel = nivelLembrado() ?? 1;
+  const nomeDaMesa = nomeDaToalha(temaAtual);
   /** Sem sala ainda (conectando), não há composição a explicar. */
   const situacao = sala ? situacaoDaSala(ocupados, humanos, souAnfitriao, pronto) : null;
 
@@ -113,20 +103,6 @@ export function Sala({
   const [recusaVisivel, setRecusaVisivel] = useState<string | null>(null);
   useEffect(() => { setRecusaVisivel(recusa?.mensagem ?? null); }, [recusa?.nonce, recusa?.mensagem]);
   useEffect(() => { setRecusaVisivel(null); }, [meu?.avatar]);
-
-  const copiar = () => {
-    sfxTap();
-    void navigator.clipboard?.writeText(codigo).then(
-      () => {
-        // O convite que existe hoje é este: copiar o código e mandar para alguém. Mede-se o
-        // GESTO, nunca o código — ele é a chave da sala.
-        analytics.track("invite_code_copied", {});
-        setCopiado(true);
-        window.setTimeout(() => setCopiado(false), 1800);
-      },
-      () => { /* sem área de transferência: o código está na tela, dá para ditar */ },
-    );
-  };
 
   /**
    * CONVIDAR: o link da sala (`?sala=`), que abre o KING com o código já preenchido — e quem foi
@@ -161,10 +137,8 @@ export function Sala({
           {/* O Convidar vai NA MESMA LINHA do código: largura, não altura. Esta tela já perdeu o
               quarto lugar para uma faixa de 38px a 667x375; um botão embaixo repetiria o erro. */}
           <div className="sl-cod-linha">
-            <button className="sl-cod" onClick={copiar} title="Copiar o código">
-              {codigo}
-              <i>{copiado ? "copiado ✓" : "copiar"}</i>
-            </button>
+            {/* Mede-se o GESTO, e só quando a cópia deu certo. Nunca o código: ele é a chave da sala. */}
+            <CopiarCodigo className="sl-cod" codigo={codigo} aoCopiar={() => analytics.track("invite_code_copied", {})} />
             {link && (
               <button
                 className={`sl-convidar${retornoDoConvite ? (retornoDoConvite.ok ? " ok" : " falha") : ""}`}
@@ -296,28 +270,7 @@ export function Sala({
         <div className="sl-mesa">
           <span className="sl-mesa-lb">Mesa</span>
           <span className="sl-mesa-nome" aria-hidden>{nomeDaMesa}</span>
-          <div className="sl-mesa-ops" role="radiogroup" aria-label="Cor da mesa">
-            {MESAS.map((m) => {
-              const escolhida = temaAtual === m.id;
-              const trancada = souAnfitriao && meuNivel < m.nivel;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={escolhida}
-                  aria-label={trancada ? `${m.nome} — libera no nível ${m.nivel}` : m.nome}
-                  className={`sl-mesa-op ${m.id}${escolhida ? " on" : ""}${trancada ? " trancada" : ""}`}
-                  disabled={!podeMexer || trancada}
-                  onClick={() => { sfxTap(); onEscolherMesa(m.id); }}
-                  title={trancada ? `${m.nome} · nível ${m.nivel}` : m.nome}
-                >
-                  <i aria-hidden className="tema-amostra" data-tema={m.id} />
-                  {trancada && <b aria-hidden>🔒</b>}
-                </button>
-              );
-            })}
-          </div>
+          <EscolhaDaMesa atual={temaAtual} souAnfitriao={souAnfitriao} podeMexer={podeMexer} onEscolher={onEscolherMesa} />
           {!souAnfitriao && <span className="sl-mesa-nota">quem escolhe é o anfitrião</span>}
         </div>
 
@@ -325,6 +278,7 @@ export function Sala({
             servidor, com `AVATAR_PENDING` —, mas oferecer um botão que vai ser recusado é pior
             que não oferecer. O rótulo diz o que falta, em vez de só ficar cinza. */}
         <button
+          data-enter={pronto ? undefined : ""}
           className={`btn ${pronto ? "violet" : "gold"}`}
           disabled={!meu || pendente || conexao === "erro" || conexao === "encerrada"}
           onClick={() => onPronto(!pronto)}
@@ -342,7 +296,7 @@ export function Sala({
 }
 
 /**
- * OS OITO BICHOS, com o que já está em uso apagado.
+ * OS 22 AVATARES (Animais e Royal), com o que já está em uso apagado.
  *
  * Componente próprio porque ele é o objeto do contrato desta rodada — "avatar ocupado continua
  * visível, indisponível e não clicável" — e um contrato que só existe atrás de um clique não pode
@@ -351,7 +305,9 @@ export function Sala({
  * O que está aqui é APRESENTAÇÃO. Quem recusa de verdade é o servidor: entre esta grade e a
  * mensagem chegando lá cabe a escolha de outra pessoa, e essa corrida tem teste no servidor.
  */
-export function SeletorDeAvatar({ atual, emUso, travado, onEscolher }: {
+export function SeletorDeAvatar({ atual, emUso, travado, onEscolher, nivel = nivelLembrado() }: {
+  /** O nível que destrava avatares (o último lido do banco). Sem ele, só os livres. */
+  nivel?: number | null;
   atual: string | undefined;
   /** Os bichos dos OUTROS assentos ocupados — humanos e bots. */
   emUso: ReadonlySet<string>;
@@ -359,32 +315,11 @@ export function SeletorDeAvatar({ atual, emUso, travado, onEscolher }: {
   travado?: boolean;
   onEscolher: (avatar: string) => void;
 }) {
+  // as duas coleções (Animais e Royal), com o que já está em uso apagado; bloqueado só consulta
   return (
-    <div className="sl-avpainel" role="dialog" aria-label="Escolha o seu avatar">
+    <div className="sl-avpainel sa-dialogo" role="dialog" aria-label="Escolha o seu avatar">
       <span className="sl-mesa-lb">Seu avatar</span>
-      <div className="sl-avops" role="radiogroup" aria-label="Escolha o seu avatar">
-        {AVATARES.map((id) => {
-          const d = desenhoDoAvatar(id);
-          const ocupado = emUso.has(id);
-          const meuAtual = atual === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={meuAtual}
-              aria-label={ocupado ? `${d.rotulo} — em uso` : d.rotulo}
-              className={`sl-avop${meuAtual ? " on" : ""}${ocupado ? " emuso" : ""}`}
-              disabled={ocupado || !!travado}
-              title={ocupado ? `${d.rotulo} — em uso` : `${d.rotulo} — ${d.persona}`}
-              onClick={() => onEscolher(id)}
-            >
-              <i aria-hidden>{d.glifo}</i>
-              {ocupado && <b>Em uso</b>}
-            </button>
-          );
-        })}
-      </div>
+      <SeletorDeAvatares nivel={nivel} atual={atual ?? null} emUso={emUso} travado={travado} onEscolher={onEscolher} />
     </div>
   );
 }
@@ -411,7 +346,7 @@ function Insignia({ vazio, bot, avatar, moldura }: { vazio: boolean; bot: boolea
   if (!avatar) return <span className="sl-av pendente" aria-label="avatar ainda não escolhido">?</span>;
   const d = desenhoDoAvatar(avatar);
   // A moldura (Entregas B e C), decidida pelo servidor: um aro por fora, o bicho igual.
-  return <span className={`sl-av${classeDaMoldura(moldura)}`} aria-label={d.rotulo}>{d.glifo}</span>;
+  return <span className={`sl-av${classeDaMoldura(moldura)}`} aria-label={d.rotulo}><RostoDoAvatar d={d} /></span>;
 }
 
 /** O que a sala diz e permite AGORA — a regra inteira numa função pura, testável sem renderizar. */

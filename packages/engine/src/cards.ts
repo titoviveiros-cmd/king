@@ -85,6 +85,28 @@ export function shuffle<T>(items: readonly T[], rng: () => number = Math.random)
   return a;
 }
 
+/**
+ * Fisher-Yates com INTEIROS: `sortear(n)` devolve um inteiro uniforme em [0, n). Com uma fonte uniforme,
+ * as 52! ordens têm a mesma chance, sem o arredondamento de um número em [0, 1). Fonte que devolve
+ * valor fora do intervalo é defeito: lança, nunca corrige em silêncio. Não muta o array de entrada.
+ */
+export function embaralharCom<T>(items: readonly T[], sortear: (n: number) => number): T[] {
+  const a = items.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = sortear(i + 1);
+    if (!Number.isInteger(j) || j < 0 || j > i) throw new Error("sorteio fora do intervalo");
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** O baralho tem as 52 cartas oficiais, cada uma uma vez? */
+export function baralhoCompleto(cartas: readonly Card[]): boolean {
+  if (!Array.isArray(cartas) || cartas.length !== 52) return false;
+  const ids = new Set(cartas.map((c) => (c ? `${c.rank}-${c.suit}` : "")));
+  return ids.size === 52 && makeDeck().every((c) => ids.has(`${c.rank}-${c.suit}`));
+}
+
 export interface DealResult {
   hands: Card[][];
   draw: Card[];

@@ -37,7 +37,7 @@ const circuloDe = (page: Page, seat: number) =>
   page.locator(`.sl-lugar.s${seat} .sl-av`).first();
 
 for (const [ocupado, escolhido, glifoEscolhido] of [
-  ["Unicórnio", "Raposa", "🦊"],
+  ["Leão", "Coruja", "🦉"],
   ["Sapo", "Panda", "🐼"],
 ] as const) {
   test(`quem pede o ${ocupado} ocupado fica pendente e escolhe o ${escolhido}`, async ({ browser }, ti) => {
@@ -73,19 +73,19 @@ for (const [ocupado, escolhido, glifoEscolhido] of [
       if (PASTA) await b.screenshot({ path: `${PASTA}/avatar-bloqueado-${ocupado}.png` });
 
       // ── 5 · O SELETOR JÁ ESTÁ ABERTO, com o ocupado marcado e inclicável ──
-      await expect(b.locator(".sl-avop"), "o seletor não abriu sozinho").toHaveCount(8);
-      const oOcupado = b.locator(`.sl-avop[aria-label*="${ocupado}"]`);
+      await expect(b.locator(".sa-av"), "o seletor não abriu sozinho").toHaveCount(22); // onze bichos + onze personagens Royal, por nível (15/12/2026)
+      const oOcupado = b.locator(`.sa-av[aria-label^="${ocupado} —"]`);
       await expect(oOcupado).toHaveClass(/emuso/);
       await expect(oOcupado).toBeDisabled();
       await expect(oOcupado).toContainText("Em uso");
       if (PASTA) await b.screenshot({ path: `${PASTA}/avatar-seletor-${ocupado}.png` });
 
       // ── 6 · ELA ESCOLHE CONSCIENTEMENTE, e o servidor aceita ──
-      await b.locator(`.sl-avop[aria-label="${escolhido}"]`).click();
+      await b.locator(`.sa-av[aria-label="${escolhido}"]`).click();
       await expect(dela, "a escolha consciente não foi aplicada")
         .toHaveText(glifoEscolhido, { timeout: 15_000 });
       await expect(b.locator(".sl-pendente"), "o aviso ficou depois de resolvido").toHaveCount(0);
-      await expect(b.locator(".sl-avop"), "o seletor não fechou após a escolha").toHaveCount(0);
+      await expect(b.locator(".sa-av"), "o seletor não fechou após a escolha").toHaveCount(0);
 
       // ── 7 · OS DOIS APARELHOS CONCORDAM ──
       await expect(circuloDe(a, 1), "a escolha dela não chegou ao outro aparelho")
@@ -129,8 +129,8 @@ test("dois pedindo o mesmo bicho: um leva, o outro escolhe de novo", async ({ br
     await a.locator(".sl-lugar.voce .sl-av-troca").click();
     await b.locator(".sl-lugar.voce .sl-av-troca").click();
     await Promise.all([
-      a.locator('.sl-avop[aria-label="Coruja"]').click(),
-      b.locator('.sl-avop[aria-label="Coruja"]').click(),
+      a.locator('.sa-av[aria-label="Coruja"]').click(),
+      b.locator('.sa-av[aria-label="Coruja"]').click(),
     ]);
 
     // Exatamente UM fica com a Coruja, e os dois aparelhos veem a mesma coisa.

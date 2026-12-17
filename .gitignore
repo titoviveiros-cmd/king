@@ -4,6 +4,9 @@ dist-e2e-progresso/
 dist-e2e-analytics/
 dist-e2e-sequencia/
 dist-e2e-nativo/
+dist-e2e-torneio/
+dist-e2e-xp-torneio/
+dist-e2e-ranking/
 build/
 *.log
 .DS_Store
@@ -25,3 +28,5 @@ ios/
 
 # Binários gerados (APK/AAB e afins). Nunca vão para o repositório.
 artifacts/
+dist-e2e-hml/
+test-results-hml/

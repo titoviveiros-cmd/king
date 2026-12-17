@@ -18,6 +18,12 @@ export interface XpDaPartida {
   credito: CreditoDaPartida;
   /** O progresso RELIDO depois do crédito. `null` se essa segunda leitura falhar. */
   progresso: ProgressoDoJogador | null;
+  /**
+   * O progresso relido termina NESTE lançamento? (28/11/2026) `true` só quando, DEPOIS de reler o
+   * progresso, o banco confirmou que não há lançamento posterior desta conta. `false` = houve outro
+   * crédito depois; `null`/ausente = não se sabe. Só com `true` a subida de nível é atribuída a ESTA partida.
+   */
+  ultimoLancamento?: boolean | null;
 }
 
 /** Espera ANTES de cada tentativa: 5 tentativas em ~15 s. O crédito costuma chegar em segundos. */
@@ -26,7 +32,7 @@ export const ESPERAS_DO_CREDITO_MS: readonly number[] = [0, 1_000, 2_000, 4_000,
 const dormir = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
 export async function buscarXpDaPartida(
-  leitor: Pick<LeitorDeProgresso, "creditoDaPartida" | "meuProgresso">,
+  leitor: Pick<LeitorDeProgresso, "creditoDaPartida" | "meuProgresso"> & Partial<Pick<LeitorDeProgresso, "houveLancamentoDepois">>,
   matchId: string,
   opcoes: { cancelado: () => boolean; esperas?: readonly number[]; esperar?: (ms: number) => Promise<void> },
 ): Promise<XpDaPartida | null> {
@@ -40,10 +46,41 @@ export async function buscarXpDaPartida(
     if (opcoes.cancelado()) return null;
     if (credito) {
       const progresso = await leitor.meuProgresso().catch(() => null);
-      return opcoes.cancelado() ? null : { credito, progresso };
+      if (opcoes.cancelado()) return null;
+      // A ORDEM IMPORTA: a conferência vem DEPOIS da releitura do progresso. Se um crédito posterior
+      // estiver somado no progresso lido, a linha dele já existe — e a conferência a enxerga.
+      let ultimoLancamento: boolean | null = null;
+      if (progresso && credito.lancamento !== undefined && leitor.houveLancamentoDepois) {
+        const depois = await leitor.houveLancamentoDepois(credito.lancamento).catch(() => null);
+        ultimoLancamento = depois === null ? null : !depois;
+      }
+      // Sem conferência (porta antiga, falha), o campo fica AUSENTE: "não se sabe" — e nada é atribuído.
+      return opcoes.cancelado() ? null : { credito, progresso, ...(ultimoLancamento !== null ? { ultimoLancamento } : {}) };
     }
   }
   return null;
+}
+
+/**
+ * Dá para ENCERRAR a espera por este crédito? Só se ele veio com o progresso relido (há o que mostrar) ou se
+ * ele é zero (não há o que mostrar). Crédito lido com a segunda leitura falhando continua pendente.
+ */
+export const creditoResolvido = (xp: XpDaPartida | null): boolean =>
+  xp !== null && (xp.progresso !== null || xp.credito.xpDelta === 0);
+
+/**
+ * O MESMO leitor, com o crédito vindo do TORNEIO: a busca, as tentativas e a conferência da ordem dos
+ * lançamentos são as da partida; só muda de onde sai o crédito (`xp_eventos.torneio_id`).
+ */
+export function leitorComoDePartida(
+  leitor: Pick<LeitorDeProgresso, "creditoDoTorneio" | "meuProgresso"> & Partial<Pick<LeitorDeProgresso, "houveLancamentoDepois" | "temSessao">>,
+) {
+  return {
+    creditoDaPartida: (torneioId: string) => leitor.creditoDoTorneio(torneioId),
+    meuProgresso: () => leitor.meuProgresso(),
+    ...(leitor.houveLancamentoDepois ? { houveLancamentoDepois: leitor.houveLancamentoDepois } : {}),
+    ...(leitor.temSessao ? { temSessao: leitor.temSessao } : {}),
+  };
 }
 
 /**
@@ -58,7 +95,7 @@ export type FaseDoXp = "fora" | "buscando" | "confirmado" | "nao-confirmado";
 export interface BuscaDoXp { fase: FaseDoXp; xp: XpDaPartida | null }
 
 /** O que o hook precisa do leitor. `temSessao` ausente (porta antiga, teste) = "pode haver sessão". */
-type LeitorDoFim = Pick<LeitorDeProgresso, "creditoDaPartida" | "meuProgresso"> & { temSessao?: () => boolean };
+type LeitorDoFim = Pick<LeitorDeProgresso, "creditoDaPartida" | "meuProgresso"> & Partial<Pick<LeitorDeProgresso, "houveLancamentoDepois">> & { temSessao?: () => boolean };
 
 /** Há o que buscar? Pura: decide a fase ANTES da primeira resposta. */
 export function haBuscaDoXp(matchId: string | undefined, leitor: LeitorDoFim | null | undefined): boolean {

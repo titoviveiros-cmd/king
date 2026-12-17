@@ -21,7 +21,7 @@
 // A mesa local é DETERMINÍSTICA de propósito: sempre os mesmos três adversários, com os mesmos
 // avatares. Não é limitação — é o que faz duas partidas seguidas terem a mesma cara, e o que
 // torna o tutorial reproduzível.
-import { AVATARES, type Avatar } from "../ui/avatares.js";
+import { AVATARES, AVATARES_DE_BOT, type Avatar } from "../ui/avatares.js";
 
 /** Como o jogador humano se chama quando não há apelido: é a Mesa dele. */
 export const NOME_DO_HUMANO = "Você";
@@ -86,7 +86,8 @@ export function avatarDeBotLocal(seat: number, avatarDoHumano?: string): Avatar 
   if (!meu || !avatarDoHumano || meu !== avatarDoHumano) return meu;
   const ocupados = new Set<string>([avatarDoHumano, ...MESA_LOCAL.map((a) => a.avatar)]);
   ocupados.delete(meu);
-  return AVATARES.find((a) => !ocupados.has(a)) ?? meu;
+  // os especiais nunca vão para um bot: são conquista de quem joga
+  return AVATARES_DE_BOT.find((a) => !ocupados.has(a)) ?? meu;
 }
 
 /** Guarda de tipo usada pelos testes: toda etiqueta daqui existe na coleção. */

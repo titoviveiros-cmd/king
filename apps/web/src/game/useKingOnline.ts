@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Card, Seat, Trump } from "@king/engine";
 import { PartidaRemota } from "./partidaRemota.js";
 import { useApresentacao } from "./useApresentacao.js";
+import { useAvisosDaMesa } from "../ui/AvisoNaMesa.js";
 import {
   ehCadenciada, ehSalto, instanteDaProximaApresentacao, LIMITE_DA_FILA, proximoPasso, quantosPorTique,
 } from "./filaDeApresentacao.js";
@@ -34,13 +35,30 @@ import { analytics } from "../analytics/analytics.js";
 import { anunciarInicioDePartida, contarAssentos } from "../analytics/partida.js";
 import { provedorConfigurado } from "../auth/identidade.js";
 import {
-  abridorColyseus, abrirComPrazo, PrazoDaEntradaEsgotado,
-  type AbridorDeSessao, type EstadoDaSalaLido, type SessaoKing,
+  abridorColyseus, abrirComPrazo, PRAZO_DA_ENTRADA_MS, PrazoDaEntradaEsgotado,
+  SAIDA_PEDIDA, type AbridorDeSessao, type EstadoDaSalaLido, type SessaoKing,
 } from "../net/clienteKing.js";
 import { servidorConfigurado } from "../net/servidor.js";
-import { esquecerRecuperacao, guardarRecuperacao, lerRecuperacao } from "../net/recuperacao.js";
+import { cofreDaConta, cofreDaVolta, type Armazenamento } from "./donoDosSaves.js";
+import { anotarEntradaOnline } from "../net/voltaAntiga.js";
+import { AVISO_SOLO_INDISPONIVEL } from "./soloNaConta.js";
+import { codigoDaRecuperacao, esquecerSeFor, guardarRecuperacao, lerRecuperacao, trocarRecuperacao } from "../net/recuperacao.js";
+import { credencialVencida, ocuparSala, pegarAVezDaVolta, voltaRecusadaDeVez } from "../net/salaParaVoltar.js";
 import type { AcaoAutomatica, AtualizacaoDeEstado, RelogioDaDecisao } from "../net/protocolo.js";
 
+
+/** Ausenta-se e guarda a credencial final, se a desta sessão (`conhecida`) ainda for a guardada neste aparelho. */
+async function ausentarGuardando(s: SessaoKing, conhecida: string | null, cofre: Armazenamento | null): Promise<void> {
+  const final = await s.ausentar();
+  if (final) trocarRecuperacao(conhecida, final, cofre);
+}
+
+/**
+ * O TETO DAS TRAVAS (30/11/2026): se um pedido de entrada nunca responde, as travas são soltas mesmo assim,
+ * um tempo depois do prazo da tela. Sem isto, "Voltar" falharia em todas as abas até fechar a página. Custo
+ * aceito: passado o teto, um pedido antigo ainda no ar pode concorrer com uma volta nova (raro).
+ */
+export const TETO_DAS_TRAVAS_MS = PRAZO_DA_ENTRADA_MS + 15_000;
 
 export type EstadoDaConexao =
   | "ocioso"        // nem tentou
@@ -63,7 +81,13 @@ export interface AutoAcaoRecebida extends AcaoAutomatica {
   nonce: number;
 }
 
-export function useKingOnline(abridor?: AbridorDeSessao) {
+/**
+ * `guardarRecuperacao: false` — a MESA DO TORNEIO ONLINE: a volta a ela é pela conta (o torneio
+ * reabre a mesa certa), e a credencial dela não pode ocupar o "Voltar à sala" da Home,
+ * que é da sala privada.
+ */
+export function useKingOnline(abridor?: AbridorDeSessao, opcoes: { guardarRecuperacao?: boolean } = {}) {
+  const guardaRecuperacao = opcoes.guardarRecuperacao !== false;
   const ap = useApresentacao();
   const { bump, afterPlay, emLeitura, emPausa, pausaAte, limpar } = ap;
   const suspenderDaMesa = ap.suspender;
@@ -79,6 +103,8 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
   const [conexao, setConexao] = useState<EstadoDaConexao>("ocioso");
   const [sala, setSala] = useState<EstadoDaSalaLido | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  /** A volta automática não deu, mas a partida pode continuar: o código para entrar de novo. */
+  const [codigoDaVolta, setCodigoDaVolta] = useState<string | null>(null);
   const [relogio, setRelogio] = useState<RelogioRecebido | null>(null);
   const [prontos, setProntos] = useState<Seat[]>([]);
   const [autoAcao, setAutoAcao] = useState<AutoAcaoRecebida | null>(null);
@@ -88,6 +114,8 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
    * jogo — não entra no `Schema`, não sobrevive à queda e não vira histórico. Quem chegou
    * depois não vê o que foi dito, como numa mesa de verdade.
    */
+  /** Quem se ausentou, caiu, voltou ou foi substituído: só o que o servidor contou (salas com amigos). */
+  const { aviso: avisoDaMesa, receber: receberPresenca, limpar: limparAvisos } = useAvisosDaMesa();
   const [mensagens, setMensagens] = useState<Partial<Record<Seat, { id: string; nonce: number }>>>({});
 
   const servidor = useMemo(() => servidorConfigurado(), []);
@@ -225,25 +253,68 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
 
   useSonsDeTransicao(partida.current, screen === "mesa");
 
+  /**
+   * A TRAVA ENTRE ABAS (30/11/2026): enquanto esta aba tem, ou tenta abrir, uma sala com credencial guardada,
+   * a Home de outra aba não pergunta por ela. A pergunta derrubaria esta conexão (ver `salaParaVoltar.ts`).
+   */
+  const trava = useRef<(() => void) | null>(null);
+  const soltarTrava = useCallback(() => { trava.current?.(); trava.current = null; }, []);
+  /** A última credencial DESTA sessão: só ela pode ser trocada ou apagada por esta sessão. */
+  const credencialDaSessao = useRef<string | null>(null);
+  /** Onde mora a volta de QUEM ENTROU nesta sessão. Trocar de conta no meio não muda isto. */
+  const cofreDaSessao = useRef<Armazenamento | null>(null);
+  /** A sessão em que a pessoa confirmou o abandono, até o servidor responder ou outra coisa tomar o lugar. */
+  const abandonoPedido = useRef<SessaoKing | null>(null);
+  /** O servidor confirmou o abandono: é isto que leva à Home, e não a promessa de quem pediu. */
+  const [saiuDeVez, setSaiuDeVez] = useState(false);
+  const concluirAbandono = useCallback(() => {
+    abandonoPedido.current = null;
+    if (guardaRecuperacao) esquecerSeFor(credencialDaSessao.current, cofreDaSessao.current);
+    sessao.current = null;
+    soltarTrava();
+    setConexao("encerrada");
+    setSaiuDeVez(true);
+  }, [guardaRecuperacao, soltarTrava]);
+
   // ─────────────────────────── assinatura das mensagens do servidor ───────────────────────────
 
   const assinar = useCallback((s: SessaoKing) => {
+    // SÓ A SESSÃO ATUAL FALA (30/11/2026): quem se ausentou ou saiu fecha a própria conexão, e isso não é uma
+    // queda (nem na tela, nem na medição). E uma mensagem atrasada dela não muda a tela de ninguém.
+    const atual = () => sessao.current === s;
+    let primeiraBoasVindas = true;
+    const ouvir: SessaoKing["ao"] = (tipo, fn) => s.ao(tipo, (m) => { if (atual()) fn(m); });
+
     s.aoMudarEstado((e) => {
+      if (!atual()) return;
       setSala(e);
       if (e.status !== "lobby") setScreen("mesa");
     });
 
-    s.ao("SERVER_WELCOME", (w) => {
+    ouvir("SERVER_WELCOME", (w) => {
       assento.current = w.you.seat;
       // A credencial ROTACIONA a cada retorno: guardar sempre, não só na primeira vez.
-      guardarRecuperacao(w.you.recoveryToken);
+      // (A sessão que está se ausentando guarda a dela por `ausentarGuardando`, que confere antes.)
+      // A PRIMEIRA desta sessão é a entrada que a pessoa pediu. As seguintes são voltas automáticas, e só trocam
+      // a credencial desta sessão: outra aba pode ter entrado em outra sala nesse meio-tempo.
+      if (guardaRecuperacao) {
+        if (primeiraBoasVindas) {
+          // ENTRADA NOVA: a volta é da conta que o SERVIDOR confirmou, mesmo que a deste aparelho tenha mudado (ou
+          // nascido) durante a conexão. Sem conta confirmada, é de quem pediu a entrada.
+          if (credencialDaSessao.current === null && w.you.identidadePermanente) cofreDaSessao.current = cofreDaConta(w.you.playerId);
+          guardarRecuperacao(w.you.recoveryToken, cofreDaSessao.current);
+          anotarEntradaOnline(cofreDaSessao.current);
+        } else trocarRecuperacao(credencialDaSessao.current, w.you.recoveryToken, cofreDaSessao.current);
+        primeiraBoasVindas = false;
+        credencialDaSessao.current = w.you.recoveryToken;
+      }
       setConexao("conectado");
       setErro(null);
       setSala(s.estado());
       bump();
     });
 
-    s.ao("STATE_UPDATE", (u) => {
+    ouvir("STATE_UPDATE", (u) => {
       const eu = assento.current;
       if (eu === null) return;
       // Partida NOVA é id novo. Um reload no meio devolve a mesma partida com o mesmo id, e a
@@ -271,7 +342,7 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
       }
     });
 
-    s.ao("ACTION_REJECTED", (r) => {
+    ouvir("ACTION_REJECTED", (r) => {
       partida.current?.recusar(r.actionId);
       // A carta nunca saiu da mão (otimismo visual limitado): não há nada a desfazer, só a
       // travação a soltar e a explicação a dar.
@@ -279,20 +350,20 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
       bump();
     });
 
-    s.ao("READY_STATE", (r) => {
+    ouvir("READY_STATE", (r) => {
       setProntos(r.ready.slice());
       partida.current?.refletirProntos(r.ready);
       bump();
     });
 
-    s.ao("TURN_CLOCK", (c) => setRelogio({ ...c, recebidoEm: agoraMonotonico() }));
+    ouvir("TURN_CLOCK", (c) => setRelogio({ ...c, recebidoEm: agoraMonotonico() }));
 
-    s.ao("AUTO_ACTION", (a) => {
+    ouvir("AUTO_ACTION", (a) => {
       setAutoAcao({ ...a, nonce: Date.now() });
       bump();
     });
 
-    s.ao("SOCIAL_MESSAGE", (m) => {
+    ouvir("SOCIAL_MESSAGE", (m) => {
       const nonce = Date.now();
       setMensagens((atual) => ({ ...atual, [m.seat]: { id: m.messageId, nonce } }));
       sfxSocial();
@@ -305,16 +376,24 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
       }, m.duracaoMs);
     });
 
-    s.ao("PLAYER_CONNECTION", () => { setSala(s.estado()); bump(); });
-    s.ao("PLAYER_JOINED", () => { setSala(s.estado()); bump(); });
-    s.ao("PLAYER_LEFT", () => { setSala(s.estado()); bump(); });
-    s.ao("SERVER_ERROR", (f) => { setErro(f.message); setConexao("erro"); });
+    ouvir("PLAYER_PRESENCE", receberPresenca);
+    ouvir("PLAYER_CONNECTION", () => { setSala(s.estado()); bump(); });
+    ouvir("PLAYER_JOINED", () => { setSala(s.estado()); bump(); });
+    ouvir("PLAYER_LEFT", () => { setSala(s.estado()); bump(); });
+    ouvir("SERVER_ERROR", (f) => { setErro(f.message); setConexao("erro"); });
 
-    s.aoCair(() => { setConexao("reconectando"); analytics.track("disconnect", { modo: "online" }); });
-    s.aoVoltar(() => { setConexao("conectado"); analytics.track("reconnect", { modo: "online" }); });
-    s.aoSair(() => { setConexao("encerrada"); sessao.current = null; });
-    s.aoErro((_codigo, motivo) => { setErro(motivo ?? "Erro de conexão"); setConexao("erro"); });
-  }, [bump, cancelarDreno, limpar, saltarPara]);
+    s.aoCair(() => { if (!atual()) return; setConexao("reconectando"); analytics.track("disconnect", { modo: "online" }); });
+    s.aoVoltar(() => { if (!atual()) return; setConexao("conectado"); analytics.track("reconnect", { modo: "online" }); });
+    s.aoSair((codigo) => {
+      if (!atual()) return;
+      // O abandono que a pessoa confirmou chegou ao servidor, mesmo que a resposta tenha passado do prazo.
+      if (abandonoPedido.current === s && codigo === SAIDA_PEDIDA) { concluirAbandono(); return; }
+      setConexao("encerrada");
+      sessao.current = null;
+      soltarTrava();
+    });
+    s.aoErro((_codigo, motivo) => { if (!atual()) return; setErro(motivo ?? "Erro de conexão"); setConexao("erro"); });
+  }, [bump, cancelarDreno, limpar, saltarPara, guardaRecuperacao, soltarTrava, concluirAbandono, receberPresenca]);
 
   // ─────────────────────────── abertura e encerramento da sessão ───────────────────────────
 
@@ -326,11 +405,14 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
   const tentativa = useRef(0);
   const entrando = useRef(false);
 
+  /** Fecha a sessão (saída de vez, se ainda houver uma) e zera a tela. */
   const limparSessao = useCallback(() => {
     tentativa.current++;
     entrando.current = false;
-    sessao.current?.sair();
-    sessao.current = null;
+    const s = sessao.current;
+    sessao.current = null; // antes de fechar: o fechamento pedido não é uma queda
+    s?.sair();
+    soltarTrava();
     partida.current = null;
     assento.current = null;
     cancelarDreno();
@@ -340,8 +422,27 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
     setProntos([]);
     setRelogio(null);
     setAutoAcao(null);
+    limparAvisos();
     limpar();
-  }, [cancelarDreno, limpar]);
+  }, [cancelarDreno, limpar, soltarTrava, limparAvisos]);
+
+  /**
+   * Ausenta-se da sessão atual e a tira daqui. A trava da sala e a vez da volta ficam com ela até tudo
+   * terminar: um "Voltar" tocado logo em seguida espera a credencial final.
+   */
+  const ausentarComTravas = useCallback(() => {
+    const s = sessao.current;
+    if (!s) return;
+    const soltarSala = trava.current;
+    sessao.current = null;
+    trava.current = null;
+    if (!guardaRecuperacao) { void s.ausentar(); soltarSala?.(); return; }
+    const vez = pegarAVezDaVolta(PRAZO_DA_ENTRADA_MS); // entra na fila antes de qualquer "Voltar"
+    void ausentarGuardando(s, credencialDaSessao.current, cofreDaSessao.current).finally(() => {
+      soltarSala?.();
+      void vez.then((soltar) => soltar?.());
+    });
+  }, [guardaRecuperacao]);
 
   const conectar = useCallback(async (pedido: Parameters<AbridorDeSessao>[0]) => {
     if (!abrir) {
@@ -353,14 +454,57 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
     if (entrando.current) return;
     entrando.current = true;
     const minha = ++tentativa.current;
+    abandonoPedido.current = null; // um abandono antigo não fala por esta sessão
+    setSaiuDeVez(false);
     audio.unlock(); // gesto real do usuário: é aqui que o iOS libera o áudio
     setErro(null);
+    setCodigoDaVolta(null);
     setConexao("conectando");
     setScreen("sala");
+    // AS TRAVAS são desta entrada e só são soltas quando ela termina DE VERDADE: o prazo da tela pode esgotar, ou
+    // a pessoa desistir, com o pedido ainda no ar.
+    const soltarSala = guardaRecuperacao ? await ocuparSala() : () => {};
+    const soltarVez = pedido.tipo === "voltar" ? await pegarAVezDaVolta(PRAZO_DA_ENTRADA_MS) : () => {};
+    let teto: ReturnType<typeof setTimeout> | undefined;
+    const soltarTudo = () => { clearTimeout(teto); soltarVez?.(); soltarSala(); };
+    if (minha !== tentativa.current) { soltarTudo(); return; }
+    let p = pedido;
+    const cofre = cofreDaVolta(); // a volta é a desta conta, do começo ao fim
+    if (pedido.tipo === "voltar") {
+      // Lida AGORA: quem estava com a vez antes pode ter trocado a credencial.
+      const atual = lerRecuperacao(cofre);
+      if (!soltarVez || !atual) {
+        soltarTudo();
+        entrando.current = false;
+        setErro(atual ? mensagemDeFalha(new PrazoDaEntradaEsgotado()) : AVISO_DE_SALA_ENCERRADA);
+        setConexao("erro");
+        setScreen("home");
+        return;
+      }
+      p = { tipo: "voltar", recoveryToken: atual };
+    }
+    const daVolta = p.tipo === "voltar" ? p.recoveryToken : null;
+    // A SESSÃO QUE CHEGA TARDE (prazo esgotado, ou a pessoa desistiu): numa entrada nova, libera o lugar. Na
+    // VOLTA, o lugar já era dela: só se ausenta e guarda a credencial, que acabou de trocar.
+    const largar = (s: SessaoKing) => {
+      if (daVolta === null) { s.sair(); soltarTudo(); return; }
+      void ausentarGuardando(s, daVolta, cofre).finally(soltarTudo);
+    };
+    const abrirESoltar: AbridorDeSessao = (q) => { const r = abrir(q); r.catch(soltarTudo); return r; };
+    teto = setTimeout(soltarTudo, TETO_DAS_TRAVAS_MS);
     try {
       // COM PRAZO: sem ele, uma etapa muda deixava "Conectando…" para sempre (AAB vc1, Android).
-      const s = await abrirComPrazo(abrir, pedido);
-      if (minha !== tentativa.current) { s.sair(); return; }
+      const s = await abrirComPrazo(abrirESoltar, p, undefined, largar);
+      if (minha !== tentativa.current) { largar(s); return; }
+      clearTimeout(teto);
+      // A VOLTA JÁ TROCOU A CREDENCIAL: guarda a nova ANTES de passar a vez. Esperar o SERVER_WELCOME deixaria
+      // outra aba usar a velha, receber a recusa e apagá-la.
+      const nova = daVolta !== null ? s.credencial() : null;
+      cofreDaSessao.current = cofre; // numa entrada nova, as boas-vindas dizem de que conta é
+      credencialDaSessao.current = nova !== null && trocarRecuperacao(daVolta, nova, cofre) ? nova : daVolta;
+      soltarVez?.();
+      soltarTrava();
+      trava.current = soltarSala; // agora é desta sessão
       entrando.current = false;
       sessao.current = s;
       assinar(s);
@@ -374,20 +518,27 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
     } catch (e) {
       if (minha !== tentativa.current) return; // a pessoa já saiu: a falha não é mais dela
       entrando.current = false;
-      // Um retorno RECUSADO quase sempre significa sala encerrada: a credencial já não vale. Prazo
-      // esgotado não é recusa — a sala pode estar viva, e o "Voltar" tem de continuar possível.
-      if (pedido.tipo === "voltar" && !(e instanceof PrazoDaEntradaEsgotado)) esquecerRecuperacao();
-      setErro(mensagemDeFalha(e));
+      // (as travas: quem falhou já soltou em `abrirESoltar`; quem só passou do prazo ainda está no ar)
+      // SÓ A RECUSA DO JOGO apaga a credencial: a sala acabou, ou ela não vale mais. Prazo esgotado, internet
+      // fora ou servidor reiniciando não são recusa: a partida pode estar viva (30/11/2026; antes, qualquer
+      // falha que não fosse o prazo custava a volta).
+      const acabou = daVolta !== null && voltaRecusadaDeVez(e);
+      if (acabou) esquecerSeFor(daVolta, cofre);
+      // Credencial vencida com a sala viva: o lugar pode estar guardado para a conta, e a porta é o código.
+      const pelo = acabou && credencialVencida(e) ? codigoDaRecuperacao(daVolta) : null;
+      setCodigoDaVolta(pelo);
+      setErro(pelo ? avisoDeVoltaPeloCodigo(pelo) : acabou ? AVISO_DE_SALA_ENCERRADA : mensagemDeFalha(e));
       setConexao("erro");
       setScreen("home");
     }
-  }, [abrir, assinar, bump, servidor]);
+  }, [abrir, assinar, bump, servidor, guardaRecuperacao, soltarTrava]);
 
-  const criarSala = useCallback((nick: string, avatar: string) => {
+  const criarSala = useCallback((nick: string, avatar: string, solo?: true) => {
     // Nem o apelido nem o avatar viajam para a medição: um identifica pessoa, o outro é escolha
     // estética que não muda o funil. O que se quer saber é quantas salas nascem — e isso é
     // medido em `conectar`, quando a sala de fato abriu.
-    void conectar({ tipo: "criar", nick, avatar });
+    // `solo`: a partida individual valendo XP na conta (privada, 1 conta + 3 bots, começa na hora).
+    void conectar(solo === true ? { tipo: "criar", nick, avatar, solo } : { tipo: "criar", nick, avatar });
   }, [conectar]);
   const entrarNaSala = useCallback((codigo: string, nick: string, avatar: string) => {
     // O CÓDIGO NÃO É EVENTO: quatro dígitos são a chave de entrar na partida privada de outras
@@ -396,7 +547,10 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
   }, [conectar]);
   const voltarParaSala = useCallback(() => {
     const token = lerRecuperacao();
-    if (token) void conectar({ tipo: "voltar", recoveryToken: token });
+    if (token) { void conectar({ tipo: "voltar", recoveryToken: token }); return; }
+    // Sumiu entre a Home e o toque (saída em outra aba, conta trocada): diz, em vez de um lobby vazio.
+    setErro(AVISO_DE_SALA_ENCERRADA);
+    setConexao("erro");
   }, [conectar]);
 
   /**
@@ -435,14 +589,49 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
   const sairDaSala = useCallback(() => {
     sfxTap();
     limparSessao();
-    esquecerRecuperacao();
+    // Só a credencial desta sessão: desistir de criar ou de entrar não apaga a volta de outra sala.
+    if (guardaRecuperacao) esquecerSeFor(credencialDaSessao.current, cofreDaSessao.current);
     setConexao("ocioso");
     setScreen("home");
-  }, [limparSessao]);
+  }, [limparSessao, guardaRecuperacao]);
+
+  /**
+   * AUSENTAR-SE: fecha a conexão e GUARDA a credencial. O servidor joga pela pessoa, e o lugar continua dela
+   * pelas regras dele. Serve também para desistir de uma volta que ainda está conectando.
+   */
+  const ausentarDaSala = useCallback(() => {
+    abandonoPedido.current = null;
+    ausentarComTravas();
+    limparSessao();
+    setConexao("ocioso");
+    setScreen("home");
+  }, [ausentarComTravas, limparSessao]);
+
+  /**
+   * ABANDONAR DE VEZ: só termina quando o SERVIDOR confirma. Sem a confirmação, nada muda aqui: a
+   * credencial fica e a pessoa pode tentar de novo ou se ausentar. Devolve se saiu mesmo.
+   */
+  const abandonarSala = useCallback(async (): Promise<boolean> => {
+    const s = sessao.current;
+    if (!s) return false;
+    abandonoPedido.current = s;
+    const saiu = await s.abandonar();
+    // Normalmente o fechamento (`aoSair`) já concluiu. Se outra sessão tomou o lugar, esta resposta não vale.
+    if (saiu && abandonoPedido.current === s) concluirAbandono();
+    return saiu;
+  }, [concluirAbandono]);
 
   // A sala morre com o componente: sem isto, sair da aba deixaria o assento preso até o TTL. A
   // tentativa sobe junto, para que uma entrada ainda em curso feche a sessão quando chegar.
-  useEffect(() => () => { tentativa.current++; sessao.current?.sair(); }, []);
+  // COM A PARTIDA EM CURSO, é ausência e não abandono (30/11/2026): quem desmonta é o app, não a pessoa.
+  useEffect(() => () => {
+    tentativa.current++;
+    abandonoPedido.current = null;
+    if (guardaRecuperacao && sessao.current?.estado()?.status === "playing") ausentarComTravas();
+    sessao.current?.sair();
+    sessao.current = null;
+    soltarTrava();
+  }, [guardaRecuperacao, soltarTrava, ausentarComTravas]);
 
   // ─────────────────────────── ações da Mesa ───────────────────────────
 
@@ -507,22 +696,33 @@ export function useKingOnline(abridor?: AbridorDeSessao) {
     sala,
     conexao,
     erro,
+    codigoDaVolta,
     relogio,
     prontos,
     autoAcao,
     recusa,
     mensagens,
+    avisoDaMesa,
     enviarMensagem,
+    saiuDeVez,
     humanSeat: assento.current,
     servidor,
     podeVoltar: lerRecuperacao() !== null,
     /** Sou o anfitrião desta sala? Vem do estado sincronizado, não de suposição do cliente. */
     souAnfitriao: assento.current !== null && !!sala?.seats[assento.current]?.host,
-    criarSala, entrarNaSala, voltarParaSala, sairDaSala, definirPronto, adicionarBot, removerBot,
+    criarSala, entrarNaSala, voltarParaSala, sairDaSala, ausentarDaSala, abandonarSala,
+    definirPronto, adicionarBot, removerBot,
     definirTemaDaMesa,
     definirAvatar,
   };
 }
+
+/** A volta que não existe mais: a credencial já saiu, e o botão não aparece de novo. */
+export const AVISO_DE_SALA_ENCERRADA = "Essa partida já terminou ou a sala foi encerrada. Crie outra sala ou entre com um código.";
+
+/** Não promete que o lugar existe: só diz como tentar. */
+export const avisoDeVoltaPeloCodigo = (codigo: string): string =>
+  `Não deu para voltar automaticamente. Se a partida ainda continua, entre com o código ${codigo}.`;
 
 /**
  * A frase que o jogador lê quando a entrada falha. Exportada para poder ser testada: é a única
@@ -543,6 +743,11 @@ export function mensagemDeFalha(e: unknown): string {
   const codigo = (e as { code?: unknown } | null)?.code;
   const texto = (e instanceof Error ? e.message : String(e)).replace(/"[^"]*"/g, '""');
   const m = `${texto}${typeof codigo === "number" ? ` ${codigo}` : ""}`;
+  if (/4015/.test(m)) return "Você abandonou esta partida e não pode voltar a ela.";
+  // A PARTIDA INDIVIDUAL NA CONTA (08/12/2026). Frases curtas: a tela volta para o jogo neste aparelho.
+  if (/4017/.test(m)) return AVISO_SOLO_INDISPONIVEL;
+  if (/4018/.test(m)) return "Você já tem uma partida individual aberta na conta. Termine aquela ou jogue neste aparelho.";
+  if (/4019/.test(m)) return "Essa partida é individual: só quem a criou joga nela.";
   if (/not found|does not exist|disposed|404/i.test(m)) return "Sala não encontrada. Confira o código.";
   // `is locked`: o Colyseus trava a sala quando os QUATRO assentos são de gente (`maxClients`) —
   // a recusa chega sem o 4002, e caía no genérico (achado do red team da Fase 7).
@@ -565,7 +770,7 @@ export function mensagemDeFalha(e: unknown): string {
   // jogador tem um gesto claro a fazer, então a frase diz qual é — cair no genérico aqui
   // deixaria alguém tentando de novo o que nunca vai dar certo.
   if (/4004/.test(m)) {
-    return "Você já está nesta mesa em outro aparelho. Feche o jogo lá ou use Voltar para a partida.";
+    return "Você já está nesta mesa em outro aparelho. Feche o jogo lá. Se acabou de perder a conexão, espere alguns segundos e tente de novo.";
   }
   // Credencial recusada. NÃO se diz o motivo técnico: o jogador não pode fazer nada com
   // "assinatura inválida", e o detalhe só ajudaria quem estivesse testando forjar token.
