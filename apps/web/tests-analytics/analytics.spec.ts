@@ -305,8 +305,9 @@ test("online, 2 humanos + 2 bots: sala, convite, partida — e o reload NÃO con
   // RELOAD NO MEIO DA PARTIDA: a Home oferece voltar, a Mesa remonta, o servidor manda o estado
   // de novo — e a partida continua sendo UMA.
   await b.reload();
-  await b.getByRole("button", { name: "Jogar com amigos" }).click();
-  await b.getByRole("button", { name: /voltar para a minha sala/i }).click();
+  // Desde 01/12/2026 (5903fcb) a volta fica direto na Home, embaixo de "Jogar com amigos" — sem abrir
+  // o painel — e se chama "↩ Voltar à sala" (o "Voltar para a minha sala" do painel deixou de existir).
+  await b.getByRole("button", { name: "Voltar à sala" }).click({ timeout: 15_000 });
   await expect(b.locator(".mesa")).toBeVisible({ timeout: 30_000 });
   await b.waitForTimeout(2500);
   expect(contar(redeB, "match_started"), "a mesma partida não conta duas vezes").toBe(1);
@@ -576,7 +577,9 @@ test("convite por link: link malformado, sala que enche no caminho e sala encerr
   await expect(a.getByRole("button", { name: "Jogar com amigos" })).toBeVisible({ timeout: 15_000 });
   await a.waitForTimeout(1000);
   await b.getByRole("button", { name: "Entrar na sala" }).click();
-  await b.locator('.hm-avdialogo .sa-av[aria-label="Panda"]').click();
+  // O Panda escolhido na tentativa da sala cheia continua valendo (Home.tsx, comAvatarDosAmigos): o
+  // seletor NÃO reabre — a nova tentativa sai direto com ele.
+  await expect(b.locator(".hm-avdialogo"), "o avatar já escolhido não é pedido de novo").toHaveCount(0);
   await expect(b.locator(".hm-aviso-convite")).toHaveText("Sala não encontrada. Confira o código.", { timeout: 20_000 });
   await expect(b.locator(".hm-online input").first()).toHaveValue("Raiza");
   await ctxA.close();
