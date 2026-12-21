@@ -14,6 +14,7 @@ import { PROTOCOL_VERSION, type AtualizacaoDeEstado, type BoasVindas } from "../
 import type { KingRoom } from "./KingRoom.js";
 import { configurarProgresso, restaurarProgresso } from "../progresso/servico.js";
 import { participou, type PartidaEncerrada } from "../progresso/resultado.js";
+import { comRitmo } from "../testes/ritmoDoCliente.js";
 
 const SEATS: Seat[] = [0, 1, 2, 3];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -75,7 +76,7 @@ async function salaCom4(): Promise<{ room: KingRoom; clientes: Cliente[] }> {
   for (const seat of SEATS) {
     const opcoes = { protocolVersion: PROTOCOL_VERSION, nick: `P${seat}`, avatar: AVATARES[seat] };
     const sdk = seat === 0 ? await colyseus.sdk.create(SALA_KING, opcoes) : await colyseus.sdk.joinById(codigo, opcoes);
-    const c: Cliente = { seat, sdk: sdk as never, view: null, versao: 0, matchId: "", credencial: "", recusas: [], atualizadoEm: 0 };
+    const c: Cliente = { seat, sdk: comRitmo(sdk as unknown as { send: (t: string, m?: unknown) => void }) as never, view: null, versao: 0, matchId: "", credencial: "", recusas: [], atualizadoEm: 0 };
     escutar(sdk as never, c);
     await ate(() => c.credencial !== "", 8_000, `welcome P${seat}`);
     if (seat === 0) codigo = c.credencial.split(":")[0];

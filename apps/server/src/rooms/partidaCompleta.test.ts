@@ -28,6 +28,7 @@ import {
   type AcaoRecusada, type AtualizacaoDeEstado, type EstadoDeConsenso,
 } from "../protocol/index.js";
 import { ASSENTOS, type KingRoom } from "./KingRoom.js";
+import { comRitmo } from "../testes/ritmoDoCliente.js";
 
 const SEATS: Seat[] = [0, 1, 2, 3];
 const soma = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
@@ -92,7 +93,7 @@ async function salaCom4(): Promise<{ room: KingRoom; clientes: Sintetico[] }> {
   const clientes: Sintetico[] = [];
   for (const seat of SEATS) {
     const sdk = await colyseus.connectTo(room, { protocolVersion: PROTOCOL_VERSION, nick: `P${seat}`, avatar: avatarDoAssento(seat) });
-    const c: Sintetico = { seat, sdk: sdk as never, view: null, versao: 0, rejeicoes: [], consensos: [], versoesVistas: [] };
+    const c: Sintetico = { seat, sdk: comRitmo(sdk as unknown as { send: (t: string, m?: unknown) => void }) as never, view: null, versao: 0, rejeicoes: [], consensos: [], versoesVistas: [] };
     sdk.onMessage("STATE_UPDATE", (m: AtualizacaoDeEstado) => {
       c.view = m.view; c.versao = m.stateVersion; c.versoesVistas.push(m.stateVersion);
     });

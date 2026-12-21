@@ -22,6 +22,7 @@ import {
 } from "../protocol/index.js";
 import { ASSENTOS, type KingRoom } from "./KingRoom.js";
 import { normalizarCodigo } from "./codigos.js";
+import { comRitmo } from "../testes/ritmoDoCliente.js";
 
 const SEATS: Seat[] = [0, 1, 2, 3];
 const soma = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
@@ -124,12 +125,12 @@ function espiarDesconhecidas(room: KingRoom): void {
 }
 
 async function salaCheia(): Promise<{ room: KingRoom; todos: Cliente[] }> {
-  const dono = escutar((await colyseus.sdk.create(SALA_KING, opcoes("P0"))) as unknown as SdkRoom);
+  const dono = escutar(comRitmo((await colyseus.sdk.create(SALA_KING, opcoes("P0"))) as unknown as SdkRoom));
   await ate(() => dono.boasVindas !== null, 10_000, "welcome P0");
   const codigo = dono.boasVindas!.roomCode;
   const todos = [dono];
   for (let i = 1; i < ASSENTOS; i++) {
-    const c = escutar((await colyseus.sdk.joinById(normalizarCodigo(codigo), opcoes(`P${i}`))) as unknown as SdkRoom);
+    const c = escutar(comRitmo((await colyseus.sdk.joinById(normalizarCodigo(codigo), opcoes(`P${i}`))) as unknown as SdkRoom));
     await ate(() => c.boasVindas !== null, 10_000, `welcome P${i}`);
     todos.push(c);
   }
