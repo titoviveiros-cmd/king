@@ -131,9 +131,17 @@ describe("um participante sai, o outro fica", () => {
 
     // sai de novo e passa do prazo
     await b2.sala!.leave(true);
-    const desde = Date.now();
+    // O prazo de ausência é CUMULATIVO (02/12/2026): a queda curta de cima já gastou um pedaço, e esta
+    // segunda ausência continua de onde aquela parou. Por isso a conta é feita com os instantes do
+    // PRÓPRIO servidor — o início desta ausência e o que já tinha sido consumido —, e não com o relógio
+    // do teste depois do `leave`: aquele pressupunha uma primeira queda de menos de 50 ms, o que uma
+    // máquina mais lenta não garante (CI local em Node 22: 475 < 550).
+    await ate(() => torneio(codigo).ausencias?.[b.sub] !== undefined, 2_000, "segunda ausência registrada");
+    const inicioDaAusencia = torneio(codigo).ausencias![b.sub];
+    const jaConsumido = torneio(codigo).ausenciaConsumida?.[b.sub] ?? 0;
     await ate(() => torneio(codigo).abandonos?.[b.sub] !== undefined, 5_000, "abandono declarado");
-    expect(Date.now() - desde).toBeGreaterThanOrEqual(PRAZO - 50);
+    // o abandono só sai depois de o prazo INTEIRO ser gasto, somando as duas ausências
+    expect(torneio(codigo).abandonos![b.sub] - inicioDaAusencia + jaConsumido).toBeGreaterThanOrEqual(PRAZO);
     const faseDoAbandono = torneio(codigo).mesas.reduce((f, m) => Math.max(f, m.fase), 0);
 
     // a porta está fechada: pelo código + conta, com recarga (cliente novo)
@@ -392,7 +400,18 @@ describe("INATIVIDADE: conectado, mas deixando o servidor jogar por ele", () => 
     await ate(() => torneio(codigo).inativos?.[b.sub] !== undefined, 10_000, "inatividade do B começou");
     b.entraNaMesa = true; // e, daqui em diante, joga as mesas seguintes também
     j.ativo = true; // voltou a olhar a tela e jogou
-    await ate(() => torneio(codigo).inativos?.[b.sub] === undefined, 5_000, "o gesto zerou");
+    const reativadoEm = Date.now();
+    await ate(() => torneio(codigo).inativos?.[b.sub] === undefined, 5_000, "o gesto zerou").catch((e: Error) => {
+      // mesma espera; a mensagem diz se o B já tinha sido RETIRADO (a contagem passou do prazo antes da
+      // vez dele) ou se a mesa dele ficou sem decisão para ele (Placar, mesa encerrada)
+      const t = torneio(codigo);
+      const v = j.view;
+      throw new Error(`${e.message} · diagnóstico: inativo há ${Date.now() - (t.inativos?.[b.sub] ?? Date.now())} ms`
+        + ` · abandono ${t.abandonos?.[b.sub] !== undefined ? `declarado ${t.abandonos[b.sub] - reativadoEm} ms depois de reativado` : "não"}`
+        + ` · mesa do B: assento ${j.seat} mão ${v?.hand?.handNumber} vez ${v?.hand?.turn} trunfo-de ${v?.hand?.awaitingTrumpFrom}`
+        + ` fim-da-mão ${v?.hand?.handScores != null} acabou ${!!v?.finished} saiu ${j.saiu}`
+        + ` · mesas ${t.mesas.map((m) => `${m.fase}:${m.estado}`).join(" ")} · ${Date.now() - reativadoEm} ms`);
+    });
     await esperar(PRAZO * 2);
     expect(torneio(codigo).abandonos?.[b.sub]).toBeUndefined();
     expect(b.saiu).toBeNull();

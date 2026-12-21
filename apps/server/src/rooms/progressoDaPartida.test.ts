@@ -60,6 +60,9 @@ interface Cliente {
   versao: number;
   matchId: string;
   credencial: string;
+  /** Só para o diagnóstico de uma espera vencida: recusas, erros, quedas e notícias da mesa (com a hora), e a hora da última visão. */
+  recusas: string[];
+  atualizadoEm: number;
 }
 
 async function salaCom4(): Promise<{ room: KingRoom; clientes: Cliente[] }> {
@@ -70,7 +73,7 @@ async function salaCom4(): Promise<{ room: KingRoom; clientes: Cliente[] }> {
   for (const seat of SEATS) {
     const opcoes = { protocolVersion: PROTOCOL_VERSION, nick: `P${seat}`, avatar: AVATARES[seat] };
     const sdk = seat === 0 ? await colyseus.sdk.create(SALA_KING, opcoes) : await colyseus.sdk.joinById(codigo, opcoes);
-    const c: Cliente = { seat, sdk: sdk as never, view: null, versao: 0, matchId: "", credencial: "" };
+    const c: Cliente = { seat, sdk: sdk as never, view: null, versao: 0, matchId: "", credencial: "", recusas: [], atualizadoEm: 0 };
     escutar(sdk as never, c);
     await ate(() => c.credencial !== "", 8_000, `welcome P${seat}`);
     if (seat === 0) codigo = c.credencial.split(":")[0];
@@ -82,13 +85,51 @@ async function salaCom4(): Promise<{ room: KingRoom; clientes: Cliente[] }> {
   return { room, clientes };
 }
 
-type SdkRoom = { onMessage: (t: string, cb: (m: never) => void) => void };
+type SdkRoom = {
+  onMessage: (t: string, cb: (m: never) => void) => void;
+  onLeave?: (cb: (code: number, motivo?: string) => void) => void;
+  onDrop?: (cb: (code: number, motivo?: string) => void) => void;
+  onError?: (cb: (code: number, motivo?: string) => void) => void;
+};
 function escutar(sdk: SdkRoom, c: Cliente): void {
+  // Queda, saída e erro da PRÓPRIA conexão, e a notícia da mesa sobre os outros: na CI (Linux) a mesa
+  // já parou com um assento caído sem nenhum teste ter tirado ninguém — isto diz qual, quando e com que código.
+  const marcar = (t: string) => (code: number, motivo?: string) => { c.recusas.push(`${t}:${code}:${motivo ?? ""}@${Date.now() % 1e6}`); };
+  sdk.onLeave?.(marcar("LEAVE"));
+  sdk.onDrop?.(marcar("DROP"));
+  sdk.onError?.(marcar("ERROR"));
+  sdk.onMessage("PLAYER_PRESENCE", ((m: { tipo?: string; seat?: number }) => {
+    c.recusas.push(`PLAYER_PRESENCE:${m?.tipo}:assento ${m?.seat}@${Date.now() % 1e6}`);
+  }) as never);
   sdk.onMessage("SERVER_WELCOME", (m: BoasVindas) => { c.credencial = m.you.recoveryToken; });
-  sdk.onMessage("STATE_UPDATE", (m: AtualizacaoDeEstado) => { c.view = m.view; c.versao = m.stateVersion; c.matchId = m.matchId; });
-  for (const t of ["PLAYER_JOINED", "PLAYER_LEFT", "PLAYER_CONNECTION", "READY_STATE", "TURN_CLOCK", "AUTO_ACTION", "ACTION_REJECTED", "SERVER_ERROR"]) {
+  sdk.onMessage("STATE_UPDATE", (m: AtualizacaoDeEstado) => {
+    c.view = m.view; c.versao = m.stateVersion; c.matchId = m.matchId; c.atualizadoEm = Date.now();
+  });
+  // Recusa e erro do servidor são GUARDADOS (só código, motivo e actionId — nada de credencial): uma
+  // espera vencida em `jogarAteOFim` mostra se a ação foi recusada, e não só que o tempo acabou.
+  const guardar = (t: string) => (m: { code?: unknown; message?: unknown; actionId?: unknown }) => {
+    c.recusas.push(`${t}:${String(m?.code ?? "?")}:${String(m?.actionId ?? "")}:${String(m?.message ?? "")}@${Date.now() % 1e6}`);
+  };
+  sdk.onMessage("ACTION_REJECTED", guardar("ACTION_REJECTED") as never);
+  sdk.onMessage("SERVER_ERROR", guardar("SERVER_ERROR") as never);
+  for (const t of ["PLAYER_JOINED", "PLAYER_LEFT", "PLAYER_CONNECTION", "READY_STATE", "TURN_CLOCK", "AUTO_ACTION"]) {
     sdk.onMessage(t, () => {});
   }
+}
+
+/** O retrato da mesa quando uma espera de `jogarAteOFim` vence: onde parou e o que cada lado via. */
+function retratoDaMesa(room: KingRoom, clientes: Cliente[], ultima: string, desde: number): string {
+  const a = room.autoridadeDaPartida();
+  const m = a.estadoAutoritativo();
+  const h = m?.hand;
+  const agora = Date.now();
+  return [
+    `mão ${h?.handNumber} vaza ${(h?.completedTricks.length ?? 0) + 1} vez ${h?.turn} trunfo-de ${h?.awaitingTrumpFrom} fim-da-mão ${h?.handScores != null}`,
+    `versão ${a.stateVersion} prontos [${a.prontos.join(",")}] status ${room.state.status}`,
+    `clientes ${clientes.map((c) => `P${c.seat}:v${c.versao}:${room.state.seats[c.seat]?.connected ? "on" : "off"}:há${c.atualizadoEm ? agora - c.atualizadoEm : "-"}ms`).join(" ")}`,
+    `última ação ${ultima} há ${agora - desde}ms`,
+    `agora@${agora % 1e6} eventos ${JSON.stringify(clientes.flatMap((c) => c.recusas.slice(-4).map((r) => `P${c.seat}>${r}`)))}`,
+  ].join(" · ");
 }
 
 let seq = 0;
@@ -108,13 +149,23 @@ async function jogarAteOFim(
   ausentes: Set<Seat> = new Set(),
 ): Promise<void> {
   const vistos = new Set<string>();
+  // Mesma espera de sempre (20 s); só a MENSAGEM muda quando ela vence: leva o retrato da mesa.
+  let ultima = "nenhuma";
+  let enviadaEm = Date.now();
+  const enviar = (c: Cliente, tipo: string, msg: { actionId: string } & Record<string, unknown>) => {
+    ultima = `${tipo}:P${c.seat}:${msg.actionId}:v${c.versao}`;
+    enviadaEm = Date.now();
+    c.sdk.send(tipo, msg);
+  };
+  const esperar = (cond: () => boolean, rotulo: string) => ate(cond, 20_000, rotulo)
+    .catch((e: Error) => { throw new Error(`${e.message} · ${retratoDaMesa(room, clientes, ultima, enviadaEm)}`); });
   for (let guarda = 0; guarda < 6000; guarda++) {
     const m = room.autoridadeDaPartida().estadoAutoritativo()!;
     if (m.finished) return;
     // Toda ação parte da versão CORRENTE: espera as visões dos PRESENTES alcançarem o servidor, senão
     // a ação sai com versão velha e é recusada como STALE_ACTION.
     const corrente = room.autoridadeDaPartida().stateVersion;
-    await ate(() => clientes.every((x) => ausentes.has(x.seat) || x.versao >= corrente), 20_000, "visões alcançarem o servidor");
+    await esperar(() => clientes.every((x) => ausentes.has(x.seat) || x.versao >= corrente), "visões alcançarem o servidor");
     const h = m.hand!;
     const momento = h.handScores !== null ? "fim" : "inicio";
     if (aoVer && !vistos.has(`${momento}${h.handNumber}`)) {
@@ -126,9 +177,9 @@ async function jogarAteOFim(
       const quem = clientes[h.awaitingTrumpFrom];
       const antes = room.autoridadeDaPartida().stateVersion;
       if (quem.seat !== calado && !ausentes.has(quem.seat)) {
-        quem.sdk.send("CLIENT_SELECT_TRUMP", { actionId: acao("t"), trump: TRUNFO[h.handNumber], expectedStateVersion: quem.versao });
+        enviar(quem, "CLIENT_SELECT_TRUMP", { actionId: acao("t"), trump: TRUNFO[h.handNumber], expectedStateVersion: quem.versao });
       }
-      await ate(() => room.autoridadeDaPartida().stateVersion > antes, 20_000, "trunfo");
+      await esperar(() => room.autoridadeDaPartida().stateVersion > antes, "trunfo");
       continue;
     }
     if (h.handScores !== null) {
@@ -138,8 +189,8 @@ async function jogarAteOFim(
           if (t.cards.some((p) => isKingOfHearts(p.card))) reiVisto = { winner: t.winner, vaza: t.number };
         }
       }
-      for (const c of clientes) if (!ausentes.has(c.seat)) c.sdk.send("CLIENT_READY_NEXT_HAND", { actionId: acao(`r${c.seat}`) });
-      await ate(() => room.autoridadeDaPartida().estadoAutoritativo()!.handNumber > antes, 20_000, "avanço de mão");
+      for (const c of clientes) if (!ausentes.has(c.seat)) enviar(c, "CLIENT_READY_NEXT_HAND", { actionId: acao(`r${c.seat}`) });
+      await esperar(() => room.autoridadeDaPartida().estadoAutoritativo()!.handNumber > antes, "avanço de mão");
       continue;
     }
     const vez = h.turn as Seat;
@@ -147,9 +198,9 @@ async function jogarAteOFim(
     const c = clientes[vez];
     if (vez !== calado && !ausentes.has(vez)) {
       const legais = legalCardsFor(c.view!, vez);
-      c.sdk.send("CLIENT_PLAY_CARD", { actionId: acao(`p${vez}`), cardId: cardId(legais[0]), expectedStateVersion: c.versao });
+      enviar(c, "CLIENT_PLAY_CARD", { actionId: acao(`p${vez}`), cardId: cardId(legais[0]), expectedStateVersion: c.versao });
     }
-    await ate(() => room.autoridadeDaPartida().stateVersion > antes, 20_000, "jogada");
+    await esperar(() => room.autoridadeDaPartida().stateVersion > antes, "jogada");
   }
   throw new Error("loop de segurança da partida");
 }

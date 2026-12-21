@@ -582,8 +582,16 @@ describe("31/32/33/34 · timers inertes e GAME OVER", () => {
       await terminarMao(room, todos);
       if (real(room).finished) break;
       const antes = real(room).handNumber;
+      const recusasAntes = todos.map((c) => c.rejeicoes.length);
+      const pedidosEm = Date.now();
       for (const c of todos) c.sdk.send("CLIENT_READY_NEXT_HAND", { actionId: `w${++seq}` });
-      await ate(() => real(room).handNumber > antes, 10_000, "avanço " + antes);
+      await ate(() => real(room).handNumber > antes, 10_000, "avanço " + antes).catch((e: Error) => {
+        // mesma espera; a mensagem diz quem o servidor tem como pronto e o que ele recusou
+        const a = room.autoridadeDaPartida();
+        throw new Error(`${e.message} · diagnóstico: prontos [${a.prontos.join(",")}] versão ${a.stateVersion} status ${room.state.status}`
+          + ` · clientes ${todos.map((c) => `P${c.seat}:v${c.versao}:${room.state.seats[c.seat]?.connected ? "on" : "off"}`).join(" ")}`
+          + ` · ${Date.now() - pedidosEm} ms · recusas ${JSON.stringify(todos.flatMap((c, i) => c.rejeicoes.slice(recusasAntes[i])))}`);
+      });
       await ate(() => todos.every((c) => c.view!.handNumber > antes), 10_000, "clientes na mão nova");
     }
 
