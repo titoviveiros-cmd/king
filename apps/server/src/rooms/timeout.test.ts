@@ -110,6 +110,19 @@ const avatarDeTeste = () => AVATARES[proximoAvatar++ % AVATARES.length];
 const opcoes = (nick: string) =>
   ({ protocolVersion: PROTOCOL_VERSION, nick, avatar: avatarDeTeste() });
 
+/**
+ * Diagnóstico (CI Linux, 21/12/2026): a sala fecha com 4002 e SEM motivo a conexão que manda um tipo de
+ * mensagem que ela não conhece (o "*" da KingRoom). Na CI, a conexão de quem jogava caiu assim no meio da
+ * partida. Este ouvinte a mais só ANOTA o tipo e o conteúdo que a sala recusou; o fechamento continua
+ * sendo o da própria sala.
+ */
+const desconhecidas: string[] = [];
+function espiarDesconhecidas(room: KingRoom): void {
+  room.onMessage("*", (client: { userData?: { seat?: number } }, tipo: unknown, msg: unknown) => {
+    desconhecidas.push(`assento ${client.userData?.seat}:${typeof tipo}:${String(tipo).slice(0, 40)}:${(JSON.stringify(msg) ?? "").slice(0, 80)}@${Date.now() % 1e6}`);
+  });
+}
+
 async function salaCheia(): Promise<{ room: KingRoom; todos: Cliente[] }> {
   const dono = escutar((await colyseus.sdk.create(SALA_KING, opcoes("P0"))) as unknown as SdkRoom);
   await ate(() => dono.boasVindas !== null, 10_000, "welcome P0");
@@ -120,7 +133,9 @@ async function salaCheia(): Promise<{ room: KingRoom; todos: Cliente[] }> {
     await ate(() => c.boasVindas !== null, 10_000, `welcome P${i}`);
     todos.push(c);
   }
-  return { room: colyseus.getRoomById<KingRoom>(codigo), todos };
+  const room = colyseus.getRoomById<KingRoom>(codigo);
+  espiarDesconhecidas(room);
+  return { room, todos };
 }
 
 const versao = (room: KingRoom) => room.autoridadeDaPartida().stateVersion;
@@ -152,7 +167,7 @@ async function jogarUma(room: KingRoom, todos: Cliente[]): Promise<void> {
     await ate(() => versao(room) > v, 10_000, "jogada humana");
   } catch (e) {
     const r = real(room);
-    throw new Error(`${(e as Error).message} · diagnóstico: assento ${c.seat} carta ${carta} · versão ${v}→${versao(room)} (cliente ${c.versao}) · vez ${r.hand?.turn} · mão ${r.handNumber} · status ${room.state.status} · ${Date.now() - enviadaEm} ms · recusas ${JSON.stringify(c.rejeicoes.slice(recusasAntes))}`);
+    throw new Error(`${(e as Error).message} · diagnóstico: assento ${c.seat} carta ${carta} · versão ${v}→${versao(room)} (cliente ${c.versao}) · vez ${r.hand?.turn} · mão ${r.handNumber} · status ${room.state.status} · ${Date.now() - enviadaEm} ms · recusas ${JSON.stringify(c.rejeicoes.slice(recusasAntes))} · conexão ${room.state.seats[c.seat]?.connected ? "on" : "off"} · desconhecidas ${JSON.stringify(desconhecidas.slice(-5))}`);
   }
 }
 
@@ -590,7 +605,8 @@ describe("31/32/33/34 · timers inertes e GAME OVER", () => {
         const a = room.autoridadeDaPartida();
         throw new Error(`${e.message} · diagnóstico: prontos [${a.prontos.join(",")}] versão ${a.stateVersion} status ${room.state.status}`
           + ` · clientes ${todos.map((c) => `P${c.seat}:v${c.versao}:${room.state.seats[c.seat]?.connected ? "on" : "off"}`).join(" ")}`
-          + ` · ${Date.now() - pedidosEm} ms · recusas ${JSON.stringify(todos.flatMap((c, i) => c.rejeicoes.slice(recusasAntes[i])))}`);
+          + ` · ${Date.now() - pedidosEm} ms · recusas ${JSON.stringify(todos.flatMap((c, i) => c.rejeicoes.slice(recusasAntes[i])))}`
+          + ` · desconhecidas ${JSON.stringify(desconhecidas.slice(-5))}`);
       });
       await ate(() => todos.every((c) => c.view!.handNumber > antes), 10_000, "clientes na mão nova");
     }

@@ -65,6 +65,8 @@ interface Cliente {
   atualizadoEm: number;
 }
 
+const desconhecidas: string[] = [];
+
 async function salaCom4(): Promise<{ room: KingRoom; clientes: Cliente[] }> {
   // Entrada pelo MATCHMAKER (create + joinById), como um cliente de verdade — é o caminho que a
   // reconexão por credencial reconhece.
@@ -80,6 +82,11 @@ async function salaCom4(): Promise<{ room: KingRoom; clientes: Cliente[] }> {
     clientes.push(c);
   }
   const room = colyseus.getRoomById<KingRoom>(codigo);
+  // Diagnóstico (CI Linux): a sala fecha com 4002, sem motivo, quem manda um tipo que ela não conhece (o "*"
+  // da KingRoom). Este ouvinte a mais só ANOTA o tipo e o conteúdo recusados; o fechamento é o da sala.
+  room.onMessage("*", (client: { userData?: { seat?: number } }, tipo: unknown, msg: unknown) => {
+    desconhecidas.push(`assento ${client.userData?.seat}:${typeof tipo}:${String(tipo).slice(0, 40)}:${(JSON.stringify(msg) ?? "").slice(0, 80)}@${Date.now() % 1e6}`);
+  });
   for (const c of clientes) c.sdk.send("CLIENT_SET_READY", { ready: true });
   await ate(() => clientes.every((c) => c.view !== null), 20_000, "partida começar");
   return { room, clientes };
@@ -129,6 +136,7 @@ function retratoDaMesa(room: KingRoom, clientes: Cliente[], ultima: string, desd
     `clientes ${clientes.map((c) => `P${c.seat}:v${c.versao}:${room.state.seats[c.seat]?.connected ? "on" : "off"}:há${c.atualizadoEm ? agora - c.atualizadoEm : "-"}ms`).join(" ")}`,
     `última ação ${ultima} há ${agora - desde}ms`,
     `agora@${agora % 1e6} eventos ${JSON.stringify(clientes.flatMap((c) => c.recusas.slice(-4).map((r) => `P${c.seat}>${r}`)))}`,
+    `desconhecidas ${JSON.stringify(desconhecidas.slice(-5))}`,
   ].join(" · ");
 }
 
