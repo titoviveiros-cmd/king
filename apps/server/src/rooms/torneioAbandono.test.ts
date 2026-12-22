@@ -26,12 +26,16 @@ import {
   configurarCapacidade, configurarSementeDoProximoTorneio, marcarEncerramentoDoProcesso, recuperarTorneios, restaurarCapacidade,
   type TorneioRoom,
 } from "./TorneioRoom.js";
-import { sementeComHumanosSeparados } from "../testes/torneioReproduzivel.js";
+import { iniciar as iniciarReproduzivel, sementeComHumanosSeparados } from "../testes/torneioReproduzivel.js";
 import type { KingRoom } from "./KingRoom.js";
 import { SALA_KING } from "./nomesDasSalas.js";
 import { armazemEmDisco, configurarArmazem, type ArmazemDeTorneios } from "../torneio/armazem.js";
-import { configurarLimites, restaurarLimites, type TorneioOnline } from "../torneio/coordenador.js";
+import {
+  configurarLimites, confirmar, criarTorneio, inscrever, mesasDaFase, restaurarLimites, type TorneioOnline,
+} from "../torneio/coordenador.js";
 import { depositarMesa } from "../torneio/mesasDoTorneio.js";
+import { cardId } from "@king/engine";
+import type { AcaoAutomatica, AcaoRecusada, AtualizacaoDeEstado } from "../protocol/index.js";
 import { Participante, ate, criarEmissor, type ClienteSdk, type Emissor, type JogadorDeMesa } from "../torneio/apoioDeTeste.js";
 
 const PRAZO = 600; // ms — o "3 min" e o "5 min" desta suíte
@@ -390,32 +394,131 @@ describe("INATIVIDADE: conectado, mas deixando o servidor jogar por ele", () => 
     }, 300_000);
   }
 
-  it("um gesto humano zera a contagem: quem volta a jogar não é retirado", async () => {
-    configurarTempos({ turno: 100, trunfo: 100, chegadaNaMesaDoTorneio: 2_000 });
-    configurarLimites({ inatividadeMaxMs: PRAZO });
-    const { hs, codigo } = await iniciado(2);
-    const [a, b] = hs;
-    jogaSempre(a);
-    const j = await largado(b);
-    await ate(() => torneio(codigo).inativos?.[b.sub] !== undefined, 10_000, "inatividade do B começou");
-    b.entraNaMesa = true; // e, daqui em diante, joga as mesas seguintes também
-    j.ativo = true; // voltou a olhar a tela e jogou
-    const reativadoEm = Date.now();
-    await ate(() => torneio(codigo).inativos?.[b.sub] === undefined, 5_000, "o gesto zerou").catch((e: Error) => {
-      // mesma espera; a mensagem diz se o B já tinha sido RETIRADO (a contagem passou do prazo antes da
-      // vez dele) ou se a mesa dele ficou sem decisão para ele (Placar, mesa encerrada)
-      const t = torneio(codigo);
-      const v = j.view;
-      throw new Error(`${e.message} · diagnóstico: inativo há ${Date.now() - (t.inativos?.[b.sub] ?? Date.now())} ms`
-        + ` · abandono ${t.abandonos?.[b.sub] !== undefined ? `declarado ${t.abandonos[b.sub] - reativadoEm} ms depois de reativado` : "não"}`
-        + ` · mesa do B: assento ${j.seat} mão ${v?.hand?.handNumber} vez ${v?.hand?.turn} trunfo-de ${v?.hand?.awaitingTrumpFrom}`
-        + ` fim-da-mão ${v?.hand?.handScores != null} acabou ${!!v?.finished} saiu ${j.saiu}`
-        + ` · mesas ${t.mesas.map((m) => `${m.fase}:${m.estado}`).join(" ")} · ${Date.now() - reativadoEm} ms`);
+  /** Uma semente que põe os dois humanos na MESMA mesa inicial. */
+  function sementeComHumanosJuntos(): number {
+    for (let s = 1; s < 10_000; s++) {
+      const t = criarTorneio({ id: "x", codigo: "000000", formato: "mini16", agora: 0, semente: s });
+      for (let i = 0; i < 2; i++) { inscrever(t, { playerId: `p${i}` }); confirmar(t, `p${i}`, true); }
+      iniciarReproduzivel(t, "p0", 0);
+      if (mesasDaFase(t, 0).some((m) => m.assentos.includes(0) && m.assentos.includes(1))) return s;
+    }
+    throw new Error("semente não encontrada");
+  }
+
+  interface CartaAceita {
+    actionId: string;
+    /** Era a vez dele na visão com que ele agiu. */
+    eraAVezDele: boolean;
+    /** `inativos` da conta quando mandou a carta e quando a aceitação chegou; e o saldo pausado, nessa hora. */
+    inativoAoMandar: number | undefined;
+    inativoDepois: number | undefined;
+    saldoDepois: number | undefined;
+  }
+  /**
+   * As cartas que o PRÓPRIO jogador mandou e o servidor ACEITOU: a atualização seguinte à versão com que ele
+   * agiu traz aquela carta, naquele assento, e não veio de uma jogada automática. (`ativo = true` só diz que
+   * ele quer jogar.) O servidor trata o gesto no torneio antes de publicar a jogada.
+   */
+  function vigiarCartas(j: JogadorDeMesa, codigo: string, conta: string): { aceitas: CartaAceita[]; recusas: string[] } {
+    const aceitas: CartaAceita[] = [];
+    const recusas: string[] = [];
+    const mandadas = new Map<number, { actionId: string; carta: string; eraAVezDele: boolean; inativoAoMandar: number | undefined }>();
+    let automatica = false;
+    const mandar = j.sala.send.bind(j.sala);
+    j.sala.send = (tipo: string, m?: unknown) => {
+      if (tipo === "CLIENT_PLAY_CARD") {
+        const { actionId, cardId: carta } = m as { actionId: string; cardId: string };
+        mandadas.set(j.versao, {
+          actionId, carta, eraAVezDele: j.view?.hand?.turn === j.seat, inativoAoMandar: sala(codigo)?.torneioParaTeste().inativos?.[conta],
+        });
+      }
+      mandar(tipo, m);
+    };
+    j.sala.onMessage("ACTION_REJECTED", (m: AcaoRecusada) => { recusas.push(`${m.actionId}:${m.code}`); });
+    j.sala.onMessage("AUTO_ACTION", (m: AcaoAutomatica) => { if (m.seat === j.seat) automatica = true; });
+    j.sala.onMessage("STATE_UPDATE", (m: AtualizacaoDeEstado) => {
+      const foiAutomatica = automatica;
+      automatica = false;
+      const mandada = mandadas.get(m.stateVersion - 1);
+      if (!mandada || foiAutomatica || m.cause !== "CARD_PLAYED") return;
+      const h = m.view.hand!;
+      const naMesa = [...h.completedTricks.flatMap((v) => v.cards), ...h.currentTrick];
+      if (!naMesa.some((p) => p.seat === j.seat && cardId(p.card) === mandada.carta)) return;
+      const t = sala(codigo)?.torneioParaTeste();
+      aceitas.push({
+        actionId: mandada.actionId, eraAVezDele: mandada.eraAVezDele, inativoAoMandar: mandada.inativoAoMandar,
+        inativoDepois: t?.inativos?.[conta], saldoDepois: t?.inatividadeAcumulada?.[conta],
+      });
     });
-    await esperar(PRAZO * 2);
-    expect(torneio(codigo).abandonos?.[b.sub]).toBeUndefined();
-    expect(b.saiu).toBeNull();
-  }, 60_000);
+    return { aceitas, recusas };
+  }
+
+  for (const onde of ["na mesma mesa", "em mesas diferentes"] as const) {
+    it(`um gesto humano zera a contagem: quem volta a jogar não é retirado (humanos ${onde})`, async () => {
+      // O jogador destes testes só age quando CHEGA uma atualização. Se a vez do B volta um instante antes de ele
+      // ser religado, a próxima só vem quando o servidor joga por ele de novo: o turno MAIS a pausa de leitura da
+      // vaza (1,15 s), além do prazo de 0,6 s dos outros testes — ele era retirado sem ter tido como agir (CI de
+      // 21/12/2026). Aqui as pausas são curtas, e o prazo é várias vezes o maior intervalo entre duas vezes dele.
+      // Os bots a 60 ms seguram a partida (130 cartas de cada um) por mais tempo que os dois prazos do fim.
+      const PRAZO_DO_GESTO = 3_000;
+      configurarTempos({
+        turno: 100, trunfo: 100, chegadaNaMesaDoTorneio: 2_000, cortesiaDoBot: 60,
+        leituraDaVaza: 1, leituraDaVazaCastigo: 1, leituraDaVazaKing: 1, fimDeMao: 1, passoDaApresentacao: 1,
+      });
+      configurarLimites({ inatividadeMaxMs: PRAZO_DO_GESTO });
+      const juntos = onde === "na mesma mesa";
+      const { hs, codigo } = await iniciado(2, "mini16", juntos ? sementeComHumanosJuntos() : sementeComHumanosSeparados("mini16", 2));
+      const [a, b] = hs;
+      const participante = (h: Participante) => torneio(codigo).participantes.find((p) => p.humano && p.playerId === h.sub)!;
+      const mesaDoB = torneio(codigo).mesas.find((m) => m.assentos.includes(participante(b).id))!;
+      expect(mesaDoB.assentos.includes(participante(a).id)).toBe(juntos);
+      jogaSempre(a);
+      const j = await largado(b);
+      const cartas = vigiarCartas(j, codigo, b.sub);
+
+      // 1. o B ENTROU em inatividade, e sem ter jogado nada
+      await ate(() => torneio(codigo).inativos?.[b.sub] !== undefined, 10_000, "inatividade do B começou");
+      const inativoDesde = torneio(codigo).inativos![b.sub];
+      expect(cartas.aceitas).toEqual([]);
+
+      b.entraNaMesa = true; // e, daqui em diante, joga as mesas seguintes também
+      j.ativo = true; // voltou a olhar a tela: joga assim que for a vez dele
+      const reativadoEm = Date.now();
+      await ate(() => cartas.aceitas.length > 0, 5_000, "carta do B aceita pelo servidor").catch((e: Error) => {
+        // a mensagem diz se o B já tinha sido RETIRADO (a contagem passou do prazo antes da vez dele), se a
+        // carta dele foi recusada ou se a mesa ficou sem decisão para ele (Placar, mesa encerrada)
+        const t = torneio(codigo);
+        const v = j.view;
+        throw new Error(`${e.message} · diagnóstico: inativo há ${Date.now() - (t.inativos?.[b.sub] ?? Date.now())} ms`
+          + ` · abandono ${t.abandonos?.[b.sub] !== undefined ? `declarado ${t.abandonos[b.sub] - reativadoEm} ms depois de reativado` : "não"}`
+          + ` · mesa do B: assento ${j.seat} mão ${v?.hand?.handNumber} vez ${v?.hand?.turn} trunfo-de ${v?.hand?.awaitingTrumpFrom}`
+          + ` fim-da-mão ${v?.hand?.handScores != null} acabou ${!!v?.finished} saiu ${j.saiu} · recusas ${JSON.stringify(cartas.recusas)}`
+          + ` · mesas ${t.mesas.map((m) => `${m.fase}:${m.estado}`).join(" ")} · ${Date.now() - reativadoEm} ms`);
+      });
+
+      // 2 e 3. era a vez dele, e a carta que ELE mandou foi a jogada, com a mesma inatividade ainda correndo
+      const gesto = cartas.aceitas[0];
+      expect(gesto.eraAVezDele).toBe(true);
+      expect(gesto.inativoAoMandar).toBe(inativoDesde);
+      // 4 e 5. a contagem ZEROU: nem corre, nem ficou PAUSADA com o que já somava (as duas tiram a conta de `inativos`)
+      expect(gesto.inativoDepois, "a inatividade seguiu correndo depois do gesto").toBeUndefined();
+      expect(gesto.saldoDepois, "o gesto só pausou a inatividade: ficou saldo").toBeUndefined();
+
+      // 6. dois prazos inteiros depois, com a MESMA partida em curso: conectado, jogando e sem abandono
+      const fim = Date.now() + PRAZO_DO_GESTO * 2;
+      while (Date.now() < fim) {
+        expect(torneio(codigo).abandonos?.[b.sub], "o B foi retirado").toBeUndefined();
+        expect([b.saiu, j.saiu], "o B foi desconectado").toEqual([null, null]);
+        await esperar(50);
+      }
+      expect(torneio(codigo).abandonos?.[b.sub]).toBeUndefined();
+      expect(torneio(codigo).inatividadeAcumulada?.[b.sub]).toBeUndefined();
+      expect([b.saiu, j.saiu]).toEqual([null, null]);
+      expect(b.estado.participantes.find((p) => p.id === participante(b).id)?.conectado).toBe(true);
+      expect(torneio(codigo).mesas.find((m) => m.id === mesaDoB.id)?.estado).toBe("jogando");
+      expect(cartas.aceitas.length).toBeGreaterThan(1); // seguiu jogando de verdade
+    }, 60_000);
+  }
 
   it("a contagem de inatividade NÃO zera no reinício do servidor (fica pausada com o que já somava)", async () => {
     configurarTempos({ turno: 40, trunfo: 40, chegadaNaMesaDoTorneio: 2_000 });
